@@ -46,6 +46,32 @@ test("a branch on a plugin's name is a finding", () => {
   assert.deepEqual(finding, { path: "src/a.ts", line: 3, text: "voice" });
 });
 
+test("audit_fe_17_regression checks code inside nested templates", () => {
+  const source = [
+    "const label = `outer ${`nested ${`inner ${",
+    '  format({ id: "}" }, /* } */ id === "voice")',
+    "}`}`}`;",
+  ].join("\n");
+  assert.deepEqual(findingsIn("src/a.ts", source), [
+    { path: "src/a.ts", line: 2, text: "voice" },
+  ]);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: source under test
+  assert.deepEqual(texts("src/a.ts", '`label ${id === "voice"}`'), ["voice"]);
+});
+
+test("audit_fe_17_control ignores prose, escaped interpolation and neutral code", () => {
+  for (const source of [
+    '`plain "voice" text`',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: source under test
+    '`escaped \\${id === "voice"}`',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: source under test
+    '`outer ${`nested ${id === "generic" /* "voice" */}`}`',
+  ]) {
+    assert.deepEqual(texts("src/a.ts", source), []);
+  }
+  assert.deepEqual(texts("src/a.ts", 'id === "voice"'), ["voice"]);
+});
+
 test("seasonal identifiers are findings only as complete name segments", () => {
   for (const name of [
     "seasonal",

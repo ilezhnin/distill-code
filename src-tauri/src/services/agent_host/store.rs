@@ -845,15 +845,6 @@ fn db_error(context: &str, error: sqlx::Error) -> String {
     format!("{context}: {error}")
 }
 
-#[cfg(test)]
-impl SessionStore {
-    /// For tests outside the agent host that close the database before its
-    /// folder is deleted (see `crate::test_support::TempRoot`).
-    pub(crate) fn pool(&self) -> &SqlitePool {
-        &self.pool
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArchiveObservation {
@@ -866,6 +857,11 @@ pub struct ArchiveObservation {
 }
 
 impl SessionStore {
+    /// Sidebar transitions must share the transaction domain of session writes.
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
     pub async fn open(db_path: &Path) -> Result<Self, String> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)
@@ -902,6 +898,7 @@ impl SessionStore {
             .run(&pool)
             .await
             .map_err(|error| format!("failed to migrate agent host database: {error}"))?;
+        crate::services::plugin_host::sidebar_chats::initialize(&pool).await?;
         // Best effort planner maintenance; never rewrite or compact history.
         let _ = sqlx::query("PRAGMA optimize").execute(&pool).await;
         Ok(Self { pool })
@@ -2066,6 +2063,7 @@ impl SessionStore {
         tx.commit()
             .await
             .map_err(|error| db_error("failed to commit rebind", error))?;
+        crate::services::plugin_host::context::account_changed(id, None);
         Ok(started)
     }
 
@@ -2094,6 +2092,7 @@ impl SessionStore {
         if result.rows_affected() == 0 {
             return Err(format!("session {id} is gone"));
         }
+        crate::services::plugin_host::context::account_changed(id, None);
         Ok(())
     }
 
@@ -2114,6 +2113,9 @@ impl SessionStore {
         .execute(&self.pool)
         .await
         .map_err(|error| db_error("failed to adopt session account", error))?;
+        if result.rows_affected() > 0 {
+            crate::services::plugin_host::context::account_changed(id, None);
+        }
         Ok(result.rows_affected() > 0)
     }
 
@@ -2461,7 +2463,7 @@ impl SessionStore {
     /// and `agent_thought_chunk` payloads before JSON parsing.
     pub async fn list_carryover_events(&self, session_id: &str) -> Result<Vec<Value>, String> {
         let mut rows = sqlx::query(
-            "SELECT payload_json FROM session_events WHERE session_id = ? ORDER BY id ASC",
+            "SELECT id,payload_json FROM session_events WHERE session_id = ? ORDER BY id ASC",
         )
         .bind(session_id)
         .fetch(&self.pool);
@@ -2471,16 +2473,15 @@ impl SessionStore {
             .await
             .map_err(|error| db_error("failed to read session events", error))?
         {
-            let payload: String = row.get("payload_json");
+            let invalid = || format!("Invalid session event row {}", row.get::<i64, _>("id"));
+            let payload: String = row.try_get("payload_json").map_err(|_| invalid())?;
             if !payload.contains("\"user_message_chunk\"")
                 && !payload.contains("\"agent_message_chunk\"")
                 && !payload.contains("\"tool_call\"")
             {
                 continue;
             }
-            if let Ok(value) = serde_json::from_str::<Value>(&payload) {
-                events.push(value);
-            }
+            events.push(serde_json::from_str::<Value>(&payload).map_err(|_| invalid())?);
         }
         Ok(events)
     }
@@ -3788,6 +3789,28 @@ mod tests {
             .fetch_all(&store.pool)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn corrupt_selected_event_refuses_partial_carryover_without_quoting_the_payload() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE session_events(id INTEGER PRIMARY KEY,session_id TEXT,payload_json TEXT);
+            INSERT INTO session_events VALUES(1,'c','{\"sessionUpdate\":\"user_message_chunk\"}'),
+                (2,'c','{\"sessionUpdate\":\"agent_message_chunk\",\"text\":\"private');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let store = SessionStore { pool };
+        assert_eq!(
+            store.list_carryover_events("c").await.unwrap_err(),
+            "Invalid session event row 2"
+        );
     }
 
     #[tokio::test]

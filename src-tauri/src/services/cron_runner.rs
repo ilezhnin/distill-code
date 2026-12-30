@@ -23,7 +23,6 @@ use crate::services::agent_host::harness_env;
 use crate::services::process::{apply_no_window_async, ProcessTree};
 use crate::services::{env_key, flock_root};
 
-const DEFAULT_TIMEOUT_SECONDS: u64 = 300;
 const MIN_TIMEOUT_SECONDS: u64 = 1;
 const MAX_TIMEOUT_SECONDS: u64 = 3600;
 const MAX_TAIL_BYTES: usize = 8 * 1024;
@@ -31,20 +30,21 @@ const MAX_LOG_BYTES: usize = 4 * 1024 * 1024;
 const MAX_LOGS_PER_JOB: usize = 100;
 const MAX_SEGMENT_LEN: usize = 96;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommandApproval {
+    pub job_id: String,
+    pub owner_session_id: String,
+    pub command: String,
+    pub cwd: Option<String>,
+    pub timeout_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CronCommandRequest {
     pub run_id: String,
-    pub job_id: String,
-    pub command: String,
-    #[serde(default)]
-    pub cwd: Option<String>,
-    #[serde(default)]
-    pub timeout_seconds: Option<u64>,
-    #[serde(default)]
-    pub session_token: Option<String>,
-    #[serde(default)]
-    pub from_agent: bool,
+    pub approval: CommandApproval,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -76,10 +76,28 @@ impl ActiveRun {
 
 #[derive(Default)]
 pub struct CronRunnerState {
+    approvals: Mutex<HashMap<String, CommandApproval>>,
     active: Mutex<HashMap<String, ActiveRun>>,
 }
 
 impl CronRunnerState {
+    pub fn approve(&self, approval: CommandApproval) -> Result<(), String> {
+        if approval.job_id.is_empty()
+            || approval.owner_session_id.is_empty()
+            || approval.command.trim().is_empty()
+            || !(MIN_TIMEOUT_SECONDS..=MAX_TIMEOUT_SECONDS).contains(&approval.timeout_seconds)
+        {
+            return Err("Invalid shell job approval".into());
+        }
+        let mut approvals = self.approvals.lock().unwrap();
+        approvals.insert(approval.job_id.clone(), approval);
+        Ok(())
+    }
+
+    pub fn approved(&self, approval: &CommandApproval) -> bool {
+        self.approvals.lock().unwrap().get(&approval.job_id) == Some(approval)
+    }
+
     pub fn cancel_run(&self, run_id: &str) -> bool {
         let guard = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(active) = guard.get(run_id) {
@@ -297,20 +315,14 @@ fn apply_env(
     mut env_map: HashMap<String, String>,
     prepend_dirs: &[PathBuf],
     extra_env: &[(String, String)],
-    from_agent: bool,
-    session_token: Option<&str>,
 ) {
+    env_map.retain(|key, _| !harness_env::broker_variable(key));
     for (key, value) in extra_env {
-        if !from_agent && env_key::matches(key, "FLOCK_AGENT_SHELL") {
-            continue;
+        if !harness_env::broker_variable(key)
+            || matches!(key.as_str(), "FLOCKCTL_LOCK" | "DISTILLCTL_LOCK")
+        {
+            env_key::upsert_map(&mut env_map, key, value.clone());
         }
-        env_key::upsert_map(&mut env_map, key, value.clone());
-    }
-    if !from_agent {
-        env_map.retain(|existing, _| !env_key::matches(existing, "FLOCK_AGENT_SHELL"));
-    }
-    if let Some(token) = session_token.map(str::trim).filter(|t| !t.is_empty()) {
-        env_key::upsert_map(&mut env_map, "FLOCK_SESSION_TOKEN", token.to_string());
     }
     if !prepend_dirs.is_empty() {
         let existing_path = env_key::get(&env_map, "PATH").unwrap_or("");
@@ -329,32 +341,34 @@ pub async fn run_command(
     state: &CronRunnerState,
     request: CronCommandRequest,
 ) -> Result<CronCommandResult, String> {
-    let command_text = request.command.trim();
-    if command_text.is_empty() {
-        return Err("Cron command must not be empty".to_string());
+    let approval = &request.approval;
+    if !state.approved(approval) {
+        return Err("Shell job requires operator review.".into());
     }
     let root = flock_root::app_root(app)?;
-    let log_path = prepare_log_path(&root, &request.job_id, &request.run_id)?;
+    let mut spawn_env = harness_env::build_spawn_env(app).await;
+    if !state.approved(approval) {
+        return Err("Shell job approval changed.".into());
+    }
+    let lock = tauri_plugin_flockctl::discovery_file_path(&root, std::process::id());
+    for (key, value) in &mut spawn_env.extra_env {
+        if matches!(key.as_str(), "FLOCKCTL_LOCK" | "DISTILLCTL_LOCK") {
+            *value = lock.to_string_lossy().into_owned();
+        }
+    }
+    let log_path = prepare_log_path(&root, &approval.job_id, &request.run_id)?;
     let fallback_cwd = dirs::home_dir().unwrap_or_else(|| root.clone());
-    let cwd = resolve_cwd(request.cwd.as_deref(), &fallback_cwd)?;
-    let timeout_secs = request
-        .timeout_seconds
-        .unwrap_or(DEFAULT_TIMEOUT_SECONDS)
-        .clamp(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
-
-    let spawn_env = harness_env::build_spawn_env(app).await;
+    let cwd = resolve_cwd(approval.cwd.as_deref(), &fallback_cwd)?;
     run_command_with_env(
         state,
         &request.run_id,
-        command_text,
+        &approval.command,
         &cwd,
         log_path,
-        Duration::from_secs(timeout_secs),
+        Duration::from_secs(approval.timeout_seconds),
         spawn_env.shell_env,
         &spawn_env.prepend_dirs,
         &spawn_env.extra_env,
-        request.from_agent,
-        request.session_token.as_deref(),
     )
     .await
 }
@@ -370,8 +384,6 @@ async fn run_command_with_env(
     shell_env: HashMap<String, String>,
     prepend_dirs: &[PathBuf],
     extra_env: &[(String, String)],
-    from_agent: bool,
-    session_token: Option<&str>,
 ) -> Result<CronCommandResult, String> {
     let sink = Arc::new(Mutex::new(OutputSink::open(&log_path)?));
     let mut cmd = build_shell_command(command_text);
@@ -380,14 +392,7 @@ async fn run_command_with_env(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    apply_env(
-        &mut cmd,
-        shell_env,
-        prepend_dirs,
-        extra_env,
-        from_agent,
-        session_token,
-    );
+    apply_env(&mut cmd, shell_env, prepend_dirs, extra_env);
 
     let (cancel_tx, mut cancel_rx) = watch::channel(false);
     let tree_slot: Arc<Mutex<Option<ProcessTree>>> = Arc::new(Mutex::new(None));
@@ -529,8 +534,6 @@ mod tests {
             test_env(),
             &[],
             &[("FLOCK_AGENT_SHELL".into(), "1".into())],
-            false,
-            None,
         )
         .await
         .unwrap();
@@ -561,8 +564,6 @@ mod tests {
                 test_env(),
                 &[],
                 &[],
-                true,
-                Some("sess.token"),
             )
             .await
         });
@@ -578,28 +579,49 @@ mod tests {
         assert!(!result.timed_out);
     }
 
+    #[test]
+    fn audit_f1_native_cron_approval_binds_all_fields() {
+        let state = CronRunnerState::default();
+        let approval = CommandApproval {
+            job_id: "j".into(),
+            owner_session_id: "s".into(),
+            command: "echo ok".into(),
+            cwd: None,
+            timeout_seconds: 300,
+        };
+        assert!(!state.approved(&approval));
+        state.approve(approval.clone()).unwrap();
+        assert!(state.approved(&approval));
+        for changed in [
+            CommandApproval {
+                job_id: "k".into(),
+                ..approval.clone()
+            },
+            CommandApproval {
+                owner_session_id: "other".into(),
+                ..approval.clone()
+            },
+            CommandApproval {
+                command: "echo changed".into(),
+                ..approval.clone()
+            },
+            CommandApproval {
+                cwd: Some("other".into()),
+                ..approval.clone()
+            },
+            CommandApproval {
+                timeout_seconds: 600,
+                ..approval.clone()
+            },
+        ] {
+            assert!(!state.approved(&changed));
+        }
+    }
+
     #[tokio::test]
-    async fn agent_flag_controls_flock_agent_shell_and_session_token() {
+    async fn operator_command_scrubs_session_environment() {
         let dir = tempfile::tempdir().unwrap();
         let state = CronRunnerState::default();
-        let log_agent = prepare_log_path(dir.path(), "job-env", "run-agent").unwrap();
-        let res_agent = run_command_with_env(
-            &state,
-            "run-agent",
-            "Write-Output \"$env:FLOCK_AGENT_SHELL|$env:FLOCK_SESSION_TOKEN\"",
-            dir.path(),
-            log_agent,
-            Duration::from_secs(30),
-            test_env(),
-            &[],
-            &[("FLOCK_AGENT_SHELL".into(), "1".into())],
-            true,
-            Some("s1.deadbeef"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(res_agent.output_tail, "1|s1.deadbeef");
-
         let log_op = prepare_log_path(dir.path(), "job-env", "run-op").unwrap();
         let res_op = run_command_with_env(
             &state,
@@ -611,8 +633,6 @@ mod tests {
             test_env(),
             &[],
             &[("FLOCK_AGENT_SHELL".into(), "1".into())],
-            false,
-            None,
         )
         .await
         .unwrap();

@@ -91,39 +91,10 @@ pub fn build_cli(contract: &Contract) -> Command {
                      and an app that still exports DISTILLCTL_LOCK is honored too)",
                 ),
         )
-        // Hidden like lock_path, and env-sourced on purpose: argv is visible
-        // to every process on the machine (`ps`), the environment of the
-        // session's own shell is not. A harness that exports AGENT_SESSION_ID
-        // into each session's shell makes a call from an agent carry which
-        // session made it, while a call from the operator's own terminal —
-        // which never gets the variable — stays anonymous. The app treats
-        // anonymous as the operator. The built-in agent host does not export
-        // the variable yet, so its sessions' calls arrive anonymous too.
         .arg(
-            Arg::new("actor")
-                .long("actor")
-                .global(true)
-                .env("AGENT_SESSION_ID")
+            Arg::new("session_token").long("session-token").global(true)
                 .hide(true)
-                .help(
-                    "Session identity of the calling agent (internal plumbing; \
-                     read from AGENT_SESSION_ID, set by the harness)",
-                ),
-        )
-        // The app sets FLOCK_AGENT_SHELL in every harness it starts. It says
-        // the call comes from an agent's shell without saying which
-        // session: the app then asks the caller to prove one before it
-        // starts a session, instead of reading the call as the operator's.
-        .arg(
-            Arg::new("agent_shell")
-                .long("agent-shell")
-                .global(true)
-                .env("FLOCK_AGENT_SHELL")
-                .hide(true)
-                .help(
-                    "Marks the call as made from an agent session's shell (internal \
-                     plumbing; read from FLOCK_AGENT_SHELL, set by the app)",
-                ),
+                .help("Session credential for every agent call. Overrides FLOCK_SESSION_TOKEN."),
         )
         // display_order pushes the propagated globals below each
         // subcommand's own flags in help output.

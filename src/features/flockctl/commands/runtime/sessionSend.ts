@@ -37,25 +37,26 @@ export {
  * Send options for the message a `session send` or `session create` call
  * delivers.
  *
- * A call that came in over the broker is some process's, and its message
- * always names a sender: the caller's `--from`, or the command's own name
- * for it. The app dispatching the same command itself (the memory review
- * chat) is the app speaking, and its message names none, like every other
- * message the app sends into a chat.
- *
- * A broker call without the agent mark or an actor is the operator's own
- * terminal, the one caller besides the composer whose /goal and /loop run
- * as commands; an agent's reach its chat as text.
+ * Agent messages always name the verified session. In-app memory review
+ * starts a chat directly and uses the app's cross-session origin.
+ * Only an authenticated operator terminal may run slash commands.
  */
 export function sendOptionsForCall(
-  ctx: Pick<CommandContext, "viaBroker" | "fromAgent" | "actor">,
+  ctx: CommandContext,
   options: { senderLabel?: string; deliveryId?: string },
 ): ChatSendOptions {
+  if (ctx.principal?.kind === "agent") {
+    const senderLabel = `Session ${ctx.principal.sessionId}`;
+    return flockctlCommandSendOptions({
+      ...options,
+      senderLabel,
+      caller: "agent",
+    });
+  }
+  if (ctx.viaBroker && ctx.principal?.kind !== "operator")
+    throw new Error("Missing verified sender");
   return ctx.viaBroker
-    ? flockctlCommandSendOptions({
-        ...options,
-        caller: ctx.fromAgent || ctx.actor ? "agent" : "operator",
-      })
+    ? flockctlCommandSendOptions({ ...options, caller: "operator" })
     : flockctlCrossSessionSendOptions(options);
 }
 

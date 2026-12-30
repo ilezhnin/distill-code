@@ -129,12 +129,13 @@ pub struct Question {
     number: u64,
     action: Action,
     plugin: PluginId,
-    deadline: Instant,
+    pub(super) deadline: Instant,
 }
 
 /// The right to make one change to one plugin.
 #[derive(Debug)]
 pub struct Consent {
+    pub generation: String,
     action: Action,
     plugin: PluginId,
 }
@@ -185,6 +186,8 @@ pub struct Record {
     pub id: String,
     /// Changed only by a first install, Enable, Disable and Uninstall.
     pub enabled: bool,
+    #[serde(default)]
+    pub generation: String,
     /// Why the installed package is no longer trusted. Installing it again
     /// is the way out.
     pub tampered: Option<String>,
@@ -201,6 +204,7 @@ impl Record {
             format: FORMAT,
             id: id.to_string(),
             enabled: false,
+            generation: String::new(),
             tampered: None,
             active: None,
             retained: None,
@@ -324,6 +328,16 @@ impl Registry {
                 path.display()
             )));
         }
+        for program in record.active.iter().chain(record.retained.iter()) {
+            if program.version.len() > 64
+                || Version::parse(&program.version).is_err()
+                || [&program.package, &program.sums]
+                    .iter()
+                    .any(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(RegistryError::Corrupt("Invalid package identity".into()));
+            }
+        }
         Ok(Some(record))
     }
 
@@ -364,7 +378,11 @@ impl Registry {
     ) -> Result<Asked, RegistryError> {
         let plugin = plugin.clone();
         if !action.asks(origin) {
-            return Ok(Asked::Consent(Consent { action, plugin }));
+            return Ok(Asked::Consent(Consent {
+                action,
+                plugin,
+                generation: uuid::Uuid::new_v4().to_string(),
+            }));
         }
         if self.open.is_some_and(|(_, deadline)| now < deadline) {
             return Err(RegistryError::ConfirmationRequired);
@@ -396,6 +414,7 @@ impl Registry {
             return Err(RegistryError::ConfirmationRequired);
         }
         Ok(Consent {
+            generation: uuid::Uuid::new_v4().to_string(),
             action: question.action,
             plugin: question.plugin,
         })
@@ -420,14 +439,8 @@ impl Registry {
     /// question and the install. Returns the copy and its SHA-256.
     pub fn take_copy(&self, file: &Path) -> Result<(PathBuf, String), RegistryError> {
         let copy = self.staging()?.with_extension("flockplugin");
-        fs::copy(file, &copy).map_err(|error| io_error("Package file", error))?;
-        match package::file_digest(&copy) {
-            Ok(digest) => Ok((copy, digest)),
-            Err(error) => {
-                let _ = fs::remove_file(&copy);
-                Err(error.into())
-            }
-        }
+        let digest = package::stage_copy(file, &copy)?;
+        Ok((copy, digest))
     }
 
     /// Unpacks and verifies the copy at `file`, whose SHA-256 `shown` the
@@ -505,6 +518,11 @@ impl Registry {
         let active = record.and_then(|record| record.active.as_ref());
         let same_version =
             active.is_some_and(|active| active.version == manifest.version.to_string());
+        if same_version && current.schema != manifest.data_schema {
+            return Err(RegistryError::Refused(
+                "A data schema change requires a new version".into(),
+            ));
+        }
         if current.schema == manifest.data_schema && (active.is_none() || same_version) {
             Ok(DataPlan::Attach)
         } else {
@@ -605,8 +623,9 @@ impl Registry {
         }
         record.active = Some(installed);
         record.tampered = None;
+        record.generation = uuid::Uuid::new_v4().to_string();
         self.write(&id, &record)?;
-        self.sweep(&id, &record)?;
+        self.cleanup(&id, &record);
         Ok(record)
     }
 
@@ -617,8 +636,10 @@ impl Registry {
     }
 
     pub fn enable(&mut self, id: &PluginId, consent: Consent) -> Result<Record, RegistryError> {
+        let generation = consent.generation.clone();
         Self::consented(consent, Action::Enable, id)?;
         let mut record = self.installed(id)?;
+        record.generation = generation;
         if let Some(reason) = &record.tampered {
             return Err(RegistryError::Refused(format!(
                 "{id} was changed after it was approved ({reason}). Install it again"
@@ -631,8 +652,10 @@ impl Registry {
 
     /// Switches the plugin off. The caller stops its process.
     pub fn disable(&mut self, id: &PluginId, consent: Consent) -> Result<Record, RegistryError> {
+        let generation = consent.generation.clone();
         Self::consented(consent, Action::Disable, id)?;
         let mut record = self.installed(id)?;
+        record.generation = generation;
         record.enabled = false;
         self.write(id, &record)?;
         Ok(record)
@@ -651,7 +674,11 @@ impl Registry {
         };
         package::verify_installed(&self.package_folder(id, &retained), &retained.sums)?;
         let data = record.data.flip()?;
-        if data.current.as_ref().map(|g| &g.version) != Some(&retained.version) {
+        if !data
+            .current
+            .as_ref()
+            .is_some_and(|g| g.version == retained.version && g.schema == retained.data_schema)
+        {
             return Err(RegistryError::Corrupt(format!(
                 "The data set aside for {id} does not belong to {}",
                 retained.version
@@ -659,6 +686,7 @@ impl Registry {
         }
         record.data = data;
         record.retained = record.active.replace(retained);
+        record.generation = uuid::Uuid::new_v4().to_string();
         record.tampered = None;
         self.write(id, &record)?;
         Ok(record)
@@ -670,14 +698,16 @@ impl Registry {
     /// also switches the plugin off in every chat
     /// ([`super::permissions::Authority::forget_chats`]).
     pub fn uninstall(&mut self, id: &PluginId, consent: Consent) -> Result<Record, RegistryError> {
+        let generation = consent.generation.clone();
         Self::consented(consent, Action::Uninstall, id)?;
         let mut record = self.installed(id)?;
+        record.generation = generation;
         record.enabled = false;
         record.tampered = None;
         record.active = None;
         record.retained = None;
         self.write(id, &record)?;
-        self.sweep(id, &record)?;
+        self.cleanup(id, &record);
         Ok(record)
     }
 
@@ -687,7 +717,7 @@ impl Registry {
     /// tampered and does not start.
     pub fn verify(&mut self, id: &PluginId) -> Result<Record, RegistryError> {
         let mut record = self.installed(id)?;
-        self.sweep(id, &record)?;
+        self.cleanup(id, &record);
         let Some(active) = record.active.as_ref() else {
             return Err(RegistryError::NotInstalled);
         };
@@ -714,6 +744,12 @@ impl Registry {
 
     /// Deletes what `record` does not name below the plugin's folder: package
     /// folders, data generations, copies and temporary files.
+    pub(super) fn cleanup(&self, id: &PluginId, record: &Record) {
+        if let Err(error) = self.sweep(id, record) {
+            log::warn!("[plugin-host] {id} cleanup pending: {error}");
+        }
+    }
+
     fn sweep(&self, id: &PluginId, record: &Record) -> Result<(), RegistryError> {
         let home = self.home(id);
         let kept: Vec<&str> = [&record.active, &record.retained]
@@ -1049,7 +1085,23 @@ pub mod tests {
     }
 
     #[test]
-    fn an_upgrade_is_all_or_nothing_and_can_be_rolled_back() {
+    fn audit_native_06_regression() {
+        let root = tempfile::tempdir().unwrap();
+        let mut registry = Registry::new(root.path());
+        let first = install(&mut registry, root.path(), "1.0.0", 1, &["ui"]);
+        let second = install(&mut registry, root.path(), "2.0.0", 1, &["ui"]);
+        let (file, digest) = package_file(root.path(), "2.0.0", 2, &["ui"], "// new");
+        let staged = registry.stage(&file, &digest, HOST).unwrap();
+        assert!(registry.review(&staged).is_err());
+        assert_eq!(registry.record(&echo()).unwrap(), Some(second));
+        let consent = yes(&mut registry, Action::Rollback);
+        let back = registry.rollback(&echo(), consent).unwrap();
+        assert_eq!(back.active, first.active);
+        assert_eq!(back.data.current, first.data.current);
+    }
+
+    #[test]
+    fn audit_native_06_control() {
         let root = tempfile::tempdir().unwrap();
         let mut registry = Registry::new(root.path());
         let first = install(&mut registry, root.path(), "1.0.0", 1, &["ui"]);
@@ -1115,7 +1167,14 @@ pub mod tests {
         // And forward again, to what 2.0.0 wrote.
         let consent = yes(&mut registry, Action::Rollback);
         let forward = registry.rollback(&echo(), consent).unwrap();
-        assert_eq!(forward, second);
+        assert_ne!(forward.generation, second.generation);
+        assert_eq!(
+            forward,
+            Record {
+                generation: forward.generation.clone(),
+                ..second.clone()
+            }
+        );
         assert_eq!(state(&registry, &forward), "written by 2.0.0");
 
         // A migrating upgrade: a number nobody had, the old state set aside.

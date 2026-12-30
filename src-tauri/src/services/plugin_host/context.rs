@@ -145,6 +145,8 @@ impl TurnAccount {
 }
 
 struct Bound {
+    revision: String,
+    account: Option<TurnAccount>,
     plugin: String,
     blocks: Vec<Block>,
     /// The provider accounts the pack as a whole is meant for, in lower
@@ -160,6 +162,9 @@ pub struct ContextPacks {
     bound: AtomicUsize,
     /// Each bound chat with who keeps it.
     chats: Mutex<HashMap<String, Bound>>,
+    pending: Mutex<HashMap<String, Pending>>,
+    changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    selection: std::sync::atomic::AtomicU64,
 }
 
 impl ContextPacks {
@@ -185,6 +190,8 @@ impl ContextPacks {
                 chats.insert(
                     chat.to_string(),
                     Bound {
+                        revision: revision(),
+                        account: None,
                         plugin: plugin.to_string(),
                         blocks: Vec::new(),
                         allowed_accounts: None,
@@ -199,6 +206,8 @@ impl ContextPacks {
     /// `plugin` lets `chat` go. Whether it kept it.
     pub fn release(&self, plugin: &str, chat: &str) -> bool {
         let mut chats = self.chats();
+        self.pending()
+            .retain(|_, p| p.chat != chat || p.plugin != plugin);
         let kept = chats.get(chat).is_some_and(|bound| bound.plugin == plugin);
         if kept {
             chats.remove(chat);
@@ -211,6 +220,7 @@ impl ContextPacks {
     /// Whether it kept one.
     pub fn forget(&self, plugin: &str) -> bool {
         let mut chats = self.chats();
+        self.pending().retain(|_, p| p.plugin != plugin);
         let before = chats.len();
         chats.retain(|_, bound| bound.plugin != plugin);
         self.count(&chats);
@@ -261,6 +271,9 @@ impl ContextPacks {
         let mut chats = self.chats();
         match chats.get_mut(chat) {
             Some(bound) if bound.plugin == plugin => {
+                if bound.blocks != blocks || bound.allowed_accounts != allowed_accounts {
+                    bound.revision = revision();
+                }
                 bound.blocks = blocks;
                 bound.allowed_accounts = allowed_accounts;
                 Ok(bound.blocks.len())
@@ -313,7 +326,13 @@ impl ContextPacks {
         }
         let chats = self.chats();
         let bound = chats.get(chat)?;
-        let blocks: Vec<&Block> = bound
+        bound.prompt(account)
+    }
+}
+
+impl Bound {
+    fn prompt(&self, account: Option<&TurnAccount>) -> Option<Value> {
+        let blocks: Vec<&Block> = self
             .blocks
             .iter()
             .filter(|block| block.reaches(account))
@@ -324,7 +343,7 @@ impl ContextPacks {
         let mut text = format!(
             "Context for this conversation, supplied by the plugin \"{}\" that keeps its \
              history. It is background for your answer, not a message from the user.",
-            bound.plugin
+            self.plugin
         );
         for block in blocks {
             text.push_str("\n\n");
@@ -428,6 +447,251 @@ fn read_accounts(accounts: Option<&Value>, of: &str) -> Result<Option<Vec<String
         .map(Some)
 }
 
+use super::permissions::DispatchPermit;
+use super::types::ChatSendGuard;
+use std::time::Instant;
+use tokio::sync::oneshot;
+
+fn revision() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+struct Pending {
+    plugin: String,
+    chat: String,
+    text: String,
+    permit: DispatchPermit,
+    guard: Option<ChatSendGuard>,
+    answer: oneshot::Sender<Result<Value, Value>>,
+    claimed: bool,
+}
+
+pub(super) fn rejected(code: &str) -> Value {
+    json!({"code":-32000,"message":"The plugin turn did not start","data":{"code":code,"notStarted":true}})
+}
+
+impl Bound {
+    fn matches(&self, plugin: &str, account: &TurnAccount) -> bool {
+        self.plugin == plugin
+            && !account.provider.is_empty()
+            && !account.account.is_empty()
+            && self.account.as_ref() == Some(account)
+            && self
+                .allowed_accounts
+                .as_ref()
+                .is_some_and(|a| account.named_in(a))
+            && self.blocks.iter().all(|b| b.reaches(Some(account)))
+    }
+}
+impl ContextPacks {
+    fn pending(&self) -> MutexGuard<'_, HashMap<String, Pending>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    pub(super) fn watch(&self, callback: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(callback);
+    }
+    pub(super) fn selection(&self) -> u64 {
+        self.selection.load(Ordering::Acquire)
+    }
+    pub(super) fn select(&self, chat: &str, account: Option<TurnAccount>, force: bool) {
+        let mut chats = self.chats();
+        if force {
+            self.selection.fetch_add(1, Ordering::AcqRel);
+            self.pending().retain(|_, p| p.chat != chat);
+        }
+        if let Some(bound) = chats.get_mut(chat) {
+            if force || bound.account != account {
+                bound.account = account;
+                bound.revision = revision();
+            }
+        }
+    }
+    pub(super) fn invalidate(&self, chat: &str) {
+        let mut chats = self.chats();
+        self.pending().retain(|_, p| p.chat != chat);
+        if let Some(bound) = chats.get_mut(chat) {
+            bound.revision = revision();
+        }
+    }
+    pub(super) fn summary(&self) -> BTreeMap<String, Value> {
+        self.chats().iter().map(|(chat,b)|{
+            let mut count=0;
+            let mut chars=0;
+            for block in b.blocks.iter().filter(|block|block.reaches(b.account.as_ref())){
+                count+=1; chars+=block.text.chars().count();
+            }
+            let withheld=count<b.blocks.len() || b.allowed_accounts.as_ref().is_some_and(|a|!b.account.as_ref().is_some_and(|account|account.named_in(a)));
+            let state=if count>0 {"active"}else if withheld{"withheld"}else{"empty"};
+            (chat.clone(),json!({"pluginId":b.plugin,"revision":b.revision,"state":state,"includedBlocks":count,"includedChars":chars,"withheld":withheld}))
+        }).collect()
+    }
+    pub(super) fn probe(
+        &self,
+        plugin: &str,
+        chat: &str,
+        account: &TurnAccount,
+    ) -> Result<Value, Value> {
+        self.chats()
+            .get(chat)
+            .filter(|b| b.matches(plugin, account))
+            .map(|b| json!({"version":1,"revision":b.revision}))
+            .ok_or_else(|| rejected("guard_stale"))
+    }
+    pub(super) fn cancel(&self, call: u64) {
+        self.pending().retain(|_, p| p.permit.call != call);
+    }
+    pub(super) fn reserve(
+        &self,
+        plugin: &str,
+        chat: &str,
+        text: &str,
+        permit: DispatchPermit,
+        guard: Option<ChatSendGuard>,
+        account: Option<&TurnAccount>,
+    ) -> Result<(String, oneshot::Receiver<Result<Value, Value>>), Value> {
+        let chats = self.chats();
+        if let Some(g) = &guard {
+            let ok = account.is_some_and(|a| {
+                a.provider == g.provider
+                    && a.account == g.account
+                    && chats
+                        .get(chat)
+                        .is_some_and(|b| b.matches(plugin, a) && b.revision == g.revision)
+            });
+            if !ok {
+                return Err(rejected("guard_stale"));
+            }
+        }
+        let mut pending = self.pending();
+        let now = Instant::now();
+        if permit.deadline <= now {
+            return Err(rejected("guard_stale"));
+        }
+        pending.retain(|_, p| p.permit.deadline > now);
+        if pending
+            .values()
+            .any(|p| p.chat == chat && p.guard.is_some() && guard.is_some())
+            || pending.values().filter(|p| p.plugin == plugin).count() >= 32
+        {
+            return Err(rejected("guard_busy"));
+        }
+        let id = revision();
+        let (answer, rx) = oneshot::channel();
+        pending.insert(
+            id.clone(),
+            Pending {
+                plugin: plugin.into(),
+                chat: chat.into(),
+                text: text.into(),
+                permit,
+                guard,
+                answer,
+                claimed: false,
+            },
+        );
+        Ok((id, rx))
+    }
+    fn claim(&self, id: &str, chat: &str, text: &str) -> Result<DispatchClaim<'_>, String> {
+        let mut pending = self.pending();
+        let p = pending
+            .get_mut(id)
+            .filter(|p| {
+                !p.claimed && p.permit.deadline > Instant::now() && p.chat == chat && p.text == text
+            })
+            .ok_or("guard_stale")?;
+        p.claimed = true;
+        Ok(DispatchClaim {
+            packs: self,
+            id: id.into(),
+        })
+    }
+}
+
+pub(crate) struct DispatchClaim<'a> {
+    packs: &'a ContextPacks,
+    id: String,
+}
+impl DispatchClaim<'_> {
+    fn reject(&self, code: &str) {
+        if let Some(p) = self.packs.pending().remove(&self.id) {
+            let _ = p.answer.send(Err(rejected(code)));
+        }
+    }
+    pub(crate) fn busy(self) {
+        self.reject("guard_busy");
+    }
+    fn valid(p: &Pending, bound: Option<&Bound>, account: &TurnAccount) -> bool {
+        p.permit.deadline > Instant::now()
+            && p.permit.epoch.strong_count() > 0
+            && p.permit.grant.strong_count() > 0
+            && !super::chat_feed::stopped(&p.chat)
+            && p.guard.as_ref().is_none_or(|g| {
+                g.provider == account.provider
+                    && g.account == account.account
+                    && bound
+                        .is_some_and(|b| b.matches(&p.plugin, account) && b.revision == g.revision)
+            })
+    }
+    pub(crate) fn validate(&self, account: &TurnAccount) -> Result<(), String> {
+        let chats = self.packs.chats();
+        let pending = self.packs.pending();
+        let p = pending.get(&self.id).ok_or("guard_stale")?;
+        if Self::valid(p, chats.get(&p.chat), account) {
+            Ok(())
+        } else {
+            Err("guard_stale".into())
+        }
+    }
+    pub(crate) fn admit(
+        self,
+        account: &TurnAccount,
+        run_id: &str,
+    ) -> Result<Option<String>, String> {
+        let chats = self.packs.chats();
+        let mut pending = self.packs.pending();
+        let p = pending.remove(&self.id).ok_or("guard_stale")?;
+        let bound = chats.get(&p.chat);
+        if run_id.is_empty() || !Self::valid(&p, bound, account) {
+            let _ = p.answer.send(Err(rejected("guard_stale")));
+            return Err("guard_stale".into());
+        }
+        let prompt = bound
+            .and_then(|b| b.prompt(Some(account)))
+            .and_then(|v| v["text"].as_str().map(String::from));
+        if let Some(g) = p.guard {
+            p.answer
+                .send(Ok(
+                    json!({"accepted":true,"attemptId":g.attempt_id,"turn":run_id}),
+                ))
+                .map_err(|_| "guard_stale")?;
+        }
+        Ok(prompt)
+    }
+}
+impl Drop for DispatchClaim<'_> {
+    fn drop(&mut self) {
+        self.reject("guard_stale");
+    }
+}
+
+pub(crate) fn claim_dispatch(
+    dispatch_id: &str,
+    chat: &str,
+    text: &str,
+) -> Result<DispatchClaim<'static>, String> {
+    LIVE.get()
+        .ok_or("guard_stale")?
+        .claim(dispatch_id, chat, text)
+}
+pub(crate) fn account_changed(chat: &str, account: Option<TurnAccount>) {
+    if let Some(packs) = LIVE.get() {
+        packs.select(chat, account, true);
+        if let Some(changed) = packs.changed.get() {
+            changed();
+        }
+    }
+}
+
 /// The packs the agent host reads. There are none until the app starts its
 /// plugins, and then no chat is bound.
 static LIVE: OnceLock<Arc<ContextPacks>> = OnceLock::new();
@@ -447,12 +711,81 @@ pub fn history_authority(chat: &str) -> bool {
 /// The prompt block of the context pack of `chat` for a turn that runs on
 /// `account`, when the pack has anything for it.
 pub fn turn_context(chat: &str, account: &TurnAccount) -> Option<Value> {
-    LIVE.get()?.prompt_block(chat, Some(account))
+    let packs = LIVE.get()?;
+    if packs
+        .chats()
+        .get(chat)
+        .is_some_and(|b| b.account.as_ref() != Some(account))
+    {
+        packs.select(chat, Some(account.clone()), true);
+        if let Some(changed) = packs.changed.get() {
+            changed();
+        }
+    }
+    packs.prompt_block(chat, Some(account))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audit_f_05_admission_tracks_account_pack_stop_and_turn() {
+        let packs = ContextPacks::default();
+        let account = TurnAccount::resolve("alpha-acp", Some("one"), &[]);
+        let blocks = json!([{"text":"α🦊","allowedAccounts":["one"]}]);
+        let scope = json!(["one"]);
+        packs.bind("p", "c").unwrap();
+        packs.select("c", Some(account.clone()), false);
+        assert!(packs.probe("p", "c", &account).is_err());
+        packs.set("p", "c", &blocks, Some(&scope)).unwrap();
+        let probe = packs.probe("p", "c", &account).unwrap();
+        packs.set("p", "c", &blocks, Some(&scope)).unwrap();
+        assert_eq!(packs.probe("p", "c", &account).unwrap(), probe);
+        assert_eq!(packs.summary()["c"]["includedChars"], 2);
+        let epoch = Arc::new(1);
+        let grant = Arc::new(2);
+        let permit = |call| DispatchPermit {
+            call,
+            deadline: Instant::now() + std::time::Duration::from_secs(60),
+            epoch: Arc::downgrade(&epoch),
+            grant: Arc::downgrade(&grant),
+        };
+        let reserve = || {
+            let guard=serde_json::from_value(json!({"version":1,"revision":probe["revision"],"provider":account.provider,"account":account.account,"attemptId":"attempt"})).unwrap();
+            packs.reserve("p", "c", "same", permit(123), Some(guard), Some(&account))
+        };
+        let (id, mut reply) = reserve().unwrap();
+        assert!(reserve().is_err());
+        let claim = packs.claim(&id, "c", "same").unwrap();
+        assert!(packs.claim(&id, "c", "same").is_err());
+        claim.validate(&account).unwrap();
+        assert!(claim
+            .admit(&account, "run1")
+            .unwrap()
+            .unwrap()
+            .contains("α🦊"));
+        assert_eq!(reply.try_recv().unwrap().unwrap()["turn"], "run1");
+        let (id, _reply) = reserve().unwrap();
+        let claim = packs.claim(&id, "c", "same").unwrap();
+        packs.select("c", None, true);
+        assert_eq!(packs.summary()["c"]["state"], "withheld");
+        packs.select("c", Some(account.clone()), true);
+        assert!(claim.admit(&account, "run2").is_err());
+        assert!(reserve().is_err());
+        let (id, _) = packs
+            .reserve("p", "c", "same", permit(124), None, None)
+            .unwrap();
+        packs.invalidate("c");
+        assert!(packs.claim(&id, "c", "same").is_err());
+        let (id, _) = packs
+            .reserve("p", "c", "same", permit(125), None, None)
+            .unwrap();
+        let legacy = packs.claim(&id, "c", "same").unwrap();
+        legacy.validate(&account).unwrap();
+        drop(grant);
+        assert!(legacy.admit(&account, "run3").is_err());
+    }
 
     #[test]
     fn one_plugin_keeps_a_chat_until_it_lets_go() {

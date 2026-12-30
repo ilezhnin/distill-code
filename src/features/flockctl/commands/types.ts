@@ -1,16 +1,19 @@
 import type { ZodType } from "zod/v4";
 
+export type Principal =
+  | { kind: "operator" }
+  | { kind: "agent"; sessionId: string };
+
 export interface CommandContext {
+  principal?: Principal | { kind: "internal" };
+  requestId?: string;
+  recheck?: () => Promise<void>;
   /** Absolute time (ms epoch) the broker reports this call as timed out.
    *  Commands with slow pre-mutation work must not mutate state past it —
    *  the agent has already been told the call failed. */
   deadlineMs?: number;
-  /** Calling agent session's identity (AGENT_SESSION_ID), when the call came
-   *  from inside an agent session's shell. Absent means the operator. */
+  /** Derived exclusively from the Rust principal. */
   actor?: string;
-  /** True when the call was made from an agent session's shell. It says
-   *  an agent is calling, not which one: a command that must know asks
-   *  the caller for its session token. */
   fromAgent?: boolean;
   /** True when the call came in over the broker, from flockctl or any other
    *  process. Absent when the app's own code dispatches a command. */
@@ -21,12 +24,12 @@ export type CommandEffect = "read" | "create" | "update" | "archive";
 export type CommandVisibility = "none" | "immediate" | "discoverable";
 
 export interface AppCommand<In, Out> {
-  /** Broad side-effect class for the no-auth safety gate. */
+  /** Broad side-effect class for dispatch policy. */
   effect: CommandEffect;
   /** Whether a successful command is visible to the user immediately, merely
    *  discoverable through app state, or invisible. */
   visibility: CommandVisibility;
-  /** Destructive commands are outside v1's no-auth model. Keep false unless a
+  /** Destructive commands are outside the broker model. Keep false unless a
    *  future auth review deliberately adds an escape hatch. */
   destructive: boolean;
   /** One-line summary, rendered as the verb's line in
@@ -74,6 +77,7 @@ export function defineCommand<In, Out>(
 }
 
 export const COMMAND_ERROR_CODES = [
+  "unauthorized",
   "unknown_command",
   "unknown_action",
   "invalid_args",

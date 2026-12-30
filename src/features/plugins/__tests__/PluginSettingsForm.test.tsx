@@ -1,10 +1,12 @@
+import userEvent from "@testing-library/user-event";
 import { fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import { useDecorationState } from "@/shared/decorations/store";
 import type { Provider } from "@/shared/decorations/contract";
 import en from "@/shared/i18n/locales/en/plugins.json";
 import es from "@/shared/i18n/locales/es/plugins.json";
+import * as plugins from "../api/plugins";
 import { PLUGIN_PERMISSIONS } from "../lib/pluginPermissions";
 import { usePluginStore, resetPluginStore } from "../stores/pluginStore";
 import { PluginDetail } from "../ui/PluginDetail";
@@ -52,6 +54,9 @@ function edit(name: string, value: string) {
 }
 
 describe("decoration settings", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   beforeEach(() => {
     loadPluginStrings();
     resetPluginStore();
@@ -80,19 +85,53 @@ describe("decoration settings", () => {
     expect(consent).toHaveAccessibleDescription(en.decoration.purpose);
     expect(consent).not.toBeChecked();
   });
-  it("names competing plugins and offers a way out", () => {
+  it("audit_fe_21_control restarts only the selected conflicting plugin", async () => {
     const conflict = {
       ...provider,
       status: "conflict" as const,
       message: "Conflict",
     };
     show([conflict, { ...conflict, pluginId: "other" }]);
-    renderWithProviders(<PluginSettingsForm plugin={plugin} />);
+    const restart = vi
+      .spyOn(plugins, "restartPlugin")
+      .mockResolvedValue(plugin);
+    renderWithProviders(
+      <PluginDetail plugin={plugin} sessionId={null} onBack={vi.fn()} />,
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Sample Plugin and Other Plugin",
     );
+    expect(restart).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Sample Plugin" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+    expect(restart).toHaveBeenCalledExactlyOnceWith(plugin.id);
   });
-  it("shows a host refusal and the retry action", () => {
+  it("audit_fe_21_regression runs Restart from the detail menu after a refusal", async () => {
+    const user = userEvent.setup();
+    const restart = vi
+      .spyOn(plugins, "restartPlugin")
+      .mockRejectedValue(new Error("The package is invalid."));
+    renderWithProviders(
+      <PluginDetail plugin={plugin} sessionId={null} onBack={vi.fn()} />,
+    );
+    edit("Minimum", "12");
+    expect(screen.getByRole("alert")).toHaveTextContent(en.decoration.order);
+    expect(screen.queryByText("The package is invalid.")).toBeNull();
+    expect(restart).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Sample Plugin" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+    expect(restart).toHaveBeenCalledExactlyOnceWith(plugin.id);
+    const refusal = await screen.findByText("The package is invalid.");
+    expect(refusal.closest('[role="alert"]')).toHaveTextContent(
+      "Sample Plugin did not restart.",
+    );
+  });
+  it("shows a host refusal", () => {
     show([
       { ...provider, status: "error", message: "The package is invalid." },
     ]);

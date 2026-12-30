@@ -256,7 +256,7 @@ const curve = z.union([
     ),
 ]);
 export type Curve = z.infer<typeof curve>;
-const limits = {
+export const limits = Object.freeze({
   tx: 8192,
   ty: 8192,
   ux: 4,
@@ -270,7 +270,7 @@ const limits = {
   skewX: 75,
   dy: 8192,
   opacity: 1,
-};
+});
 export type Channel = keyof typeof limits;
 const channel = z.enum(Object.keys(limits) as [Channel, ...Channel[]]);
 const pose = z.partialRecord(channel, z.number());

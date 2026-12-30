@@ -30,7 +30,7 @@ Result:
     const { refuseRunningTarget } = await import("../runtime/sessions");
     refuseRunningTarget(args.session_id, "clear the project for");
   },
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [
       { moveSessionToProject },
       { loadSessionForFlockctl, requireSession },
@@ -40,6 +40,7 @@ Result:
     ]);
     await loadSessionForFlockctl(args.session_id);
     requireSession(args.session_id);
+    await ctx.recheck?.();
     await moveSessionToProject(args.session_id, null);
     return { ok: true as const };
   },

@@ -34,7 +34,10 @@ pub(super) fn path(root: &Path) -> PathBuf {
     root.join("extensions").join(FILE_NAME)
 }
 
-pub(super) use platform::{load, open_context, protect_context, remove, save};
+pub(super) use platform::{load, remove, save};
+
+#[cfg(windows)]
+pub(super) use platform::random_ticket;
 
 #[cfg(windows)]
 mod platform {
@@ -54,18 +57,26 @@ mod platform {
 
     const MAX_BLOB_BYTES: usize = 16 * 1024;
 
-    // DPAPI also integrity-protects the launch context. The helper accepts
-    // neither a credentials directory nor a working directory from the shell.
-    pub fn protect_context(bytes: &mut [u8]) -> Result<String, String> {
-        Ok(hex::encode(crypt(bytes, true)?.bytes()))
-    }
-
-    pub fn open_context(input: &str) -> Result<Vec<u8>, String> {
-        if input.len() > MAX_BLOB_BYTES * 2 {
-            return Err("Invalid Trello launch context.".into());
+    // DPAPI protects stored credentials only. Launch references are random
+    // and have no meaning outside the live host.
+    pub fn random_ticket() -> Result<[u8; 64], String> {
+        use windows_sys::Win32::Security::Cryptography::{
+            BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        };
+        let mut bytes = [0u8; 64];
+        // The system provider fills the entire writable array on success.
+        if unsafe {
+            BCryptGenRandom(
+                null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        } != 0
+        {
+            return Err("Windows could not prepare Trello access.".into());
         }
-        let mut bytes = hex::decode(input).map_err(|_| "Invalid Trello launch context.")?;
-        Ok(crypt(&mut bytes, false)?.bytes().to_vec())
+        Ok(bytes)
     }
 
     fn directory(root: &Path, create: bool) -> Result<Option<PathBuf>, String> {
@@ -213,14 +224,6 @@ mod platform {
     use super::*;
 
     const UNAVAILABLE: &str = "Trello credential storage requires Windows.";
-
-    pub fn protect_context(_bytes: &mut [u8]) -> Result<String, String> {
-        Err(UNAVAILABLE.into())
-    }
-
-    pub fn open_context(_input: &str) -> Result<Vec<u8>, String> {
-        Err(UNAVAILABLE.into())
-    }
 
     pub fn load(_root: &Path) -> Result<Option<Credentials>, String> {
         Err(UNAVAILABLE.into())

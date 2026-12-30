@@ -179,6 +179,9 @@ impl Inner {
     pub async fn steer(self: &Arc<Self>, params: Value) -> Result<Value, Value> {
         let session_id =
             protocol::session_id(&params).ok_or_else(|| invalid_params("sessionId required"))?;
+        if Self::has_plugin_marker(&params) {
+            return Err(Self::plugin_refused("guard_stale"));
+        }
         let lock = self.attach_lock(&session_id).await;
         let _guard = lock.lock().await;
         let prompt = params.get("prompt").cloned().unwrap_or(Value::Null);
@@ -256,7 +259,7 @@ impl Inner {
             .unwrap_or_else(|| json!({}));
         meta["nativeSteering"] = json!(true);
         // `record_user_prompt` writes past the event loop, so the loop is
-        // drained first, as `start_turn` does: what the agent wrote before
+        // drained first, as for an ordinary turn: what the agent wrote before
         // this message and the loop still held was committed after the
         // message's rows and stamped as its reply, and showed below it
         // (2026-11-25 hunt, D-7).
@@ -264,7 +267,7 @@ impl Inner {
         // Save before dispatch. A crash or uncertain transport outcome must
         // leave inspectable input, not silently retry a possibly executed steer.
         let recorded = self
-            .record_user_prompt(&session_id, &prompt, &meta, &ids, false)
+            .record_user_prompt(&session_id, &prompt, &meta, &ids)
             .await?;
         let delivered = Arc::new(AtomicBool::new(false));
         let mut self_started_reply = None;
@@ -503,7 +506,6 @@ mod tests {
             &json!({"nativeSteering": true, "origin": "distillctl_cross_session", "distillDeliveryId": "idempotency-key"}),
             &ids,
             "now",
-            false,
         );
         assert_eq!(
             events[0].pointer("/update/_meta/distill/delivery"),

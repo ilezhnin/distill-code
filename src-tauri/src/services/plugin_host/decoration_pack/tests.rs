@@ -65,6 +65,20 @@ fn check(doc: &Value) -> Result<()> {
 }
 
 #[test]
+fn audit_native_27_regression() {
+    for &(id, plain, file) in super::super::types::SLUG_CASES {
+        let mut doc = blue();
+        doc["scenes"][0]["id"] = json!(id);
+        assert_eq!(check(&doc).is_ok(), plain, "{id}");
+        let mut doc = blue();
+        doc["completion"] = json!({"id":"set","cues":[id]});
+        assert_eq!(validate(&doc, "blue", true).is_ok(), file, "{id}");
+        doc["completion"] = json!({"id":id,"cues":["first"]});
+        assert_eq!(validate(&doc, "blue", true).is_ok(), plain, "{id}");
+    }
+}
+
+#[test]
 fn raw_json_has_one_value_and_bounded_unique_members_after_unescaping() {
     let duplicate = BLUE.replacen(
         r#""image":"tiles""#,

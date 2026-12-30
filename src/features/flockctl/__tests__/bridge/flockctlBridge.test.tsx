@@ -34,7 +34,8 @@ vi.mock("@/features/flockctl/commands/registry", async (importOriginal) => {
     >();
   return {
     ...actual,
-    dispatchCommand: (...args: unknown[]) => mocks.dispatchCommand(...args),
+    dispatchBrokerCommand: (...args: unknown[]) =>
+      mocks.dispatchCommand(...args),
   };
 });
 
@@ -153,6 +154,7 @@ describe("FlockctlBridge request handling", () => {
       id: "req-1",
       command: "projects",
       args: { action: "list" },
+      principal: { kind: "operator" },
       timeoutMs: 30_000,
     });
     await flushAsync();
@@ -162,7 +164,10 @@ describe("FlockctlBridge request handling", () => {
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(
       "projects",
       { action: "list" },
-      { deadlineMs: expect.any(Number), viaBroker: true },
+      expect.objectContaining({
+        deadlineMs: expect.any(Number),
+        viaBroker: true,
+      }),
     );
     expect(mocks.invoke).toHaveBeenCalledWith("plugin:flockctl|submit_result", {
       result: { id: "req-1", ok: true, data: { projects: [] } },
@@ -180,35 +185,34 @@ describe("FlockctlBridge request handling", () => {
       id: "req-deadline",
       command: "sessions",
       args: { action: "create", prompt: "hi" },
+      principal: { kind: "operator" },
       timeoutMs: 5_000,
     });
 
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(
       "sessions",
       { action: "create", prompt: "hi" },
-      { deadlineMs: now + 5_000, viaBroker: true },
+      expect.objectContaining({ deadlineMs: now + 5_000, viaBroker: true }),
     );
     nowSpy.mockRestore();
   });
 
-  it("forwards the wire actor into the command context, and only then", async () => {
-    // The actor is the calling agent session's identity; commands enforce
-    // the spawn ACL against it. Absent must stay absent — an anonymous call
-    // is the operator, and inventing an actor would subject the operator to
-    // the agent ACL.
+  it("forwards the required principal and correlation id", async () => {
     mocks.dispatchCommand.mockResolvedValue({ ok: true });
 
     await handleFlockctlRequest({
       id: "req-actor",
       command: "sessions",
       args: { action: "create", prompt: "hi" },
+      principal: { kind: "agent", sessionId: "20260830_7" },
       timeoutMs: 5_000,
-      actor: "20260830_7",
     });
     expect(mocks.dispatchCommand).toHaveBeenCalledWith(
       "sessions",
       { action: "create", prompt: "hi" },
-      expect.objectContaining({ actor: "20260830_7" }),
+      expect.objectContaining({
+        principal: { kind: "agent", sessionId: "20260830_7" },
+      }),
     );
 
     mocks.dispatchCommand.mockClear();
@@ -216,6 +220,7 @@ describe("FlockctlBridge request handling", () => {
       id: "req-anon",
       command: "sessions",
       args: { action: "create", prompt: "hi" },
+      principal: { kind: "operator" },
       timeoutMs: 5_000,
     });
     const ctx = mocks.dispatchCommand.mock.calls[0]?.[2] as
@@ -235,6 +240,7 @@ describe("FlockctlBridge request handling", () => {
       id: "req-2",
       command: "sessions",
       args: { action: "archive", session_id: "other" },
+      principal: { kind: "operator" },
       timeoutMs: 60_000,
     });
     await flushAsync();

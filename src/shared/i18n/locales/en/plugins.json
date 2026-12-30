@@ -13,7 +13,8 @@
     "dropNow": "Drop to install",
     "dropRefused": "Drop one .flockplugin file.",
     "fileType": "Flock plugin",
-    "emptyTitle": "No plugins yet"
+    "emptyTitle": "No plugins yet",
+    "registryFailed": "Cannot read the saved installation for {{name}}."
   },
   "status": {
     "crashed": "Stopped working",
@@ -80,7 +81,7 @@
     },
     "chatHistory": {
       "title": "Earlier messages",
-      "detail": "Only in chats where you switched it on."
+      "detail": "When enabled in a chat, this plugin can read earlier messages, replace normal history and add hidden instructions to each turn. These can influence tool use and do not appear as your messages."
     },
     "chatSend": {
       "title": "Sending messages",
@@ -197,7 +198,7 @@
     "manage": "Hide / Show…",
     "lock": "Hide private items",
     "prompt": "Enter your PIN to see hidden items.",
-    "description": "Choose which items to hide. A PIN is optional.",
+    "description": "A PIN hides these items on screen. It does not encrypt chats.",
     "hide": "Hide {{name}}",
     "pin": "PIN",
     "set": "Set PIN (optional)",
@@ -208,7 +209,7 @@
     "unlock": "Unlock & manage",
     "save": "Save & hide",
     "keep": "Save & keep visible",
-    "length": "Use 4 to 32 characters for the PIN.",
+    "length": "Use 6 to 32 characters for the PIN.",
     "mismatch": "The PINs do not match.",
     "wrong": "Incorrect PIN."
   },
@@ -250,6 +251,15 @@
     "actionMissing": "This action is no longer available.",
     "chatRequired": "Open this item's chat and turn on {{name}} there.",
     "overview": "Overview",
-    "noSettings": "This item has no additional settings."
+    "noSettings": "This item has no additional settings.",
+    "review": "Check the original chat before starting another one.",
+    "recover": "Retry to use the same chat.",
+    "saveFailed": "Could not save sidebar preferences."
+  },
+  "context": {
+    "active": "{{name}} · Context for this account · {{blocks}} blocks, {{chars}} characters",
+    "withheld": "{{name}} · Context withheld for this account",
+    "empty": "{{name}} · No context yet",
+    "partial": " · Some context withheld"
   }
 }

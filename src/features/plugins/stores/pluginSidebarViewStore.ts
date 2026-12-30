@@ -8,7 +8,7 @@ import {
   readSidebarItems,
   type PluginSidebarItem,
 } from "../lib/sidebarViewItems";
-import { pluginErrorText } from "./pluginStore";
+import { pluginErrorText, usePluginStore } from "./pluginStore";
 
 /** What is known of one sidebar view's items. */
 export interface PluginSidebarViewEntry {
@@ -25,7 +25,7 @@ interface PluginSidebarViewStore {
 }
 
 const NO_ITEMS: readonly PluginSidebarItem[] = [];
-const reads = new Map<string, number>();
+const reads = new Map<string, symbol>();
 
 export function sidebarViewKey(pluginId: string, viewId: string): string {
   return `${pluginId}/${viewId}`;
@@ -36,7 +36,7 @@ export const usePluginSidebarViewStore = create<PluginSidebarViewStore>(
     entries: {},
     load: async (pluginId, view) => {
       const key = sidebarViewKey(pluginId, view.id);
-      const read = (reads.get(key) ?? 0) + 1;
+      const read = Symbol();
       reads.set(key, read);
       const put = (entry: PluginSidebarViewEntry) => {
         // An older read that ends late does not replace a newer one.
@@ -62,6 +62,32 @@ export const usePluginSidebarViewStore = create<PluginSidebarViewStore>(
     },
   }),
 );
+
+usePluginStore.subscribe((state, previous) => {
+  if (state.plugins === previous.plugins) return;
+  const entries = { ...usePluginSidebarViewStore.getState().entries };
+  let changed = false;
+  for (const old of previous.plugins) {
+    const next = state.plugins.find((p) => p.id === old.id);
+    for (const view of old.contributions.sidebarViews) {
+      if (
+        next &&
+        next.status === old.status &&
+        next.version === old.version &&
+        next.activationId === old.activationId &&
+        next.contributions.sidebarViews.some(
+          (v) => v.id === view.id && v.listCommand === view.listCommand,
+        )
+      )
+        continue;
+      const key = sidebarViewKey(old.id, view.id);
+      reads.delete(key);
+      delete entries[key];
+      changed = true;
+    }
+  }
+  if (changed) usePluginSidebarViewStore.setState({ entries });
+});
 
 /** Puts the store back to its first state. For tests. */
 export function resetPluginSidebarViewStore() {

@@ -142,6 +142,7 @@ import {
   onPluginNotification,
 } from "@/features/plugins/api/plugins";
 import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
+import { mergeAcpSessionInfo } from "@/features/chat/lib/acpSessionMapping";
 import { i18n } from "@/shared/i18n";
 import {
   clearSettingsSectionUrl,
@@ -160,12 +161,16 @@ import { AgentBuilderLeaveDraftDialog } from "@/features/agents/ui/AgentBuilderL
 import { AppShellLayout } from "./ui/AppShellLayout";
 import { AppShellContent } from "./ui/AppShellContent";
 import {
+  getSessionDispatchTarget,
   getSessionTargetState,
   replaceSessionTargetAfterDispatch,
   transferSessionTargetOwnership,
   transitionSessionTarget,
 } from "@/features/chat/lib/sessionTargetCoordinator";
-import { isSessionPrepared } from "@/shared/api/acpSessionRegistry";
+import {
+  isSessionPrepared,
+  requireSessionInvocationSelection,
+} from "@/shared/api/acpSessionRegistry";
 import {
   beginModelSelectionIntent,
   getModelSelectionIntent,
@@ -225,6 +230,7 @@ import { DEFAULT_HARNESS_ID } from "@/features/providers/curatedProviders";
 import {
   isModelExecutionTarget,
   materializeSessionExecutionModel,
+  type ModelExecutionTarget,
   normalizeSessionExecutionTarget,
   sameSessionExecutionTarget,
   type SessionExecutionTarget,
@@ -252,7 +258,7 @@ import {
   type GlobalComposerStarterRequest,
   type GlobalComposeOptions,
 } from "@/shared/ui/GlobalComposerPill";
-import { acpCreateSession } from "@/shared/api/acp";
+import { acpCreateSession, acpGetSessionInfo } from "@/shared/api/acp";
 import { formatAcpErrorMessage } from "@/shared/api/acpErrors";
 import { findMissingProjectDirs } from "@/features/projects/lib/missingProjectDirs";
 import {
@@ -304,6 +310,25 @@ function executionTargetFromModelPreference(
     modelId: preference.modelId,
     modelName: preference.modelName,
   });
+}
+
+function isPluginChatReady(
+  session: ChatSession | undefined,
+): session is ChatSession & { executionTarget: ModelExecutionTarget } {
+  if (!session?.executionTarget?.modelId || session.archivedAt) return false;
+  // A saved model survives restart. ACP's acknowledgement is local to this
+  // window and can also lose just the model after a failed model change.
+  if (!isSessionPrepared(session.id)) return false;
+  let selection: ReturnType<typeof requireSessionInvocationSelection>;
+  try {
+    selection = requireSessionInvocationSelection(session.id);
+  } catch {
+    return false;
+  }
+  return (
+    selection.providerId === session.executionTarget.harnessId &&
+    sameModelIdentity(selection.modelId, session.executionTarget.modelId)
+  );
 }
 
 interface ArchiveChatOptions {
@@ -881,10 +906,6 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
         usePluginSidebarViewStore.getState().entries,
       );
       const sessions = useChatSessionStore.getState();
-      const archivedAt = new Date().toISOString();
-      for (const id of owned) {
-        if (sessions.getSession(id)) sessions.patchSession(id, { archivedAt });
-      }
       if (
         activeViewRef.current === "chat" &&
         sessions.activeSessionId &&
@@ -909,12 +930,26 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
 
     // What a plugin tells the operator is a toast under the plugin's name,
     // and a turn a plugin starts is sent the way any background message is.
-    const listening = Promise.all([
+    const disposers: (() => void)[] = [];
+    const follow = (name: string, registration: Promise<() => void>) => {
+      void registration
+        .then((stop) => {
+          if (didCancel) stop();
+          else disposers.push(stop);
+        })
+        .catch((error) =>
+          console.error(`Failed to listen for plugin ${name}`, error),
+        );
+    };
+    const forwarded = new Set<string>();
+    follow(
+      "notices",
       onPluginNotification((notification) => {
         if (
-          notification.sessionId &&
-          (usePluginStore.getState().loadState === "loading" ||
-            currentSidebarPrivacy().hidden.has(notification.sessionId))
+          didCancel ||
+          (notification.sessionId &&
+            (usePluginStore.getState().loadState !== "ready" ||
+              currentSidebarPrivacy().hidden.has(notification.sessionId)))
         )
           return;
         const name = notification.name?.trim() || notification.pluginId;
@@ -926,41 +961,125 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
             : notification.text,
         });
       }),
-      onPluginChatSend((sent) => {
-        const session = useChatSessionStore
-          .getState()
-          .getSession(sent.sessionId);
-        const providerId = session?.executionTarget?.harnessId;
-        const failed = (error: unknown) => {
-          console.error("A plugin's message was not sent:", error);
-          toast.error(i18n.t("plugins:notifications.sendFailed"));
-        };
-        if (!providerId) {
-          failed(new Error(`No open chat ${sent.sessionId}`));
-          return;
+    );
+    // Share only its preparation. Each dispatch still needs its own host claim.
+    const preparing = new Map<string, Promise<void>>();
+    const preparePluginChat = async (sessionId: string) => {
+      const readSession = () =>
+        useChatSessionStore.getState().getSession(sessionId);
+      if (!readSession()) {
+        const info = await acpGetSessionInfo(sessionId);
+        if (didCancel) return;
+        if (info.sessionId !== sessionId)
+          throw new SessionNotFoundError(sessionId);
+        if (!readSession()) {
+          useChatSessionStore.setState((state) =>
+            mergeAcpSessionInfo(state, info),
+          );
         }
-        // Marked as the plugin's own, so the host holds it to the
-        // operator's Stop where the turn starts.
-        void sendPromptInBackground(
-          sent.sessionId,
-          sent.text,
-          providerId,
-          undefined,
-          { acpPromptMetadata: { ...PLUGIN_TURN_PROMPT_METADATA } },
-        ).catch(failed);
+      }
+      const session = readSession();
+      if (!session || session.archivedAt || isPluginChatReady(session)) return;
+      let target = session.executionTarget;
+      if (!target?.modelId) {
+        const harnessId =
+          target?.harnessId ??
+          selectedProviderRef.current ??
+          DEFAULT_HARNESS_ID;
+        // With no saved preference, ACP can report the harness's current model.
+        target = executionTargetFromModelPreference(
+          harnessId,
+          await resolveSupportedSessionModelPreference(harnessId),
+        );
+      }
+      const workingDir =
+        session.workingDir ??
+        (await resolveSessionCwd(
+          useProjectStore
+            .getState()
+            .projects.find((p) => p.id === session.projectId),
+        ));
+      const live = readSession();
+      if (
+        didCancel ||
+        !live ||
+        live.archivedAt ||
+        !sameSessionExecutionTarget(
+          live.executionTarget,
+          session.executionTarget,
+        ) ||
+        live.workingDir !== session.workingDir ||
+        live.accountId !== session.accountId ||
+        getModelSelectionIntent(sessionId) ||
+        getSessionDispatchTarget(sessionId)
+      )
+        return;
+      const result = await transitionSessionTarget({
+        sessionId,
+        target,
+        workingDir,
+      });
+      if (!result.applied)
+        throw new Error("Plugin chat preparation was superseded");
+    };
+    follow(
+      "turns",
+      onPluginChatSend(async (sent) => {
+        if (
+          didCancel ||
+          typeof sent.dispatchId !== "string" ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+            sent.dispatchId,
+          ) ||
+          forwarded.has(sent.dispatchId)
+        )
+          return;
+        forwarded.add(sent.dispatchId);
+        if (forwarded.size > 2048) {
+          const oldest = forwarded.values().next();
+          if (!oldest.done) forwarded.delete(oldest.value);
+        }
+        try {
+          const { sessionId } = sent;
+          let pending = preparing.get(sessionId);
+          if (!pending) {
+            pending = preparePluginChat(sessionId).finally(() =>
+              preparing.delete(sessionId),
+            );
+            preparing.set(sessionId, pending);
+          }
+          await pending;
+          if (didCancel) return;
+          const session = useChatSessionStore.getState().getSession(sessionId);
+          if (!isPluginChatReady(session))
+            throw new Error(`No prepared plugin chat ${sessionId}`);
+          // Marked as the plugin's own, so the host holds it to the
+          // operator's Stop where the turn starts.
+          await sendPromptInBackground(
+            sessionId,
+            sent.text,
+            session.executionTarget.harnessId,
+            undefined,
+            {
+              acpPromptMetadata: {
+                ...PLUGIN_TURN_PROMPT_METADATA,
+                flockPluginDispatchId: sent.dispatchId,
+              },
+            },
+          );
+        } catch (error) {
+          console.error("A plugin's message was not sent:", error);
+          if (!didCancel)
+            toast.error(i18n.t("plugins:notifications.sendFailed"));
+        }
       }),
-    ]).catch((error) => {
-      console.error("Failed to listen for plugin notices:", error);
-      return [];
-    });
+    );
 
     return () => {
       didCancel = true;
       unsubscribe();
       stopSync?.();
-      void listening.then((stops) => {
-        for (const stop of stops) stop();
-      });
+      for (const stop of disposers) stop();
     };
   }, []);
   const setRightRailOpen = useChatSessionStore((s) => s.setRightRailOpen);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  TRUNCATION_MARKER,
   MAX_REPORT_ENTRY_LENGTH,
   MAX_REPORT_LIST_ENTRIES,
   parseStructuredReport,
@@ -11,6 +12,47 @@ function blockedFence(body: string): string {
 }
 
 describe("orchestratorReport", () => {
+  it("audit_fe_07_control keeps only meaningful evidence and trims each field", () => {
+    const artifacts = [
+      " ",
+      { label: " ", path: " ", url: "\n" },
+      { label: "  pnpm test ", path: " " },
+      { path: " a.ts ", label: " " },
+      { url: " https://example.org " },
+    ];
+    expect(
+      parseStructuredReport(
+        "r",
+        "completed",
+        blockedFence(JSON.stringify({ summary: "ok", artifacts })),
+      ).artifacts,
+    ).toEqual([
+      { label: "pnpm test" },
+      { path: "a.ts", label: "a.ts" },
+      { url: "https://example.org", label: "https://example.org" },
+    ]);
+  });
+
+  it("audit_fe_22_regression cuts display text before a split pair and preserves exact fits", () => {
+    const short = "a".repeat(499);
+    const long = "b".repeat(3999);
+    const body = {
+      summary: `${long}😀!`,
+      decisions: [`${short}😀!`, `${short}x`],
+      artifacts: [`${short}😀.txt`],
+    };
+    const report = parseStructuredReport(
+      "r",
+      "completed",
+      blockedFence(JSON.stringify(body)),
+    );
+    expect(report.summary).toBe(long + TRUNCATION_MARKER);
+    expect(report.decisions).toEqual([short + TRUNCATION_MARKER, `${short}x`]);
+    expect(report.artifacts).toEqual([
+      { label: short + TRUNCATION_MARKER, path: body.artifacts[0] },
+    ]);
+  });
+
   it("parses a fenced structured report", () => {
     const report = parseStructuredReport(
       "run-1",
@@ -87,7 +129,7 @@ describe("orchestratorReport", () => {
 });
 
 describe("a report's size", () => {
-  it("caps how many decisions, risks and artifacts it carries, and how long each is", () => {
+  it("caps display fields without losing any artifact paths", () => {
     const report = parseStructuredReport(
       "run-1",
       "completed",
@@ -113,10 +155,8 @@ describe("a report's size", () => {
     // One extra line says what was dropped, so nothing reads as complete.
     expect(report.decisions).toHaveLength(MAX_REPORT_LIST_ENTRIES + 1);
     expect(report.decisions.at(-1)).toContain("10 more");
-    expect(report.artifacts).toHaveLength(MAX_REPORT_LIST_ENTRIES);
-    expect(report.artifacts[0].path?.length).toBeLessThan(
-      MAX_REPORT_ENTRY_LENGTH + 100,
-    );
+    expect(report.artifacts).toHaveLength(MAX_REPORT_LIST_ENTRIES + 10);
+    expect(report.artifacts[0].path).toBe("p".repeat(900));
     expect(report.risks[0].length).toBeLessThan(MAX_REPORT_ENTRY_LENGTH + 100);
     expect(report.risks[0]).toContain("truncated");
   });

@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const pauseGoalSchema = z
@@ -21,9 +21,6 @@ const pauseGoalSchema = z
       .max(FLOCKCTL_BOUNDS.shortText)
       .optional()
       .describe("Optional pause reason."),
-    session_token: sessionTokenField(
-      "the target session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -49,10 +46,11 @@ export const pauseGoalCommand = defineCommand({
     const targetSessionId = await resolveAuthorizedTargetSession({
       ctx,
       sessionId: args.session_id,
-      sessionToken: args.session_token,
+
       actionDescription: "pause a goal",
     });
     await prepareGoalDispatch();
+    await ctx.recheck?.();
     if (!getChatGoal(targetSessionId)) {
       throw new CommandError(
         "goal_not_found",

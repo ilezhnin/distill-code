@@ -51,7 +51,7 @@ pub fn driver_version() -> &'static str {
 }
 
 /// The tool server a chat with computer use on is given, when the driver is
-/// installed. `None` otherwise: the chat then opens without it, and turning
+/// installed and verified. `None` otherwise: the chat then opens without it, and turning
 /// computer use on again installs the driver.
 pub fn server_for<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Value> {
     let root = install::driver_root(app).ok()?;

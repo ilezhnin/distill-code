@@ -256,7 +256,7 @@
         "create": {
           "action": "create",
           "about": "Create a recurring or one-shot built-in Flock cron job",
-          "afterHelp": "Examples:\n  flockctl cron create --name \"Session archiver\" --schedule \"*/30 * * * *\" \\\n    --command \"pwsh -File C:/scripts/archive.ps1\" --session-token <token>\n  flockctl cron create --name \"CI triage\" --schedule \"every 2h\" \\\n    --prompt \"Check recent red CI runs and summarize root causes.\" --session-token <token>"
+          "afterHelp": "Examples:\n  flockctl cron create --name \"Operator report\" --schedule \"*/30 * * * *\" \\\n    --command \"pwsh -File C:/scripts/report.ps1\" --session-id <id>\n  flockctl cron create --name \"CI triage\" --schedule \"every 2h\" \\\n    --prompt \"Check recent red CI runs and summarize root causes.\" --session-token <token>"
         },
         "list": {
           "action": "list",

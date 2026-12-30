@@ -3,18 +3,49 @@ use super::*;
 
 pub(in super::super) const MATRIX_ORDER_ALGORITHM: &str = "sha256-cell-order-v1";
 
-pub(in crate::services) fn execution_count(draft: &BenchmarkDraft) -> usize {
-    draft.workflow.as_ref().map_or(1, |w| w.steps.len()) + judge_execution_count(draft)
+fn overflow() -> BenchmarkError {
+    BenchmarkError::new("validation", "The execution budget is too large")
 }
 
-pub(in crate::services) fn judge_execution_count(draft: &BenchmarkDraft) -> usize {
-    if draft.evaluator.kind != "rubric" {
-        return 0;
+/// Discovery reserves seats. Only the execution plan multiplies them by samples.
+pub(in super::super) fn judge_seats(draft: &BenchmarkDraft) -> Result<usize> {
+    Ok(judge_panel::frozen(draft, &[])?.map_or(MAX_JUDGES, |panel| panel.len()))
+}
+
+fn execution_count(draft: &BenchmarkDraft) -> Result<u32> {
+    let issues = runner::validate_judge_input(draft);
+    if !issues.is_empty() {
+        return Err(BenchmarkError::new("validation", issues.join("; ")));
     }
-    judge_panel::frozen(draft, &[])
-        .ok()
-        .flatten()
-        .map_or(MAX_JUDGES, |panel| panel.len())
+    let judges = if draft.evaluator.kind == "rubric" {
+        judge_seats(draft)?
+            .checked_mul(runner::judge_samples(draft))
+            .ok_or_else(overflow)?
+    } else {
+        0
+    };
+    let turns = draft.workflow.as_ref().map_or(1, |w| w.steps.len());
+    u32::try_from(turns.checked_add(judges).ok_or_else(overflow)?).map_err(|_| overflow())
+}
+
+fn reject_fast(request: &RunRequest) -> Result<()> {
+    if request
+        .configurations
+        .iter()
+        .chain(
+            request
+                .workflow_policy
+                .iter()
+                .flat_map(|policy| &policy.candidates),
+        )
+        .any(|configuration| configuration.fast_mode == Some(true))
+    {
+        return Err(BenchmarkError::new(
+            "validation",
+            "Benchmarks never run fast mode; choose the configuration without it",
+        ));
+    }
+    Ok(())
 }
 
 /// Whether `configuration` runs `case` at all: a repository case runs only on
@@ -118,19 +149,28 @@ pub(in super::super) fn join_configurations(
 }
 
 /// Executions a plan owes: every owed cell's turns and judge reservation, per repetition.
-pub(in super::super) fn owed_executions(
-    versions: &[BenchmarkVersion],
+pub(in super::super) fn checked_owed_executions<'a>(
+    versions: impl IntoIterator<Item = &'a BenchmarkVersion>,
     request: &RunRequest,
-) -> usize {
-    let mut turns = 0usize;
+) -> Result<u32> {
+    let mut turns = 0u32;
     for version in versions {
+        let count = execution_count(&version.manifest)?;
         for configuration in &request.configurations {
             if owed(request, version, configuration) {
-                turns = turns.saturating_add(execution_count(&version.manifest));
+                turns = turns.checked_add(count).ok_or_else(overflow)?;
             }
         }
     }
-    turns.saturating_mul(request.repetitions as usize)
+    turns.checked_mul(request.repetitions).ok_or_else(overflow)
+}
+
+#[cfg(test)]
+pub(in super::super) fn owed_executions(
+    versions: &[BenchmarkVersion],
+    request: &RunRequest,
+) -> u32 {
+    checked_owed_executions(versions, request).expect("valid test plan")
 }
 
 /// Only an explicit addition to the matrix authorizes more executions. The
@@ -142,20 +182,15 @@ fn extension_budget(
     extended: &RunRequest,
     cases: &[BenchmarkVersion],
 ) -> Result<u32> {
-    let overflow =
-        || BenchmarkError::new("validation", "The extended execution budget is too large");
-    let total = u32::try_from(owed_executions(cases, extended)).map_err(|_| overflow())?;
-    if original.judge_policy.is_none() {
-        return Ok(original.max_executions.max(total));
-    }
-    let previous = owed_executions(&cases[..original.version_ids.len()], original);
-    if previous > original.max_executions as usize {
+    let total = checked_owed_executions(cases, extended)?;
+    let previous = checked_owed_executions(&cases[..original.version_ids.len()], original)?;
+    if previous > original.max_executions {
         return Err(BenchmarkError::new(
             "validation",
             "The saved execution budget is insufficient",
         ));
     }
-    let added = total.checked_sub(previous as u32).ok_or_else(overflow)?;
+    let added = total.checked_sub(previous).ok_or_else(overflow)?;
     original
         .max_executions
         .checked_add(added)
@@ -287,18 +322,11 @@ async fn insert_pending(
     Ok(())
 }
 
-impl Store {
-    /// Executions a saved plan owes, read from the stored manifests alone.
-    pub(in crate::services) async fn planned_executions(
-        &self,
-        request: &RunRequest,
-    ) -> Result<usize> {
-        let mut versions = Vec::new();
-        for id in &request.version_ids {
-            versions.push(self.version(id).await?);
-        }
-        Ok(owed_executions(&versions, request))
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum Restart {
+    Resume,
+    Extension,
+    Automatic,
 }
 
 impl BenchmarkService {
@@ -320,7 +348,10 @@ impl BenchmarkService {
         for id in &request.version_ids {
             versions.push(self.store.version(id).await?);
         }
-        let count = owed_executions(&versions, request);
+        let count = checked_owed_executions(&versions, request)?;
+        if let Err(error) = reject_fast(request) {
+            issues.push(error.message);
+        }
         if let Some(policy) = &request.workflow_policy {
             policy.validate(self, request, &versions).await?;
         } else if request
@@ -432,7 +463,7 @@ impl BenchmarkService {
             || request.configurations.is_empty()
             || request.repetitions == 0
             || request.repetitions > 100
-            || count > request.max_executions as usize
+            || count > request.max_executions
         {
             issues.push("Select cases and configurations within the explicit execution budget, with 1 to 100 repetitions".into());
         }
@@ -513,11 +544,15 @@ impl BenchmarkService {
         issues.sort();
         issues.dedup();
         let mut seen = std::collections::HashSet::new();
-        let execution_order = randomized_matrix(request)?
-            .into_iter()
-            .filter_map(|(version, _, _)| seen.insert(version.clone()).then_some(version))
-            .collect();
-        Ok(RunPreview{valid:issues.is_empty(),issues,execution_count:count.min(u32::MAX as usize) as u32,estimated_cost:None,cost_reason:"Provider does not expose a binding spend estimate; explicit task and time limits apply".into(),execution_order})
+        let execution_order = if (1..=100).contains(&request.repetitions) {
+            randomized_matrix(request)?
+                .into_iter()
+                .filter_map(|(version, _, _)| seen.insert(version.clone()).then_some(version))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(RunPreview{valid:issues.is_empty(),issues,execution_count:count,estimated_cost:None,cost_reason:"Provider does not expose a binding spend estimate; explicit task and time limits apply".into(),execution_order})
     }
 
     pub async fn start_run(&self, request: RunRequest) -> Result<BenchmarkRun> {
@@ -536,6 +571,7 @@ impl BenchmarkService {
         // operator set a number, as many as the account's pace and the
         // sandbox admit.
         request.check_judge_policy()?;
+        reject_fast(&request)?;
         let mut request = request.with_current_author_policy();
         request.parallelism.get_or_insert(runner::AS_ADMITTED);
         if let Some(id) =
@@ -808,6 +844,7 @@ impl BenchmarkService {
             ));
         }
         let mut request = join_configurations(&run.request, joining)?;
+        reject_fast(&request)?;
         // Nothing changes until every case of the run, its own and the
         // added ones, has a configuration of its profile: a run planned
         // before it carried one per profile takes the missing one now.
@@ -898,7 +935,12 @@ impl BenchmarkService {
         }
         let run = self.store.run(id).await?;
         self.refresh_run_runtime_renewing(&run).await?;
-        let unfinished = self.restart_cells(id).await?;
+        let unfinished = {
+            let cells = super::control::cells_lock(id);
+            let _guard = cells.lock().await;
+            let current = self.store.run(id).await?;
+            Box::pin(self.restart_plan(&current, Restart::Extension)).await?
+        };
         if !unfinished && matches!(run.state.as_str(), "completed" | "cancelled") {
             return Err(BenchmarkError::new(
                 "validation",
@@ -938,31 +980,40 @@ impl BenchmarkService {
         run: &BenchmarkRun,
         automatic: bool,
     ) -> Result<bool> {
+        let restart = if automatic {
+            Restart::Automatic
+        } else {
+            Restart::Resume
+        };
+        self.restart_plan(run, restart).await
+    }
+
+    async fn restart_plan(&self, run: &BenchmarkRun, restart: Restart) -> Result<bool> {
         self.store
             .require_continuable_versions(&run.request.version_ids)
             .await?;
         run.request.require_dispatch_admission(now())?;
+        reject_fast(&run.request)?;
+        if self.planned_executions(&run.request).await? > run.request.max_executions as usize {
+            return Err(BenchmarkError::new(
+                "validation",
+                "The saved execution budget is insufficient",
+            ));
+        }
         let held = if run.request.judge_policy.is_some() {
             let mut versions = Vec::new();
             for id in &run.request.version_ids {
                 versions.push(self.store.version(id).await?);
             }
-            if owed_executions(&versions, &run.request) > run.request.max_executions as usize {
-                return Err(BenchmarkError::new(
-                    "validation",
-                    "The saved execution budget is insufficient",
-                ));
-            }
-            self.selector_restart_holds(run, &versions, automatic)
-                .await?
+            self.selector_restart_holds(run, &versions, restart).await?
         } else {
             std::collections::HashSet::new()
         };
         if !run.request.automatic_retry() {
-            // Resume may finish original, never-started slots or the remaining
-            // judging of a sealed answer. Neither replaces a generation or
-            // supersedes receipts/enlarges the admitted execution plan.
-            return Ok(run.attempts.iter().any(|attempt| {
+            // Re-read after seal verification. An original slot, local
+            // evaluation or unpaid judge seat needs no replacement turn.
+            let current = self.store.run(&run.id).await?;
+            return Ok(current.attempts.iter().any(|attempt| {
                 if held.contains(&attempt.id) {
                     return false;
                 }
@@ -971,6 +1022,10 @@ impl BenchmarkService {
                     && attempt.session_id.is_none()
                     && attempt.host_run_id.is_none()
                     && attempt.workflow_steps.is_empty())
+                    || (attempt.phase == "interrupted"
+                        && attempt.outcome.as_deref() == Some("completed")
+                        && attempt.evidence_hash.is_some()
+                        && attempt.workflow_steps.is_empty())
                     || (attempt.phase == AWAITING_JUDGES
                         && attempt.outcome.as_deref() == Some("pending_review")
                         && attempt.evidence_hash.is_some())

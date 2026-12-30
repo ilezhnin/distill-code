@@ -22,12 +22,12 @@ use sha2::{Digest, Sha256};
 pub const NONCE_HEADER: &str = "x-flock-nonce";
 
 /// Bytes of OS randomness in a nonce (sent as 64 hex digits; the broker
-/// takes 32 to 128): nobody can guess one or have a proof for it already.
+/// takes exactly 64): nobody can guess one or have a proof for it already.
 const NONCE_BYTES: usize = 32;
 
 /// What the broker answers a ping with.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PingResponse {
     pub generation: u64,
     pub protocol_version: u32,

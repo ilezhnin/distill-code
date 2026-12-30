@@ -2,6 +2,96 @@
 use super::*;
 use crate::services::benchmarks::runner::motion;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "snake_case")]
+pub(in crate::services::benchmarks) enum EvidenceHold {
+    Seal,
+    Review,
+}
+
+fn held_error() -> BenchmarkError {
+    BenchmarkError::new(
+        "evidence_mismatch",
+        "Resume the run to verify the frozen evidence before judging.",
+    )
+}
+
+impl Store {
+    // Older builds marked a held receipt only in the operator diagnostic.
+    pub(super) async fn import_legacy_holds(&self) -> Result<()> {
+        use crate::services::benchmarks::runner::{EVIDENCE_WAIT, HELD};
+        sqlx::query(
+            "INSERT OR IGNORE INTO attempt_evidence_holds(attempt_id,kind,evidence_hash)
+             SELECT a.id,CASE WHEN instr(json_extract(a.data_json,'$.reason'),?1)=1 THEN 'seal' ELSE 'review' END,
+                    json_extract(a.data_json,'$.evidenceHash')
+             FROM run_plans r CROSS JOIN attempts a ON a.run_id=r.id
+             WHERE json_extract(r.request_json,'$.judgePolicy')='frozen_when_declared'
+               AND a.phase='terminal'
+               AND (instr(json_extract(a.data_json,'$.reason'),?1)=1
+                 OR instr(json_extract(a.data_json,'$.reason'),?2)=1)"
+        ).bind(EVIDENCE_WAIT).bind(HELD).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    pub(in crate::services::benchmarks) async fn evidence_hold(
+        &self,
+        id: &str,
+    ) -> Result<Option<EvidenceHold>> {
+        Ok(
+            sqlx::query_scalar("SELECT kind FROM attempt_evidence_holds WHERE attempt_id=?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
+    pub(in crate::services::benchmarks) async fn require_unheld(&self, id: &str) -> Result<()> {
+        if self.evidence_hold(id).await?.is_some() {
+            return Err(held_error());
+        }
+        Ok(())
+    }
+
+    /// Stop scheduling this generation without replacing the diagnostic,
+    /// paid receipts, retry counters or stored answer with a caller's copy.
+    pub(in crate::services::benchmarks) async fn hold_for_seal(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<()> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let inserted = sqlx::query(
+            "INSERT INTO attempt_evidence_holds(attempt_id,kind,evidence_hash)
+             SELECT id,'seal',json_extract(data_json,'$.evidenceHash') FROM attempts
+             WHERE id=? AND run_id=? AND version_id=? AND json_extract(data_json,'$.evidenceHash') IS ?
+             ON CONFLICT(attempt_id) DO NOTHING"
+        ).bind(&attempt.id).bind(&attempt.run_id).bind(&attempt.version_id).bind(&attempt.evidence_hash)
+        .execute(&mut *tx).await?;
+        if inserted.rows_affected() == 1 {
+            sqlx::query("UPDATE attempts SET phase='terminal',data_json=json_set(data_json,'$.phase','terminal') WHERE id=?")
+                .bind(&attempt.id).execute(&mut *tx).await?;
+            event(&mut tx, &attempt.run_id, "attempt_changed").await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn require_unheld_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        id: &str,
+    ) -> Result<()> {
+        let held: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM attempt_evidence_holds WHERE attempt_id=?)",
+        )
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if held {
+            return Err(held_error());
+        }
+        Ok(())
+    }
+}
+
 /// Resolve each physical version once per read, before analysis applies carry.
 #[derive(Default)]
 pub(super) struct ScoringKeys(pub(super) HashMap<String, Option<String>>);
@@ -280,6 +370,7 @@ impl Store {
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         attempt: &Attempt,
     ) -> Result<()> {
+        Self::require_unheld_in(tx, &attempt.id).await?;
         let previous =
             sqlx::query("SELECT json_extract(data_json,'$.reason'),phase FROM attempts WHERE id=?")
                 .bind(&attempt.id)
@@ -316,8 +407,34 @@ impl Store {
     }
 
     pub async fn save_attempt(&self, attempt: &Attempt) -> Result<()> {
+        self.save_attempt_inner(attempt, false).await
+    }
+
+    /// Only Resume may commit a reconstructed answer and release its exact
+    /// digest together. A conflicting receipt or a review hold stays blocked.
+    pub(in crate::services::benchmarks) async fn save_verified_attempt(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<()> {
+        self.save_attempt_inner(attempt, true).await
+    }
+
+    async fn save_attempt_inner(&self, attempt: &Attempt, verified: bool) -> Result<()> {
         // Timing belongs to the stored attempt, not a possibly stale flight copy.
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if verified {
+            let released = sqlx::query(
+                "DELETE FROM attempt_evidence_holds WHERE attempt_id=?1 AND kind='seal'
+                 AND evidence_hash=?2 AND EXISTS(SELECT 1 FROM attempts
+                 WHERE id=?1 AND run_id=?3 AND version_id=?4 AND json_extract(data_json,'$.evidenceHash')=?2)"
+            ).bind(&attempt.id).bind(&attempt.evidence_hash).bind(&attempt.run_id).bind(&attempt.version_id)
+             .execute(&mut *tx).await?;
+            if released.rows_affected() != 1 {
+                return Err(held_error());
+            }
+        } else {
+            Self::require_unheld_in(&mut tx, &attempt.id).await?;
+        }
         let previous = sqlx::query(
             "SELECT json_extract(data_json,'$.activity'),json_extract(data_json,'$.reason'),phase FROM attempts WHERE id=? UNION ALL SELECT json_extract(data_json,'$.activity'),json_extract(data_json,'$.reason'),phase FROM workflow_steps WHERE attempt_id=? LIMIT 1"
         ).bind(&attempt.id).bind(&attempt.id).fetch_optional(&mut *tx).await?
@@ -353,6 +470,19 @@ impl Store {
             if changed == 0 {
                 return Err(BenchmarkError::new("evidence_missing", "Attempt not found"));
             }
+        }
+        if let Some(kind) = crate::services::benchmarks::runner::legacy_hold(&attempt) {
+            sqlx::query(
+                "INSERT INTO attempt_evidence_holds(attempt_id,kind,evidence_hash)
+                SELECT id,?,? FROM attempts WHERE id=? AND EXISTS(SELECT 1 FROM run_plans
+                WHERE id=? AND json_extract(request_json,'$.judgePolicy')='frozen_when_declared')",
+            )
+            .bind(kind)
+            .bind(&attempt.evidence_hash)
+            .bind(&attempt.id)
+            .bind(&attempt.run_id)
+            .execute(&mut *tx)
+            .await?;
         }
         event(&mut tx, &attempt.run_id, "attempt_changed").await?;
         tx.commit().await?;

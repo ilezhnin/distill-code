@@ -261,7 +261,7 @@ impl Inner {
                 run: None,
                 background: Default::default(),
                 context: Default::default(),
-                steer_queue: VecDeque::new(),
+                grants: SessionGrants::default(),
                 native_steers: Vec::new(),
                 has_model_option: Self::has_model_option(&snapshot),
                 snapshot,
@@ -649,7 +649,7 @@ impl Inner {
             if let Some(link) = link {
                 prompt["_meta"]["executorSelection"] = json!(link);
             }
-            let task = host.start_turn_with_admission(prompt, ids, false, task_admission);
+            let task = host.start_turn_with_admission(prompt, ids, task_admission);
             tokio::pin!(task);
             let mut timed_out = false;
             let cancellation = async {

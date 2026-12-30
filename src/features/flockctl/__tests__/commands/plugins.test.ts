@@ -6,6 +6,7 @@ import type {
 } from "@/features/plugins/api/plugins";
 
 const listPlugins = vi.hoisted(() => vi.fn());
+const operator = { principal: { kind: "operator" as const } };
 
 vi.mock("@/features/plugins/api/plugins", () => ({ listPlugins }));
 
@@ -71,6 +72,18 @@ describe("flockctl plugin", () => {
     }
   });
 
+  it("refuses list and get without an authenticated principal before reading plugins", async () => {
+    for (const args of [
+      { action: "list" },
+      { action: "get", plugin_id: "sample-plugin" },
+    ]) {
+      await expect(dispatchCommand("plugins", args, {})).rejects.toMatchObject({
+        code: "unauthorized",
+      });
+    }
+    expect(listPlugins).not.toHaveBeenCalled();
+  });
+
   it("list reports each plugin's version and status", async () => {
     listPlugins.mockResolvedValue(
       snapshot({
@@ -87,7 +100,7 @@ describe("flockctl plugin", () => {
     );
 
     await expect(
-      dispatchCommand("plugins", { action: "list" }, {}),
+      dispatchCommand("plugins", { action: "list" }, operator),
     ).resolves.toEqual({
       plugins: [
         {
@@ -112,7 +125,7 @@ describe("flockctl plugin", () => {
     const result = await dispatchCommand(
       "plugins",
       { action: "get", plugin_id: "  sample-plugin\r\n" },
-      {},
+      operator,
     );
 
     expect(result).toEqual({
@@ -137,7 +150,11 @@ describe("flockctl plugin", () => {
 
   it("get refuses an id no installed plugin has", async () => {
     await expect(
-      dispatchCommand("plugins", { action: "get", plugin_id: "missing" }, {}),
+      dispatchCommand(
+        "plugins",
+        { action: "get", plugin_id: "missing" },
+        operator,
+      ),
     ).rejects.toMatchObject({
       code: "plugin_not_found",
       message: expect.stringContaining("flockctl plugin list"),
@@ -146,17 +163,21 @@ describe("flockctl plugin", () => {
 
   it("rejects unknown arguments, a missing id and mutating actions", async () => {
     await expect(
-      dispatchCommand("plugins", { action: "list", enabled: true }, {}),
+      dispatchCommand("plugins", { action: "list", enabled: true }, operator),
     ).rejects.toMatchObject({ code: "invalid_args" });
     await expect(
-      dispatchCommand("plugins", { action: "get" }, {}),
+      dispatchCommand("plugins", { action: "get" }, operator),
     ).rejects.toMatchObject({ code: "invalid_args" });
     await expect(
-      dispatchCommand("plugins", { action: "get", plugin_id: "  " }, {}),
+      dispatchCommand("plugins", { action: "get", plugin_id: "  " }, operator),
     ).rejects.toMatchObject({ code: "invalid_args" });
     for (const action of ["install", "enable", "disable", "uninstall"]) {
       await expect(
-        dispatchCommand("plugins", { action, plugin_id: "sample-plugin" }, {}),
+        dispatchCommand(
+          "plugins",
+          { action, plugin_id: "sample-plugin" },
+          operator,
+        ),
       ).rejects.toMatchObject({ code: "unknown_action" });
     }
     expect(listPlugins).not.toHaveBeenCalled();

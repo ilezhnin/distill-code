@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { IconX } from "@tabler/icons-react";
 import { listProviderAccounts } from "@/features/providers/api/providerAccounts";
@@ -9,7 +9,6 @@ import { providerDisplayName } from "@/features/providers/providerCatalog";
 import { useProviderCatalogStore } from "@/features/providers/stores/providerCatalogStore";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
-import { Checkbox } from "@/shared/ui/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -20,7 +19,6 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
-import { Label } from "@/shared/ui/label";
 import {
   benchmarkApi,
   benchmarkErrorMessage,
@@ -30,6 +28,7 @@ import { benchmarkKeys } from "../hooks/useBenchmarks";
 import {
   EXECUTION_PROFILES,
   executionProfileOf,
+  inventoryKey,
   resolveCatchUpConfiguration,
 } from "../lib/benchmarkCatchUp";
 import { configurationLabel } from "../lib/benchmarkDraft";
@@ -37,6 +36,8 @@ import { explicitEfforts, preselectedEffort } from "../lib/benchmarkEffort";
 import {
   hasOptionalPanel,
   plannedTurns,
+  validExecutionCount,
+  usePreviewGuard,
   REQUIRED_REPETITIONS,
 } from "../lib/benchmarkPlan";
 import { currentVersions } from "../lib/benchmarkReleases";
@@ -62,32 +63,20 @@ import { BenchmarkTestPicker } from "./BenchmarkTestPicker";
 /** The effort field's one value for a model without an effort control. */
 const NO_EFFORT = "no-effort-setting";
 
-type ModelSelection = {
-  configuration: Configuration;
-  inventory: InventoryModel[];
-};
-
 /** One model choice, with the runtime entries its tests may need. */
 function modelChoices(inventory: InventoryModel[]) {
   const grouped = new Map<string, InventoryModel[]>();
   for (const entry of inventory) {
-    const config = entry.configuration;
-    const key = JSON.stringify([
-      config.providerId,
-      config.accountId,
-      config.modelId,
-      config.modelName ?? null,
-      config.billingMode,
-    ]);
+    const key = inventoryKey(entry.configuration);
     const group = grouped.get(key) ?? [];
     group.push(entry);
     grouped.set(key, group);
   }
-  return [...grouped.values()].map((entries) => ({
+  return [...grouped].map(([key, entries]) => ({
+    key,
     ...(entries.find(
       (entry) => entry.configuration.executionProfile === "native_text",
     ) ?? entries[0]),
-    inventory: entries,
     efforts: [...new Set(entries.flatMap((entry) => entry.efforts))],
     supportsFastMode: entries.some((entry) => entry.supportsFastMode),
     available: entries.some((entry) => entry.available),
@@ -120,13 +109,14 @@ export function BenchmarkRunDialog({
   });
   const [providerId, setProviderId] = useState("");
   const [accountId, setAccountId] = useState("none");
-  const [modelIndex, setModelIndex] = useState("none");
+  const [modelKey, setModelKey] = useState("none");
   // An explicit level the selected model lists; null until one is chosen,
   // and for a model without an effort control.
   const [effort, setEffort] = useState<string | null>(null);
-  const [fastMode, setFastMode] = useState(false);
   const [selected, setVersions] = useState(selectedVersionIds);
-  const [savedSelections, setSelections] = useState<ModelSelection[]>([]);
+  const [savedSelections, setSelections] = useState<
+    (Configuration & { unlisted?: true })[]
+  >([]);
   const [repetitions, setRepetitions] = useState(REQUIRED_REPETITIONS);
   const published = currentVersions(definitions);
   // A publication invalidates an old selection instead of silently running
@@ -194,47 +184,70 @@ export function BenchmarkRunDialog({
   const policyCheckMissing = inventoryFailure?.includes(
     "Linux text policy proof",
   );
-  const models = modelChoices(inventory.error ? [] : (inventory.data ?? []));
-  const model = models[Number(modelIndex)];
+  const models = modelChoices(
+    inventory.error
+      ? []
+      : (inventory.data ?? []).filter(
+          ({ configuration }) =>
+            configuration.providerId === providerId &&
+            configuration.accountId ===
+              (selectedAccount === "none" ? null : selectedAccount),
+        ),
+  );
+  const model = models.find((entry) => entry.key === modelKey);
+  // Even if a later refresh lists it again, ask for a fresh choice.
+  if (
+    modelKey !== "none" &&
+    modelKey !== "missing" &&
+    inventory.isSuccess &&
+    !model
+  ) {
+    setModelKey("missing");
+    setEffort(null);
+  }
   // The CLI's "default" names no level, so it is never offered: a model that
   // lists levels runs at one of them, and only a model without an effort
   // control runs with the effort unset.
   const modelEfforts = model ? explicitEfforts(model.efforts) : [];
   const effortChosen =
-    modelEfforts.length === 0 ||
+    (modelEfforts.length === 0 && effort === null) ||
     (effort !== null && modelEfforts.includes(effort));
-  const selectedConfiguration: Configuration | null =
+  const selection: Configuration | null =
     model?.available && effortChosen
       ? {
           ...model.configuration,
-          effort: modelEfforts.length ? effort : null,
-          fastMode: model.supportsFastMode ? fastMode : null,
+          id: JSON.stringify([modelKey, effort]),
+          effort,
+          fastMode: model.supportsFastMode ? false : null,
         }
       : null;
-  if (selectedConfiguration) {
-    selectedConfiguration.id = JSON.stringify([
-      selectedConfiguration.providerId,
-      selectedConfiguration.accountId,
-      selectedConfiguration.modelId,
-      selectedConfiguration.modelName ?? null,
-      selectedConfiguration.billingMode,
-      selectedConfiguration.effort,
-      selectedConfiguration.fastMode,
-    ]);
-  }
-  const selection: ModelSelection | null =
-    selectedConfiguration && model
-      ? { configuration: selectedConfiguration, inventory: model.inventory }
-      : null;
-  // The visible selection is already part of the plan. Saving it is only
-  // necessary when the operator wants to choose another configuration too.
+  // A saved choice keeps its identity and effort. Resolve its pins from
+  // the same live account listing even after the picker changes accounts.
   const selections =
-    selection &&
-    !savedSelections.some(
-      (entry) => entry.configuration.id === selection.configuration.id,
-    )
+    selection && !savedSelections.some((entry) => entry.id === selection.id)
       ? [...savedSelections, selection]
       : savedSelections;
+  const savedAccounts = [
+    ...new Map(
+      savedSelections.map((entry) => [
+        JSON.stringify([entry.providerId, entry.accountId]),
+        entry,
+      ]),
+    ).values(),
+  ];
+  const listings = useQueries({
+    queries: savedAccounts.map((entry) => ({
+      queryKey: [
+        ...benchmarkKeys,
+        "inventory",
+        entry.providerId,
+        entry.accountId ?? "none",
+      ],
+      queryFn: () =>
+        benchmarkApi.getInventory(entry.providerId, entry.accountId),
+      staleTime: 30_000,
+    })),
+  });
   // Every selected model owes every selected test. Resolve each needed
   // runtime as the model's own Run dialog does; never drop unavailable cases.
   const profiles = EXECUTION_PROFILES.filter((profile) =>
@@ -243,18 +256,54 @@ export function BenchmarkRunDialog({
     ),
   );
   const configurations: Configuration[] = [];
-  let routingIssue: string | null = null;
+  let routingIssue: string | null =
+    modelKey !== "none" && !selection ? t("run.chooseAgain") : null;
   for (const entry of selections) {
+    if ("unlisted" in entry) {
+      routingIssue = t("run.chooseAgain");
+      continue;
+    }
+    const listing =
+      entry === selection
+        ? inventory
+        : listings[
+            savedAccounts.findIndex(
+              (account) =>
+                account.providerId === entry.providerId &&
+                account.accountId === entry.accountId,
+            )
+          ];
+    if (listing.error || !listing.data) {
+      routingIssue ??= listing.error
+        ? benchmarkErrorMessage(listing.error)
+        : t("loading");
+      continue;
+    }
+    // An inventory removal invalidates saved choices too. A later listing
+    // cannot revive the choice without the operator adding it again.
+    if (
+      entry !== selection &&
+      !listing.data.some(
+        (model) => inventoryKey(model.configuration) === inventoryKey(entry),
+      )
+    ) {
+      setSelections((saved) =>
+        saved.map((item) =>
+          item.id === entry.id ? { ...item, unlisted: true } : item,
+        ),
+      );
+      continue;
+    }
     for (const executionProfile of profiles) {
       const resolved = resolveCatchUpConfiguration(
-        { ...entry.configuration, executionProfile },
-        entry.inventory,
+        { ...entry, executionProfile },
+        listing.data,
       );
       if ("configuration" in resolved) {
         configurations.push(resolved.configuration);
       } else {
         routingIssue ??= t("run.unavailableTests", {
-          model: configurationLabel(entry.configuration),
+          model: configurationLabel(entry),
           reason:
             resolved.issue === "unavailable" && resolved.reason
               ? resolved.reason
@@ -269,22 +318,24 @@ export function BenchmarkRunDialog({
       }
     }
   }
-  const count = selections.length * plannedTurns(chosenVersions) * repetitions;
-  const maxExecutions = executionLimit ?? Math.max(1, count);
-  const planIssue =
-    selections.length === 0
-      ? t("run.noConfigurations")
-      : versions.length === 0
-        ? t("run.noTests")
-        : !Number.isInteger(repetitions) || repetitions < 1 || repetitions > 100
-          ? t("run.invalidRepetitions")
-          : routingIssue
-            ? routingIssue
-            : !Number.isInteger(maxExecutions) || maxExecutions < 1
-              ? t("run.invalidLimit")
-              : count > maxExecutions
-                ? t("run.overBudget", { count, limit: maxExecutions })
-                : null;
+  const count = plannedTurns(chosenVersions, selections.length, repetitions);
+  const maxExecutions =
+    executionLimit ?? (Number.isNaN(count) ? 1 : Math.max(1, count));
+  function checkPlan() {
+    if (modelKey !== "none" && !model) return t("run.chooseAgain");
+    if (!selections.length) return t("run.noConfigurations");
+    if (!versions.length) return t("run.noTests");
+    if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 100)
+      return t("run.invalidRepetitions");
+    if (routingIssue) return routingIssue;
+    if (Number.isNaN(count)) return t("run.invalidPlan");
+    if (!validExecutionCount(maxExecutions) || maxExecutions < 1)
+      return t("run.invalidLimit");
+    if (count > maxExecutions)
+      return t("run.overBudget", { count, limit: maxExecutions });
+    return null;
+  }
+  const planIssue = checkPlan();
   const request: RunRequest = {
     requestKey,
     versionIds: versions,
@@ -295,7 +346,12 @@ export function BenchmarkRunDialog({
     preview: previewOnly,
     ...(offersPanel && frozen ? { judgePolicy: "frozen_when_declared" } : {}),
   };
-  const signature = JSON.stringify(request);
+  const signature = JSON.stringify([
+    request,
+    chosenVersions.map((v) => v.contentHash),
+    planIssue,
+  ]);
+  const guardPreview = usePreviewGuard(signature);
   const refused = refusal?.signature === signature ? refusal.issues : null;
   const supported = new Set(
     capabilities.data
@@ -329,12 +385,11 @@ export function BenchmarkRunDialog({
   const addConfiguration = () => {
     if (!selection) return;
     setSelections(selections);
-    setModelIndex("none");
+    setModelKey("none");
     setEffort(null);
-    setFastMode(false);
   };
   const refreshInventory = async () => {
-    const refreshedInventory = await client.fetchQuery({
+    await client.fetchQuery({
       queryKey: [...benchmarkKeys, "inventory", providerId, selectedAccount],
       queryFn: () =>
         benchmarkApi.getInventory(
@@ -344,14 +399,6 @@ export function BenchmarkRunDialog({
         ),
       staleTime: 0,
     });
-    setSelections((previous) =>
-      previous.map((entry) =>
-        entry.configuration.providerId === providerId &&
-        entry.configuration.accountId === selectedAccount
-          ? { ...entry, inventory: refreshedInventory }
-          : entry,
-      ),
-    );
   };
   const renewPolicy = () =>
     operate(async () => {
@@ -378,7 +425,7 @@ export function BenchmarkRunDialog({
           id={id}
           type="number"
           min={1}
-          disabled={previewOnly && key === "repetitions"}
+          disabled={busy || (previewOnly && key === "repetitions")}
           value={value}
           onChange={(event) => set(Number(event.target.value))}
         />
@@ -413,7 +460,7 @@ export function BenchmarkRunDialog({
                     onChange={(value) => {
                       setProviderId(value === "none" ? "" : value);
                       setAccountId("none");
-                      setModelIndex("none");
+                      setModelKey("none");
                       setEffort(null);
                     }}
                     options={[
@@ -431,7 +478,8 @@ export function BenchmarkRunDialog({
                     disabled={busy}
                     onChange={(value) => {
                       setAccountId(value);
-                      setModelIndex("none");
+                      setEffort(null);
+                      setModelKey("none");
                     }}
                     options={[
                       // An inventory without an account is refused; a
@@ -460,20 +508,21 @@ export function BenchmarkRunDialog({
                   {(id) => (
                     <SelectField
                       id={id}
-                      value={modelIndex}
+                      value={model?.key ?? "none"}
                       disabled={busy}
                       onChange={(value) => {
-                        setModelIndex(value);
-                        const chosen = models[Number(value)];
+                        setModelKey(value);
+                        const chosen = models.find(
+                          (entry) => entry.key === value,
+                        );
                         setEffort(
                           chosen ? preselectedEffort(chosen.efforts) : null,
                         );
-                        setFastMode(false);
                       }}
                       options={[
                         { value: "none", label: t("run.chooseModel") },
-                        ...models.map((entry, index) => ({
-                          value: String(index),
+                        ...models.map((entry) => ({
+                          value: entry.key,
                           label: entry.name,
                         })),
                       ]}
@@ -486,6 +535,7 @@ export function BenchmarkRunDialog({
                   {(id) => (
                     <SelectField
                       id={id}
+                      disabled={busy}
                       value={modelEfforts.length ? (effort ?? "") : NO_EFFORT}
                       onChange={(value) =>
                         setEffort(value === NO_EFFORT ? null : value)
@@ -571,31 +621,16 @@ export function BenchmarkRunDialog({
                 {model.reason ?? t("states.unsupported")}
               </p>
             ) : null}
-            {model ? (
-              <div className="flex flex-wrap items-center gap-4">
-                {model.supportsFastMode ? (
-                  <Label className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={fastMode}
-                      onCheckedChange={(checked) =>
-                        setFastMode(checked === true)
-                      }
-                    />
-                    {t("fields.fastMode")}
-                  </Label>
-                ) : null}
-                {!previewOnly ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!model.available || !effortChosen}
-                    onClick={addConfiguration}
-                  >
-                    {t("run.addConfiguration")}
-                  </Button>
-                ) : null}
-              </div>
+            {model && !previewOnly ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy || !selection}
+                onClick={addConfiguration}
+              >
+                {t("run.addConfiguration")}
+              </Button>
             ) : null}
             {selections.length === 0 && providerId ? (
               <p className="text-xs text-muted-foreground">
@@ -603,7 +638,7 @@ export function BenchmarkRunDialog({
               </p>
             ) : selections.length > 0 ? (
               <ul className="divide-y divide-border">
-                {selections.map(({ configuration: entry }) => {
+                {selections.map((entry) => {
                   return (
                     <li
                       key={entry.id}
@@ -611,20 +646,21 @@ export function BenchmarkRunDialog({
                     >
                       <span className="min-w-0 truncate">
                         {configurationLabel(entry)}
+                        {"unlisted" in entry
+                          ? ` (${t("states.unavailable")})`
+                          : null}
                       </span>
                       <Button
                         type="button"
                         size="icon-xs"
                         variant="ghost"
+                        disabled={busy}
                         aria-label={t("actions.remove")}
                         onClick={() => {
                           setSelections((previous) =>
-                            previous.filter(
-                              (item) => item.configuration.id !== entry.id,
-                            ),
+                            previous.filter((item) => item.id !== entry.id),
                           );
-                          if (selection?.configuration.id === entry.id)
-                            setModelIndex("none");
+                          if (selection?.id === entry.id) setModelKey("none");
                         }}
                       >
                         <IconX />
@@ -641,7 +677,9 @@ export function BenchmarkRunDialog({
               {budgetField("repetitions", repetitions, setRepetitions)}
               {budgetField("maxExecutions", maxExecutions, setMaxExecutions)}
             </div>
-            <p className="text-sm">{t("run.executionCount", { count })}</p>
+            {Number.isFinite(count) ? (
+              <p className="text-sm">{t("run.executionCount", { count })}</p>
+            ) : null}
             {offersPanel ? (
               <DeclaredJudges
                 checked={frozen}
@@ -704,7 +742,17 @@ export function BenchmarkRunDialog({
               void operate(async () => {
                 // The plan is checked first, as on the model's page: a
                 // refusal names its reasons and starts nothing.
+                const current = guardPreview();
                 const check = await benchmarkApi.previewRun(request);
+                if (
+                  !current() ||
+                  request.timeoutSeconds !==
+                    runTimeLimitSeconds(chosenVersions) ||
+                  (check.valid && check.executionCount > count)
+                ) {
+                  setError(t("run.planChanged"));
+                  return;
+                }
                 if (!check.valid) {
                   setRefusal({ signature, issues: check.issues });
                   return;

@@ -151,7 +151,10 @@ export function sessionMemoryWriteAccess(
     return { allowed: false, denial: "benchmark" };
   if (isHarnessAgentChat(sessionId))
     return { allowed: false, denial: "worker" };
-  if (historyKeeperOf(usePluginStore.getState(), sessionId))
+  if (
+    usePluginStore.getState().loadState !== "ready" ||
+    historyKeeperOf(usePluginStore.getState(), sessionId)
+  )
     return { allowed: false, denial: "history-kept" };
   return decideMemoryWrite(
     useConductorGraphStore.getState().nodesById[sessionId],

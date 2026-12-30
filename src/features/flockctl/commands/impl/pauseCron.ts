@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const pauseCronSchema = z
@@ -18,9 +18,6 @@ const pauseCronSchema = z
       .max(FLOCKCTL_BOUNDS.shortText)
       .optional()
       .describe("Optional reason recorded on the paused job."),
-    session_token: sessionTokenField(
-      "the job's owning session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -39,7 +36,7 @@ export const pauseCronCommand = defineCommand({
     const [
       { assertFlockctlCanControlSession },
       { pauseCronJob },
-      { formatCronJobSummary, requireCronJob },
+      { formatCronJobSummary, requireCronJob, checkCronTarget },
     ] = await Promise.all([
       import("../runtime/spawnGate"),
       import("@/features/cron/cronRuntime"),
@@ -48,10 +45,10 @@ export const pauseCronCommand = defineCommand({
     const job = await requireCronJob(args.job_id);
     await assertFlockctlCanControlSession({
       ctx,
-      sessionToken: args.session_token,
       targetSessionId: job.ownerSessionId,
       actionDescription: `pause cron job "${job.name}"`,
     });
+    checkCronTarget(job, args.job_id);
     const updated = pauseCronJob(job.id, args.reason ?? "Paused.") ?? job;
     return formatCronJobSummary(updated);
   },

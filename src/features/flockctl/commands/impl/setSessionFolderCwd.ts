@@ -66,8 +66,10 @@ Result:
       import("@/features/chat/lib/sessionWorkspaceActivation"),
       import("../runtime/sessions"),
     ]);
+    await ctx.recheck?.();
     const intentGeneration = claimSessionWorkspaceIntent(args.session_id);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     const beforeAttachSession = useChatSessionStore
       .getState()
       .getSession(args.session_id);

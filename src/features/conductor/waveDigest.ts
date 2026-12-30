@@ -31,7 +31,7 @@ import { getTextContent, isMessageKnownAs } from "@/shared/types/messages";
 import { stripProtocolFences } from "@/shared/lib/protocolFences";
 export { stripProtocolFences } from "@/shared/lib/protocolFences";
 import { formatConductorAnswer } from "./orchestratorReport";
-import type { SessionNode, StructuredReport } from "./types";
+import type { SessionNode, StructuredReport, WaveArtifactFacts } from "./types";
 import type { WaveState, WaveVerdictIssue } from "./waveEngine";
 import {
   AGENT_DIGEST_INSTRUCTION,
@@ -306,11 +306,7 @@ export function buildWaveDigest(args: {
    * (E3b), stated beside the git delta for the same reason: both are facts
    * the conductor should read before any model's account of itself.
    */
-  artifacts?: {
-    checked: number;
-    missing: readonly string[];
-    source?: "native";
-  };
+  artifacts?: WaveArtifactFacts;
   /**
    * Files an owned wave's sealed native artifact changes relative to its
    * published snapshot. Stands in for the working-folder git delta, which

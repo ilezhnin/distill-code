@@ -60,6 +60,9 @@ impl NativeBackend {
             if stop.halted(store).await? {
                 return Err(BenchmarkError::new(ACCOUNT_BUSY, JUDGING_STOPPED));
             }
+            if matches!(evidence, JudgeEvidence::SelectorAttempt) {
+                require_frozen_answer(store, attempt).await?;
+            }
             let _retry_preparing = if retrying {
                 Some(prepare_judge(
                     &store.root.display().to_string(),
@@ -75,6 +78,9 @@ impl NativeBackend {
                     criteria, stop, evidence, &mut trace,
                 )
                 .await;
+            if matches!(evidence, JudgeEvidence::SelectorAttempt) && result.is_err() {
+                require_frozen_answer(store, attempt).await?;
+            }
             let result = match result {
                 Err(error) => Err(diagnostics::record(
                     store,
@@ -292,6 +298,9 @@ impl NativeBackend {
             now(),
             JUDGE_TIMEOUT_SECONDS,
         )?;
+        if matches!(evidence, JudgeEvidence::SelectorAttempt) {
+            require_frozen_answer(store, attempt).await?;
+        }
         let mut placeholder =
             judge_abstention(version, judge, batch, "Judge turn in flight".into());
         placeholder.details = Some(
@@ -318,9 +327,8 @@ impl NativeBackend {
         }
         if let Some(run_id) = &stop.run_id {
             store
-                .run(run_id)
+                .run_request(run_id)
                 .await?
-                .request
                 .require_dispatch_admission(now())?;
         }
         let turn = self

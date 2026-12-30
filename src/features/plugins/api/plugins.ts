@@ -187,6 +187,7 @@ export interface PluginContributions {
 
 /** An installed plugin as the host reports it. */
 export interface PluginInfo {
+  activationId?: string;
   id: string;
   /** The name the manifest gives for people. The id is shown when absent. */
   name?: string;
@@ -232,6 +233,19 @@ export interface SidebarVisibility {
   revealed: boolean;
 }
 
+type SidebarStartRequest =
+  | { op: "begin"; pluginId: string; viewId: string; itemId: string }
+  | { op: "created"; ticket: string; sessionId: string }
+  | { op: "cancel"; ticket: string };
+export type SidebarStart =
+  | { state: "create"; ticket: string }
+  | { state: "cancelled" }
+  | { state: "pending"; ticket: string; sessionId: string }
+  | { state: "bound"; sessionId: string };
+export function sidebarStart(request: SidebarStartRequest) {
+  return invoke<SidebarStart>("plugin_sidebar_start", { request });
+}
+
 export function restorePluginChat(pluginId: string, sessionId: string) {
   return invoke<boolean>("plugin_restore_chat", { pluginId, sessionId });
 }
@@ -272,6 +286,20 @@ export function lockSidebarVisibility(pluginId: string, viewId: string) {
 
 /** Everything the renderer shows about plugins. */
 export interface PluginHostSnapshot {
+  snapshotRevision?: string;
+  sidebarLinks?: Record<string, Record<string, string>>;
+  contextByChat?: Record<
+    string,
+    {
+      pluginId: string;
+      revision: string;
+      state: "active" | "withheld" | "empty";
+      includedBlocks: number;
+      includedChars: number;
+      withheld: boolean;
+    }
+  >;
+  registryErrors?: { pluginId: string; code: string; retryable: boolean }[];
   sidebarOwnedChats?: Record<string, string[]>;
   sidebarVisibility?: Record<string, SidebarVisibility>;
   plugins: PluginInfo[];
@@ -287,6 +315,7 @@ export interface PluginHostSnapshot {
 }
 
 export interface PluginActionInvocation {
+  sidebarTicket?: string;
   pluginId: string;
   actionId: string;
   /** The chat it runs in. Empty for a command run on the plugin itself. */
@@ -321,6 +350,7 @@ export interface PluginNotification {
 
 /** A turn a plugin starts in a chat on its own account. */
 export interface PluginChatSend {
+  dispatchId: string;
   sessionId: string;
   text: string;
 }

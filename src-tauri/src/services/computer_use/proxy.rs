@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -93,21 +93,25 @@ pub fn run(args: &[String]) -> i32 {
         );
         return 64;
     };
-    let _ = std::fs::create_dir_all(&options.home);
-    let mut command = Command::new(&options.driver);
-    command
+    let verified = match install::verified_driver(&options.driver) {
+        Ok(driver) => driver,
+        Err(error) => {
+            eprintln!("flock computer use: {error}");
+            return 69;
+        }
+    };
+    if let Err(error) = std::fs::create_dir_all(&options.home) {
+        eprintln!("flock computer use: could not prepare the driver home: {error}");
+        return 69;
+    }
+    let mut child = match verified
+        .command(&options.home)
         .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    for (name, _) in std::env::vars_os() {
-        if install::is_driver_setting(&name) {
-            command.env_remove(name);
-        }
-    }
-    command.envs(install::driver_env(&options.home));
-    crate::services::process::apply_no_window(&mut command);
-    let mut child = match command.spawn() {
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
         Ok(child) => child,
         Err(error) => {
             eprintln!(
@@ -117,6 +121,7 @@ pub fn run(args: &[String]) -> i32 {
             return 69;
         }
     };
+    drop(verified);
     let (Some(driver_in), Some(driver_out)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         return 70;

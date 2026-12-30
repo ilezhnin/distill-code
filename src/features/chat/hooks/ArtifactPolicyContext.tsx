@@ -1,4 +1,3 @@
-import { openPath } from "@tauri-apps/plugin-opener";
 import {
   createContext,
   useCallback,
@@ -18,11 +17,13 @@ import type {
 } from "@/shared/types/messages";
 import {
   allowAssetDirectories,
-  inspectAttachmentPaths,
-  pathExists,
+  inspectLocalTarget,
+  localArtifactExists,
+  openLocalFileChecked,
 } from "@/shared/api/system";
 import { useResolvedArtifactRoot } from "@/shared/artifacts/useResolvedArtifactRoot";
 import { useGitState } from "@/shared/hooks/useGitState";
+import { isUncOrDeviceRootedPath } from "@/shared/lib/isUncOrDeviceRootedPath";
 import { revealInFileManager } from "@/shared/lib/fileManager";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { LocalMarkdownLinkProvider } from "@/shared/ui/ai-elements/local-link-context";
@@ -30,7 +31,7 @@ import { useArtifactViewerStore } from "@/features/chat/stores/artifactViewerSto
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
   artifactBasename,
-  isViewableArtifact,
+  fileExtension,
 } from "@/features/chat/lib/artifactViewerTypes";
 import {
   isWithinBase,
@@ -92,8 +93,7 @@ export interface ArtifactPolicyContextValue {
   openResolvedPath: (path: string) => Promise<void>;
   /**
    * Primary "open this file" action for UI surfaces: viewable files
-   * (markdown, images) open in the in-app viewer; everything else opens
-   * externally. Resolves the path against the session cwd first.
+   * open in the viewer. Other targets use the same policy as Markdown links.
    */
   openInApp: (path: string, filename?: string) => Promise<void>;
 }
@@ -149,171 +149,41 @@ function inferPathKind(path: string): SessionArtifact["kind"] {
   return "path";
 }
 
-/**
- * Extensions whose default "open" verb on Windows executes the file instead
- * of displaying it: programs, scripts (and the script hosts' variants),
- * shortcuts, installers, registry merges, control-panel applets and the
- * other ShellExecute-runs-it families, plus the interpreters a developer
- * machine registers a run verb for (`.py`, `.jar`) and the shell documents
- * that run a command of their own choosing (`.scf`, `.settingcontent-ms`,
- * `.library-ms`). A link or chip that lands on one of these is revealed in
- * the file manager rather than opened, because the click was made to *read*
- * something the agent named, and an agent-written file carries no
- * mark-of-the-web to trigger SmartScreen.
- *
- * This is a denylist and therefore never complete; a type nobody listed here
- * still opens with its default verb. Anything reached through `openInApp`
- * prefers the in-app viewer, which is the allowlist half of the same gate.
- */
-const EXECUTABLE_OPEN_EXTENSIONS: ReadonlySet<string> = new Set([
-  "exe",
-  "com",
-  "bat",
-  "cmd",
-  "lnk",
-  "hta",
-  "js",
-  "jse",
-  "vbs",
-  "vbe",
-  "wsf",
-  "wsh",
-  "ps1",
-  "psm1",
-  "msi",
-  "msp",
-  "scr",
-  "reg",
-  "url",
-  "cpl",
-  "inf",
-  "pif",
-  "application",
-  "gadget",
-  // Interpreters a developer machine registers a run verb for: the python.org
-  // installer associates `.py`/`.pyw`, and a JRE associates `.jar`.
-  "py",
-  "pyw",
-  "pyz",
-  "pyzw",
-  "jar",
-  // Script types whose installer registers a run verb: Git for Windows gives
-  // `.sh` to Git Bash unless told not to, the Python launcher runs compiled
-  // files, and Ruby, Perl, Tcl, AutoHotkey, AutoIt and Java Web Start
-  // register their own.
-  "sh",
-  "pyc",
-  "pyo",
-  "rb",
-  "rbw",
-  "pl",
-  "tcl",
-  "ahk",
-  "au3",
-  "jnlp",
-  // More script-host spellings of the families above.
-  "sct",
-  "wsc",
-  "ps1xml",
-  "psc1",
-  "msh",
-  "msh1",
-  "msh2",
-  "mshxml",
-  // Shell documents whose "open" verb runs a command or hands the shell a
-  // target of the document's choosing.
-  "msc",
-  "scf",
-  "settingcontent-ms",
-  "library-ms",
-  "searchconnector-ms",
-  "search-ms",
-  "appref-ms",
-  "website",
-  // A theme is applied the moment it is opened, and names the files to load.
-  "theme",
-  "themepack",
-  "deskthemepack",
-  // Help and diagnostics containers: compiled help runs script in its own
-  // host, and a `.diagcab`/`.msdt` package runs a troubleshooter.
-  "chm",
-  "hlp",
-  "diagcab",
-  "msdt",
-  // Installer transforms and app packages.
-  "mst",
-  "msix",
-  "msixbundle",
-  "appx",
-  "appxbundle",
-  "appinstaller",
-  "msu",
-  "vsix",
+// The viewer's generic text fallback accepts unknown extensions. Require
+// an explicit type for files named in a chat, even in trusted folders.
+const PREVIEW_EXTENSIONS = new Set([
+  ".md",
+  ".mdx",
+  ".markdown",
+  ".txt",
+  ".log",
+  ".csv",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".xml",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".svg",
+  ".c",
+  ".cpp",
+  ".h",
+  ".hpp",
+  ".cs",
+  ".rs",
+  ".ts",
+  ".tsx",
+  ".jsx",
+  ".css",
+  ".html",
+  ".sql",
+  ".go",
+  ".java",
 ]);
-
-/**
- * True when opening `path` with its default handler would run it rather than
- * show it. Win32 drops trailing dots and spaces from a name before looking
- * it up, so `tool.exe.` is `tool.exe`; the extension is read the same way.
- *
- * A `:` after the last separator names an NTFS alternate data stream
- * (`payload.exe::$DATA`, `notes.txt:run.exe`). `Path::exists` accepts those
- * spellings, and a naive extension read sees `exe::$data` — which is in no
- * denylist. The stream suffix is cut off before the extension is read, and a
- * name that carried one is never treated as an ordinary document: nothing the
- * app links to needs stream syntax.
- */
-export function isExecutableOpenTarget(path: string): boolean {
-  const { name, namesStream } = openTargetName(path);
-  const extension = shellExtension(name);
-  return (
-    namesStream ||
-    (extension !== null && EXECUTABLE_OPEN_EXTENSIONS.has(extension))
-  );
-}
-
-/**
- * True when the Windows shell reads no extension off the name. Asked to open
- * such a file by its path, the shell first looks for a program that shares
- * the name (`.pif`, `.com`, `.exe`, `.bat`, `.lnk`, `.cmd`) and runs that:
- * `gradlew` starts the `gradlew.bat` beside it. A folder is opened by
- * identity, not by name, so the caller applies this to files only.
- */
-export function isExtensionlessOpenTarget(path: string): boolean {
-  const { name, namesStream } = openTargetName(path);
-  return !namesStream && shellExtension(name) === null;
-}
-
-/** The last name of `path` as Win32 looks it up, and whether it named a stream. */
-function openTargetName(path: string): { name: string; namesStream: boolean } {
-  const rawName = basenameOf(normalizePath(path));
-  const streamIndex = rawName.indexOf(":");
-  return {
-    name: (streamIndex === -1
-      ? rawName
-      : rawName.slice(0, streamIndex)
-    ).replace(/[. ]+$/, ""),
-    namesStream: streamIndex !== -1,
-  };
-}
-
-/**
- * The extension the Windows shell reads off a name: what follows the last
- * dot, wherever that dot is, unless a space follows it. So a file named
- * `.bat` is a batch file, and `run.x y` has no extension.
- */
-function shellExtension(name: string): string | null {
-  const dot = name.lastIndexOf(".");
-  if (dot === -1) return null;
-  const extension = name.slice(dot + 1);
-  return extension.includes(" ") ? null : extension.toLowerCase();
-}
-
-/** Whether `path` is a folder. A path that cannot be inspected is not one. */
-async function isFolder(path: string): Promise<boolean> {
-  const [info] = await inspectAttachmentPaths([path]);
-  return info?.kind === "directory";
-}
 
 // "C:/x", "C:\x" and — once the markdown renderer has percent-encoded the
 // backslash — "C:%5Cx" all start like a one-letter URL scheme, but they are
@@ -321,34 +191,11 @@ async function isFolder(path: string): Promise<boolean> {
 const WINDOWS_DRIVE_HREF = /^[a-zA-Z]:(?:[\\/]|%5c|%2f)/i;
 
 /**
- * True for a UNC destination — `\\server\share\x`, its percent-encoded
- * `%5C%5Cserver%5C…` spelling (the markdown pipeline encodes backslashes), or
- * the already-slash form `//server/share/x`.
- *
- * These are rejected before anything touches the filesystem. On Windows every
- * filesystem call on a UNC path — `Path::exists` behind `path_exists`
- * included — goes through the SMB redirector: it connects to `server`,
- * negotiates NTLM with the user's credentials, and blocks until the network
- * timeout. `path_exists` is a synchronous Tauri command, so that wait happens
- * on the UI thread. A destination that came out of agent output is never worth
- * either cost, and the test is purely lexical so nothing is probed to make it.
- *
- * Only the *incoming* spelling is tested. A session working directory that is
- * itself on a share is the user's own choice, so a relative destination still
- * resolves against it (and yields a `//server/...` path) as before.
- */
-function isUncRootedDestination(destination: string): boolean {
-  return normalizePath(decodePathIfEncoded(destination.trim())).startsWith(
-    "//",
-  );
-}
-
-/**
  * True when a markdown destination must not be treated as a local path at all:
  * a real non-`file:` URL scheme, or a UNC destination.
  */
 function isBlockedMarkdownDestination(href: string): boolean {
-  if (isUncRootedDestination(href)) {
+  if (isUncOrDeviceRootedPath(href)) {
     return true;
   }
   if (WINDOWS_DRIVE_HREF.test(href)) {
@@ -363,29 +210,6 @@ function isBlockedMarkdownDestination(href: string): boolean {
 
 function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(path);
-}
-
-function resolveRelativeToBase(base: string, relativePath: string): string {
-  const normalizedBase = toComparablePath(base);
-  const normalizedRelative = normalizePath(relativePath).replace(/^\.\/+/, "");
-  if (!normalizedRelative || normalizedRelative === ".") return normalizedBase;
-
-  const stack = normalizedBase.split("/").filter(Boolean);
-  const hasWindowsDriveRoot = /^[a-zA-Z]:$/.test(stack[0] ?? "");
-  const hasUncRoot = normalizedBase.startsWith("//") && stack.length >= 2;
-  const minimumSegments = hasUncRoot ? 2 : hasWindowsDriveRoot ? 1 : 0;
-  for (const segment of normalizedRelative.split("/")) {
-    if (!segment || segment === ".") continue;
-    if (segment === "..") {
-      if (stack.length > minimumSegments) stack.pop();
-      continue;
-    }
-    stack.push(segment);
-  }
-
-  const resolved = stack.join("/");
-  if (hasWindowsDriveRoot) return resolved;
-  return hasUncRoot ? `//${resolved}` : `/${resolved}`;
 }
 
 // Markdown image/link destinations percent-encode characters that are not
@@ -408,7 +232,7 @@ function resolvePath(path: string, sessionCwd: string | null): string {
   if (fromFileUrl !== null) {
     // `file://server/share/x` decodes to a UNC path and carries the same
     // SMB/NTLM hazard as the raw spelling.
-    return fromFileUrl.startsWith("//") ? "" : fromFileUrl;
+    return isUncOrDeviceRootedPath(fromFileUrl) ? "" : fromFileUrl;
   }
   if (/^file:/i.test(trimmed)) {
     return "";
@@ -419,16 +243,16 @@ function resolvePath(path: string, sessionCwd: string | null): string {
   const normalized = normalizePath(decodePathIfEncoded(path));
   if (!normalized) return "";
 
-  // UNC destination — never resolved and never probed; see
-  // isUncRootedDestination for why.
-  if (normalized.startsWith("//")) return "";
+  // Even probing a network share could initiate authentication.
+  if (isUncOrDeviceRootedPath(normalized)) return "";
 
   if (isAbsolutePath(normalized)) {
     return normalized;
   }
 
+  if (sessionCwd && isUncOrDeviceRootedPath(sessionCwd)) return "";
   return sessionCwd
-    ? resolveRelativeToBase(sessionCwd, normalized)
+    ? toComparablePath([sessionCwd, normalized].join("/"))
     : normalized;
 }
 
@@ -676,24 +500,12 @@ export function ArtifactPolicyProvider({
     [normalizedSessionCwd],
   );
 
-  const resolveOpenTarget = useCallback(
-    async (path: string): Promise<string | null> => {
-      const resolvedPath = resolvePath(path, normalizedSessionCwd);
-      // A rejected destination (UNC, an unsafe `file:` URL, empty) must not
-      // reach `path_exists` — that call is the hazard, not the open.
-      if (!resolvedPath) return null;
-      if (await pathExists(resolvedPath)) {
-        return resolvedPath;
-      }
-
-      return null;
+  const checkPathExists = useCallback(
+    async (path: string) => {
+      const target = resolvePath(path, normalizedSessionCwd);
+      return Boolean(target) && localArtifactExists(target);
     },
     [normalizedSessionCwd],
-  );
-
-  const checkPathExists = useCallback(
-    async (path: string) => (await resolveOpenTarget(path)) !== null,
-    [resolveOpenTarget],
   );
 
   const isPathWithinTrustedRoots = useCallback(
@@ -738,86 +550,70 @@ export function ArtifactPolicyProvider({
     [],
   );
 
-  /**
-   * Every external open funnels through here — markdown links, artifact
-   * chips, the files list, tool-card locations and `openInApp`'s fallback —
-   * so the gate lives here rather than in any one caller:
-   *
-   * 1. Anything Windows would *run* rather than show is revealed in the file
-   *    manager instead, with a notice saying so: a program or script, and a
-   *    file without an extension, which the shell answers by running the
-   *    program that shares its name.
-   * 2. A target outside the session cwd, the attached workspaces and the
-   *    artifact root asks first, the way an external URL does.
-   */
+  // Links and chips share this decision. The native command checks again
+  // after confirmation, since the filesystem may have changed in the meantime.
   const openResolvedPath = useCallback(
     async (path: string) => {
-      const resolvedTarget = await resolveOpenTarget(path);
-      if (!resolvedTarget) {
-        throw new Error(t("tools.fileNotFound", { path }));
+      // Markdown destinations have already been decoded during resolution.
+      const target = isAbsolutePath(path)
+        ? path.replace(/\\/g, "/")
+        : resolvePath(path, normalizedSessionCwd);
+      if (
+        !target ||
+        !isAbsolutePath(target) ||
+        isUncOrDeviceRootedPath(target)
+      ) {
+        throw new Error(t("openPath.unverified"));
       }
-
-      const key = resolvedTarget.trim().toLowerCase();
+      const key = toIdentityKey(target);
       const now = Date.now();
-      const lastOpenAt = lastOpenAtByPathRef.current.get(key) ?? 0;
-      if (now - lastOpenAt < 1200) {
-        return;
-      }
+      if (now - (lastOpenAtByPathRef.current.get(key) ?? 0) < 1200) return;
       lastOpenAtByPathRef.current.set(key, now);
 
-      const revealed = isExecutableOpenTarget(resolvedTarget)
-        ? ("openPath.revealedInsteadOfRun" as const)
-        : isExtensionlessOpenTarget(resolvedTarget) &&
-            !(await isFolder(resolvedTarget))
-          ? ("openPath.revealedWithoutExtension" as const)
-          : null;
-      if (revealed) {
-        try {
-          await revealInFileManager(resolvedTarget);
-        } catch (error) {
-          lastOpenAtByPathRef.current.delete(key);
-          throw error;
+      try {
+        const kind = await inspectLocalTarget(target).catch(() => {
+          throw new Error(t("openPath.unverified"));
+        });
+        if (providerSessionRef.current !== sessionId) return;
+        const filename = artifactBasename(target);
+        const extension = fileExtension(filename);
+        const single =
+          kind === "file" &&
+          filename.split(".").length === 2 &&
+          !filename.includes(":");
+        const preview =
+          single && sessionId && PREVIEW_EXTENSIONS.has(extension);
+        if (!preview && !(single && extension === ".pdf")) {
+          await revealInFileManager(target);
+          toast.message(t("openPath.revealed", { name: filename }));
+          return;
         }
-        toast.message(t(revealed, { name: basenameOf(resolvedTarget) }));
-        return;
-      }
-
-      if (!isWithinWorkRoots(trustedOpenRoots, resolvedTarget)) {
-        const confirmed = await confirmOpenOutsideRoots(resolvedTarget);
-        if (!confirmed) {
+        if (
+          !isWithinWorkRoots(trustedOpenRoots, target) &&
+          !(await confirmOpenOutsideRoots(target))
+        ) {
           lastOpenAtByPathRef.current.delete(key);
           return;
         }
-      }
-
-      try {
-        await openPath(resolvedTarget);
+        if (providerSessionRef.current !== sessionId) return;
+        if (preview && sessionId) {
+          openInViewer(sessionId, { resolvedPath: target, filename });
+        } else {
+          await openLocalFileChecked(target);
+        }
       } catch (error) {
-        // A failed hand-off must not consume the debounce window: the user
-        // should be able to retry immediately instead of having the retry
-        // silently absorbed.
         lastOpenAtByPathRef.current.delete(key);
         throw error;
       }
     },
-    [resolveOpenTarget, trustedOpenRoots, confirmOpenOutsideRoots, t],
-  );
-
-  const openInApp = useCallback(
-    async (path: string, filename?: string) => {
-      const resolvedTarget = await resolveOpenTarget(path);
-      // Viewable + resolvable + we know the session: open in the viewer.
-      if (resolvedTarget && sessionId && isViewableArtifact(resolvedTarget)) {
-        openInViewer(sessionId, {
-          resolvedPath: resolvedTarget,
-          filename: filename ?? artifactBasename(resolvedTarget),
-        });
-        return;
-      }
-      // Otherwise fall back to opening externally (also handles not-found).
-      await openResolvedPath(path);
-    },
-    [resolveOpenTarget, sessionId, openInViewer, openResolvedPath],
+    [
+      normalizedSessionCwd,
+      sessionId,
+      trustedOpenRoots,
+      confirmOpenOutsideRoots,
+      openInViewer,
+      t,
+    ],
   );
 
   const actionsValue = useMemo<ArtifactPolicyContextValue>(
@@ -827,25 +623,18 @@ export function ArtifactPolicyProvider({
       isPathWithinTrustedRoots,
       ensureAssetAccess,
       openResolvedPath,
-      openInApp,
+      openInApp: openResolvedPath,
     }),
     [
       checkPathExists,
       ensureAssetAccess,
       isPathWithinTrustedRoots,
       openResolvedPath,
-      openInApp,
       resolveMarkdownHref,
     ],
   );
 
-  // Every surface in this chat that renders Markdown — the agent-work panel's
-  // progress text, the artifact viewer's preview, reasoning blocks, detail
-  // panes — opens a local destination through the same resolution and the same
-  // gate. Previously only the message bubble installed a click delegate, so a
-  // local link anywhere else fell through to the OS browser as
-  // `http://tauri.localhost/<path>`. The message bubble provides its own
-  // handler over this one so a failure is reported inside the bubble.
+  // The message bubble reports failures inline. Other Markdown surfaces use a toast.
   const openLocalMarkdownLink = useCallback(
     (href: string) => {
       const candidate = resolveMarkdownHref(href);

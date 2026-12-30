@@ -36,6 +36,7 @@
  *   nothing here makes it a better one.
  */
 
+import { normalizeArtifacts } from "./orchestratorReport";
 import type { FlockVerdictParse } from "./flockVerdict";
 import type { WaveStep } from "./flockWave";
 import type { SessionNode, StructuredReport } from "./types";
@@ -146,11 +147,7 @@ export interface WaveVerdictDecision {
   closure?: WaveClosure;
   /** Set only when a revision wave must be created now. */
   revision?: WaveRevisionRequest;
-  /**
-   * True when the operator is offered a manual re-ask (Q5). Only an unreadable
-   * verdict gets one: a conductor that deliberately said `needs-operator`, or a
-   * request that exhausted its cap, would answer a retry the same way.
-   */
+  /** The operator can request a new digest for an undecided verdict or incomplete checks. */
   offerRetry: boolean;
   /**
    * What was wrong with the answer, when it could not be read as a verdict.
@@ -246,6 +243,29 @@ export function decideWaveVerdict(input: {
       }
       return { phase: "needsOperator", closure: refusal, offerRetry: false };
     }
+    // Old digests may already have landed before a restart. Never accept
+    // their partial coverage, even if the conductor already answered.
+    const unknown = input.wave.unknownArtifacts ?? [];
+    const unprobed =
+      (!input.wave.artifactsProbed || input.wave.artifactProbeRevision !== 1) &&
+      input.wave.steps.some(
+        ({ runId }) =>
+          runId &&
+          normalizeArtifacts(input.reportOf(runId)?.artifacts).some(
+            (item) => item.path,
+          ),
+      );
+    if (unknown.length || unprobed) {
+      return {
+        phase: "needsOperator",
+        offerRetry: true,
+        closure: {
+          reason: "accepted-without-evidence",
+          detail:
+            "File verification is incomplete. Retry the digest to check the reported paths again.",
+        },
+      };
+    }
     return {
       phase: "accepted",
       closure: {
@@ -333,7 +353,7 @@ function missingVerificationEvidence(
   if (!report || report.status !== "completed") {
     return `The verification step (step ${step.stepIndex + 1}) did not complete, so its evidence never arrived.`;
   }
-  if (report.artifacts.length === 0) {
+  if (normalizeArtifacts(report.artifacts).length === 0) {
     return `The verification step (step ${step.stepIndex + 1}) reported no artifacts, so there is nothing showing what it actually inspected.`;
   }
   return null;

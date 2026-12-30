@@ -24,24 +24,22 @@ organized as `flockctl <noun> <verb>` (for example `flockctl session list`,
 - `distillctl` is an alias of `flockctl`, kept so older skills and transcripts
   keep working; use `flockctl` in anything new.
 
-## Sessions you start for your own work
+## Session access
 
-A session you start to take on part of your task belongs under your chat.
-Pass your own session id and token, which the Flock preamble states, as
-`flockctl session create --parent-session-id <your id> --session-token
-<your token>`. The token proves the call is yours: from an agent's shell
-`session create` and `session fork` are refused without it, and a session
-that was told it starts no other sessions has none. A script or background
-process you start to do your work — a dispatcher that starts many sessions —
-needs no change: set `FLOCK_SESSION_TOKEN` to your token in its environment
-and every `flockctl` it runs carries it. The sessions it starts are started
-as you, and may hang under you or under a session you started. Do not ask
-the user to run such a script from their own terminal. The new session is
-then shown under your chat in the sidebar instead of as a chat of its own,
-your chat shows it working, and its result is delivered back to your chat
-when its turn ends, so it does not need to be told to report back. Leave
-`--parent-session-id` out only when the user asks for an independent chat;
-the token is still needed.
+Every agent call needs your current `--session-token`, even a read. For
+your own scripts and `flock-monitor`, set `FLOCK_SESSION_TOKEN` in the
+child environment. The explicit flag takes precedence. Never include the
+grant in messages, logs, files or reports. If it expires, refresh the
+session. Restart a monitor with the same owner and state key to deliver
+pending output using the fresh grant.
+
+If your role permits starting sessions, pass `--parent-session-id <your id>`
+to `flockctl session create`. The default parent is the issuing session.
+You can also select a descendant. The child appears under its parent and
+returns its result there. A worker receives a grant but cannot spawn.
+Opening or moving chats, changing folders, projects, roles or skills,
+enabling computer use and running shell schedules require the operator.
+Use `cron create --prompt` for scheduled agent work.
 
 A message you give another session, as the first prompt of `session create`,
 with `session send` or with `wave steer`, reaches its agent as text. Slash

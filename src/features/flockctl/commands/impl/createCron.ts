@@ -1,7 +1,7 @@
 import { z } from "zod/v4";
 
 import { MAX_CRON_TIMEOUT_SECONDS } from "@/features/cron/cronTypes";
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const createCronSchema = z
@@ -145,9 +145,6 @@ const createCronSchema = z
       .describe(
         "Optional IANA timezone for 5-field cron schedules (e.g. 'America/Los_Angeles').",
       ),
-    session_token: sessionTokenField(
-      "the owning session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -159,12 +156,12 @@ export const createCronCommand = defineCommand({
   description:
     "Schedule a recurring or one-shot task in Flock's built-in cron scheduler " +
     "and display it in the Jobs timeline with Pause/Resume and Stop controls. " +
-    "Pass --command for zero-token script/command execution, or --prompt for " +
+    "Only the operator can use --command for shell execution. Use --prompt for " +
     "LLM execution in a fresh isolated session (default) or target chat. " +
     "An agent may schedule jobs only for its own session or descendants in its subtree.",
   helpFooter: `Examples:
-  flockctl cron create --name "Session archiver" --schedule "*/30 * * * *" \\
-    --command "pwsh -File C:/scripts/archive.ps1" --session-token <token>
+  flockctl cron create --name "Operator report" --schedule "*/30 * * * *" \\
+    --command "pwsh -File C:/scripts/report.ps1" --session-id <id>
   flockctl cron create --name "CI triage" --schedule "every 2h" \\
     --prompt "Check recent red CI runs and summarize root causes." --session-token <token>`,
   schema: createCronSchema,
@@ -203,11 +200,7 @@ export const createCronCommand = defineCommand({
 
     let ownerSessionId = args.session_id;
     if (!ownerSessionId) {
-      const caller = await resolveFlockctlCaller({
-        actor: ctx.actor,
-        fromAgent: ctx.fromAgent,
-        sessionToken: args.session_token,
-      });
+      const caller = resolveFlockctlCaller(ctx);
       if (caller.kind === "session") {
         ownerSessionId = caller.sessionId;
       } else {
@@ -220,31 +213,11 @@ export const createCronCommand = defineCommand({
 
     const caller = await assertFlockctlCanControlSession({
       ctx,
-      sessionToken: args.session_token,
       targetSessionId: ownerSessionId,
       actionDescription: "create a cron job",
     });
 
     const effectiveTarget = hasPrompt ? (args.target ?? "isolated") : undefined;
-    if (
-      hasPrompt &&
-      effectiveTarget === "isolated" &&
-      caller.kind === "session"
-    ) {
-      const targetPersona = args.agent_id
-        ? (useAgentStore
-            .getState()
-            .personas.find((candidate) => candidate.id === args.agent_id) ??
-          null)
-        : null;
-      enforceFlockctlSpawnAcl({
-        actor: caller.sessionId,
-        verb: "create",
-        targetLayer: "worker",
-        targetPersona,
-      });
-    }
-
     const targetSessionId =
       hasPrompt && effectiveTarget === "session"
         ? (args.target_session_id ?? ownerSessionId)
@@ -252,7 +225,6 @@ export const createCronCommand = defineCommand({
     if (targetSessionId && targetSessionId !== ownerSessionId) {
       await assertFlockctlCanControlSession({
         ctx,
-        sessionToken: args.session_token,
         targetSessionId,
         actionDescription: "target a cron job at",
       });
@@ -276,30 +248,64 @@ export const createCronCommand = defineCommand({
     }
 
     try {
-      const job = createCronJob({
-        name: args.name,
-        ownerSessionId,
-        createdBySessionId:
-          caller.kind === "session" ? caller.sessionId : undefined,
-        schedule: args.schedule,
-        timezone: args.timezone,
-        mode: hasCmd ? "command" : "prompt",
-        command: args.command,
-        cwd: args.cwd,
-        timeoutSeconds: args.timeout_seconds,
-        prompt: args.prompt,
-        target: hasPrompt ? (args.target ?? "isolated") : undefined,
-        targetSessionId,
-        harnessId: args.harness_id,
-        modelId: args.model_id,
-        effort: args.effort,
-        fastMode: args.fast_mode,
-        agentId: args.agent_id,
-        projectId: args.project_id,
-        notifyOn: args.notify_on,
-        maxRuns: args.max_runs,
-        expiresAt,
+      await assertFlockctlCanControlSession({
+        ctx,
+        targetSessionId: ownerSessionId,
+        actionDescription: "schedule",
       });
+      if (targetSessionId && targetSessionId !== ownerSessionId) {
+        await assertFlockctlCanControlSession({
+          ctx,
+          targetSessionId,
+          actionDescription: "schedule",
+        });
+      }
+      if (
+        hasPrompt &&
+        effectiveTarget === "isolated" &&
+        caller.kind === "session"
+      ) {
+        const targetPersona = args.agent_id
+          ? (useAgentStore
+              .getState()
+              .personas.find((candidate) => candidate.id === args.agent_id) ??
+            null)
+          : null;
+        enforceFlockctlSpawnAcl({
+          principal: ctx.principal,
+          verb: "create",
+          targetLayer: "worker",
+          targetPersona,
+        });
+      }
+
+      const job = await createCronJob(
+        {
+          name: args.name,
+          ownerSessionId,
+          createdBySessionId:
+            caller.kind === "session" ? caller.sessionId : undefined,
+          schedule: args.schedule,
+          timezone: args.timezone,
+          mode: hasCmd ? "command" : "prompt",
+          command: args.command,
+          cwd: args.cwd,
+          timeoutSeconds: args.timeout_seconds,
+          prompt: args.prompt,
+          target: hasPrompt ? (args.target ?? "isolated") : undefined,
+          targetSessionId,
+          harnessId: args.harness_id,
+          modelId: args.model_id,
+          effort: args.effort,
+          fastMode: args.fast_mode,
+          agentId: args.agent_id,
+          projectId: args.project_id,
+          notifyOn: args.notify_on,
+          maxRuns: args.max_runs,
+          expiresAt,
+        },
+        ctx.requestId,
+      );
       return formatCronJobSummary(job);
     } catch (error) {
       throw new CommandError(

@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const resumeCronSchema = z
@@ -11,9 +11,6 @@ const resumeCronSchema = z
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Cron job id, unambiguous prefix, or exact name."),
-    session_token: sessionTokenField(
-      "the job's owning session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -32,19 +29,25 @@ export const resumeCronCommand = defineCommand({
     const [
       { assertFlockctlCanControlSession },
       { resumeCronJob },
-      { formatCronJobSummary, requireCronJob },
+      { formatCronJobSummary, requireCronJob, checkCronTarget },
     ] = await Promise.all([
       import("../runtime/spawnGate"),
       import("@/features/cron/cronRuntime"),
       import("../runtime/cron"),
     ]);
     const job = await requireCronJob(args.job_id);
+    if (ctx.principal?.kind === "agent" && job.mode === "command") {
+      throw new CommandError(
+        "session_not_allowed",
+        "Only the operator can start or resume shell jobs.",
+      );
+    }
     await assertFlockctlCanControlSession({
       ctx,
-      sessionToken: args.session_token,
       targetSessionId: job.ownerSessionId,
       actionDescription: `resume cron job "${job.name}"`,
     });
+    checkCronTarget(job, args.job_id);
     if (job.status !== "paused") {
       throw new CommandError(
         "cron_invalid_state",
@@ -52,7 +55,8 @@ export const resumeCronCommand = defineCommand({
       );
     }
     try {
-      const updated = resumeCronJob(job.id) ?? job;
+      const updated =
+        (await resumeCronJob(job.id, Date.now(), ctx.requestId)) ?? job;
       return formatCronJobSummary(updated);
     } catch (error) {
       throw new CommandError(

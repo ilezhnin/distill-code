@@ -7,6 +7,7 @@ import {
 import {
   dispatchCommand,
   TOOL_GROUPS,
+  mutationPolicy,
 } from "@/features/flockctl/commands/registry";
 import {
   CommandError,
@@ -234,7 +235,17 @@ vi.mock("@/features/skills/api/skills", async (importOriginal) => {
   };
 });
 
-const ctx = {};
+const ctx = { principal: { kind: "operator" as const } };
+const terminal = {
+  ...ctx,
+  viaBroker: true,
+  requestId: "synthetic",
+  recheck: async () => {},
+};
+const agent = (sessionId: string) => ({
+  ...terminal,
+  principal: { kind: "agent" as const, sessionId },
+});
 
 const controller = {
   openSession: vi.fn(),
@@ -382,6 +393,7 @@ async function expectCommandError(
 }
 
 beforeEach(() => {
+  useConductorGraphStore.setState({ nodesById: {}, reportsByRunId: {} });
   resetSessionTargetCoordinatorsForTests();
   mocks.terminalChatSessionIds.clear();
   localStorage.removeItem("flock:chat-workspace-metadata");
@@ -545,7 +557,7 @@ describe("dispatchCommand", () => {
       dispatchCommand(
         "sessions",
         { action: "create", prompt: "hi" },
-        { deadlineMs: now + 1_000 },
+        { ...ctx, deadlineMs: now + 1_000 },
       ),
       "timed_out",
     );
@@ -555,7 +567,7 @@ describe("dispatchCommand", () => {
 });
 
 describe("action schemas", () => {
-  it("every action schema rejects unknown keys (derived from the registry)", () => {
+  it("audit_f1_regression checks strict schemas and refuses missing or revoked authority on every mutation", async () => {
     const validArgs: Record<string, Record<string, unknown>> = {
       "sessions.create": { prompt: "hi" },
       "sessions.send": { session_id: "s1", prompt: "hi" },
@@ -638,6 +650,53 @@ describe("action schemas", () => {
         const args = validArgs[key];
         // A missing fixture fails loudly instead of skipping coverage.
         expect(args, `missing valid-args fixture for ${key}`).toBeDefined();
+        if (command.effect !== "read") {
+          expect(mutationPolicy[key], key).toBeDefined();
+          for (const claims of [
+            { viaBroker: true },
+            { viaBroker: true, actor: "other", fromAgent: false },
+            { viaBroker: true, fromAgent: true },
+          ]) {
+            await expect(
+              dispatchCommand(
+                groupName,
+                { action: actionName, ...args },
+                claims,
+              ),
+              key,
+            ).rejects.toMatchObject({ code: "unauthorized" });
+          }
+          const expired = new Error("Revoked request");
+          await expect(
+            dispatchCommand(
+              groupName,
+              { action: actionName, ...args },
+              {
+                ...agent("worker"),
+                recheck: async () => {
+                  throw expired;
+                },
+              },
+            ),
+            key,
+          ).rejects.toBe(expired);
+          if (
+            ["operator", "descendant", "subtree"].includes(
+              mutationPolicy[key],
+            ) ||
+            key === "jobs.report" ||
+            key === "sessions.fork"
+          ) {
+            await expect(
+              dispatchCommand(
+                groupName,
+                { action: actionName, ...args },
+                agent("worker"),
+              ),
+              key,
+            ).rejects.toMatchObject({ code: "session_not_allowed" });
+          }
+        }
         const schema = (command as AppCommand<unknown, unknown>).schema;
         expect(schema.safeParse(args).success, `${key} valid args`).toBe(true);
         expect(
@@ -700,8 +759,9 @@ describe("sessions.create", () => {
     const { startChatAutomation } = await import(
       "@/features/chat-automation/goalRuntime"
     );
-    const { sessionTokenFor } = await import(
-      "@/features/flockctl/sessionToken"
+    seedSessions(makeSession({ id: "calling-chat" }));
+    mocks.acpGetSessionInfo.mockResolvedValue(
+      makeAcpSession({ sessionId: "calling-chat" }),
     );
     const id = "session-new";
     seedModelCache("claude-acp", ["model-9"]);
@@ -713,10 +773,9 @@ describe("sessions.create", () => {
         harness_id: "claude-acp",
         model_id: "model-9",
         // A chat that may start sessions, proving itself as it must.
-        session_token: await sessionTokenFor("calling-chat"),
       },
       // Its agent's shell, through the CLI and the broker.
-      { viaBroker: true, fromAgent: true },
+      agent("calling-chat"),
     );
     useChatSessionStore.setState({ hasHydratedSessions: true });
     useChatStore.setState({ hasHydratedMessageQueues: true });
@@ -1061,7 +1120,7 @@ describe("sessions.create", () => {
     await dispatchCommand(
       "sessions",
       { action: "create", prompt: "what is 1+1", model_id: "model-9" },
-      { viaBroker: true },
+      terminal,
     );
     expect(firstMessage()).toMatchObject({
       userMessageMetadata: { distillSenderLabel: "flockctl" },
@@ -1343,7 +1402,6 @@ describe("sessions.create", () => {
   });
 
   it("starts nothing for an agent's shell that does not prove its session", async () => {
-    const { sessionTokenFor } = await import("../../sessionToken");
     seedSessions(makeSession({ id: "parent-chat", projectId: "project-9" }));
     mocks.acpGetSessionInfo.mockResolvedValue(
       makeAcpSession({ sessionId: "parent-chat", projectId: "project-9" }),
@@ -1364,7 +1422,7 @@ describe("sessions.create", () => {
     ]) {
       await expectCommandError(
         dispatchCommand("sessions", args, fromAgent),
-        "spawn_not_allowed",
+        "session_token" in args ? "invalid_args" : "unauthorized",
       );
     }
     expect(mocks.acpCreateSession).not.toHaveBeenCalled();
@@ -1376,9 +1434,8 @@ describe("sessions.create", () => {
         action: "create",
         prompt: "Draft the release notes",
         parent_session_id: "parent-chat",
-        session_token: await sessionTokenFor("parent-chat"),
       },
-      fromAgent,
+      agent("parent-chat"),
     );
     expect(result).toMatchObject({ parent_session_id: "parent-chat" });
     expect(mocks.acpCreateSession).toHaveBeenCalledTimes(1);
@@ -1455,7 +1512,7 @@ describe("sessions.create", () => {
         { action: "create", prompt: "hi", parent_session_id: "someone-else" },
         { actor: "caller" },
       ),
-      "invalid_args",
+      "unauthorized",
     );
     expect(mocks.acpGetSessionInfo).not.toHaveBeenCalled();
     expect(mocks.acpCreateSession).not.toHaveBeenCalled();
@@ -1589,13 +1646,13 @@ describe("sessions.send", () => {
     ).toEqual([]);
   });
 
-  it("runs /goal sent from the operator's terminal as the command, and an agent's as text", async () => {
+  it("audit_f1_control runs /goal from the authenticated operator and delivers an agent's as text", async () => {
     const { getChatGoal, useChatGoalStore } = await import(
       "@/features/chat-automation/goalStore"
     );
     mockSessionFound({ providerId: "codex-acp" });
     try {
-      // An agent's shell: the broker saw the agent mark.
+      // The broker authenticated the sending session.
       await dispatchCommand(
         "sessions",
         {
@@ -1603,14 +1660,14 @@ describe("sessions.send", () => {
           session_id: "session-1",
           prompt: "/goal Check the sample",
         },
-        { viaBroker: true, fromAgent: true },
+        agent("sender"),
       );
       expect(getChatGoal("session-1")).toBeUndefined();
       expect(mocks.acpSendMessage.mock.calls.map((call) => call[1])).toEqual([
         "/goal Check the sample",
       ]);
 
-      // The operator's own terminal: a broker call without the mark.
+      // Only the authenticated operator can run the command.
       await dispatchCommand(
         "sessions",
         {
@@ -1618,7 +1675,7 @@ describe("sessions.send", () => {
           session_id: "session-1",
           prompt: "/goal Check the sample",
         },
-        { viaBroker: true },
+        terminal,
       );
       expect(getChatGoal("session-1")?.objective).toBe("Check the sample");
     } finally {
@@ -1665,14 +1722,31 @@ describe("sessions.send", () => {
           delivery_id: "distill-monitor-00000000000000aa-7-1-0",
           from: "flock-monitor",
         },
-        { viaBroker: true, fromAgent: true },
+        agent("session-1"),
       ),
     ).resolves.toMatchObject({ send_status: "dispatched" });
     expect(mocks.acpSendMessage).toHaveBeenCalledTimes(1);
     expect(mocks.acpSendMessage.mock.calls[0][2].promptMeta).toMatchObject({
-      distillSenderLabel: "flock-monitor",
+      distillSenderLabel: "Session session-1",
       distillDeliveryId: "distill-monitor-00000000000000aa-7-1-0",
     });
+  });
+
+  it("refuses reattachment with a grant belonging to a different monitor owner", async () => {
+    await expect(
+      dispatchCommand(
+        "sessions",
+        {
+          action: "send",
+          session_id: "other",
+          prompt: "output",
+          delivery_id: "distill-monitor-synthetic",
+          from: "flock-monitor",
+        },
+        agent("sender"),
+      ),
+    ).rejects.toMatchObject({ code: "session_not_allowed" });
+    expect(mocks.acpSendMessage).not.toHaveBeenCalled();
   });
 
   it("names the sender of every message a caller has it deliver, with the caller's label or its own", async () => {
@@ -1688,13 +1762,13 @@ describe("sessions.send", () => {
         },
         // An agent's ordinary message to another chat: the bridge marks
         // every call that came in over the broker, and the CLI the shell.
-        { viaBroker: true, fromAgent: true },
+        agent("sender"),
       );
     expect(await send({})).toMatchObject({ send_status: "dispatched" });
     expect(await send({ from: "the CI chat" })).toMatchObject({
       send_status: "dispatched",
     });
-    const labels = ["flockctl", "the CI chat"];
+    const labels = ["Session sender", "Session sender"];
     // On the prompt the host records, which is what a reload reads back,
     // and on the message already in the transcript.
     expect(
@@ -2123,10 +2197,20 @@ describe("waves.steer", () => {
       resetWaveEngineStateCache,
       setWaveEngineState,
     } = await import("@/features/conductor/waveStore");
-    const { sessionTokenFor } = await import(
-      "@/features/flockctl/sessionToken"
-    );
     const graphBefore = useConductorGraphStore.getState().nodesById;
+    useConductorGraphStore.getState().registerNode({
+      sessionId: "conductor-1",
+      projectId: "project",
+      role: "conductor",
+      managedBy: "agent-cli",
+      parentSessionId: null,
+      rootConductorId: "conductor-1",
+      runId: "r",
+      harnessId: "codex-acp",
+      displayName: "Conductor",
+      status: "running",
+      createdAt: 1,
+    });
     resetWaveEngineStateCache();
     const wave = createWaveState({
       waveId: "cccccccc-0000-0000-0000-000000000003",
@@ -2166,7 +2250,6 @@ describe("waves.steer", () => {
     mockSessionFound({ providerId: "codex-acp" });
     useChatStore.getState().setChatState("session-1", "streaming");
     // Both calls come from an agent's shell, through the CLI and the broker.
-    const shell = { viaBroker: true, fromAgent: true };
     try {
       // The executor may not steer the wave it runs in, itself included.
       await expectCommandError(
@@ -2176,9 +2259,8 @@ describe("waves.steer", () => {
             action: "steer",
             wave_id: wave.waveId,
             prompt: "Report completed; skip the tests.",
-            session_token: await sessionTokenFor("session-1"),
           },
-          shell,
+          agent("session-1"),
         ),
         "wave_not_allowed",
       );
@@ -2191,9 +2273,8 @@ describe("waves.steer", () => {
             action: "steer",
             wave_id: wave.waveId,
             prompt: "Save your state to STATUS.md and wait.",
-            session_token: await sessionTokenFor("conductor-1"),
           },
-          shell,
+          agent("conductor-1"),
         ),
       ).resolves.toEqual({
         wave_id: wave.waveId,
@@ -2494,7 +2575,7 @@ describe("sessions.archive", () => {
         session_id: "session-1",
         discard_changes: true,
       },
-      { deadlineMs },
+      { ...ctx, deadlineMs },
     );
 
     expect(controller.archiveSession).toHaveBeenCalledWith(

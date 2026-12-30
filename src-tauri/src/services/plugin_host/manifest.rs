@@ -298,6 +298,9 @@ impl Manifest {
         let header: Header = parse(bytes)?;
         let id = PluginId::parse(&header.id)
             .ok_or_else(|| Invalid(format!("{:?} cannot be a plugin id", header.id)))?;
+        if header.version.len() > 64 {
+            return Err(Invalid("Version exceeds 64 characters".into()));
+        }
         let version = Version::parse(&header.version)
             .map_err(|error| Invalid(format!("version {:?}: {error}", header.version)))?;
         if let Some((known_id, known_version)) = installed {
@@ -899,6 +902,17 @@ mod tests {
             refusal(&with("id", json!(id)), HOST, ManifestError::Invalid);
         }
         refusal(&with("id", json!(7)), HOST, ManifestError::Invalid);
+    }
+
+    #[test]
+    fn audit_l_5_regression() {
+        let version = format!("1.0.0+{}", "a".repeat(58));
+        read(&with("version", json!(version))).unwrap();
+        refusal(
+            &with("version", json!(format!("{version}b"))),
+            HOST,
+            ManifestError::Invalid,
+        );
     }
 
     #[test]

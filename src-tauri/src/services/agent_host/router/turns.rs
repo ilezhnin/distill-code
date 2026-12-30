@@ -1,28 +1,29 @@
 //! Starting a turn and running a prompt through it.
 use super::*;
 use crate::services::agent_host::bridge::{prompt_withheld, OpenTurn};
-use crate::services::plugin_host::chat_feed;
+use crate::services::plugin_host::{chat_feed, context};
+
+struct PluginTurn<'a> {
+    claim: context::DispatchClaim<'static>,
+    record: &'a SessionRecord,
+    run_id: &'a str,
+    started: &'a mut bool,
+}
 
 impl Inner {
-    /// Run one user turn and then every message steered into it, in order.
-    /// A steered turn (`steer`) that finds another turn already running is
-    /// queued behind it instead of failing: the steer was acknowledged with
-    /// these ids, so it has to be delivered under them.
-    pub(super) async fn start_turn(
-        self: &Arc<Self>,
-        params: Value,
-        ids: TurnIds,
-        steer: bool,
-    ) -> Result<Value, Value> {
-        self.start_turn_with_admission(params, ids, steer, None)
-            .await
+    // Background sends carry the ordinary chat receipt. Keep it for the
+    // executor admission below, but never attach another message's decision.
+    pub(super) fn plugin_executor_matches(meta: &Value, chat: &str, message: &str) -> bool {
+        meta.get("executorSelection").is_none_or(|link| {
+            let key = format!("chat:{chat}:message:{message}");
+            link == &json!({"decisionKey": key, "logicalRunId": key})
+        })
     }
 
     pub(super) async fn start_turn_with_admission(
         self: &Arc<Self>,
         mut params: Value,
         ids: TurnIds,
-        steer: bool,
         task_admission: Option<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Result<Value, Value> {
         // When the renderer's prompt reached the host (see `stopped_after`);
@@ -31,14 +32,49 @@ impl Inner {
         check_owned_deadline(ids.owned_deadline)?;
         let session_id =
             protocol::session_id(&params).ok_or_else(|| invalid_params("sessionId required"))?;
-        let mut record = self
-            .adopt_default_account(self.session_record(&session_id).await?)
-            .await?;
-        if self.active_run_id(&session_id).await.is_none() {
-            self.route_account_for_dispatch(&record, ids.allow_credits)
-                .await?;
-            record = self.session_record(&session_id).await?;
-        }
+        let prompt = params
+            .get_mut("prompt")
+            .map(Value::take)
+            .unwrap_or_else(|| Value::Array(vec![]));
+        let mut meta = params
+            .get_mut("_meta")
+            .map(Value::take)
+            .unwrap_or_else(|| json!({}));
+        drop(params);
+        let dispatch = Self::take_plugin_turn(&mut meta)?;
+        let mut record = self.session_record(&session_id).await?;
+        let plugin = if let Some(id) = dispatch {
+            let text = Self::plugin_text(&prompt)?;
+            let claim = context::claim_dispatch(&id, &session_id, text)
+                .map_err(|_| Self::plugin_refused("guard_stale"))?;
+            if task_admission.is_some()
+                || !Self::plugin_executor_matches(&meta, &session_id, &ids.message_id)
+                || meta.get("flockNativeCommand").is_some()
+                || meta.get("nativeSteering").is_some()
+            {
+                return Err(Self::plugin_refused("guard_stale"));
+            }
+            if self.active_run_id(&session_id).await.is_some() {
+                claim.busy();
+                return Err(Self::plugin_refused("guard_busy"));
+            }
+            let account = self
+                .turn_account(&record.harness, record.account_id.as_deref())
+                .await;
+            claim
+                .validate(&account)
+                .map_err(|_| Self::plugin_refused("guard_stale"))?;
+            Some(claim)
+        } else {
+            record = self.adopt_default_account(record).await?;
+            if self.active_run_id(&session_id).await.is_none() {
+                self.route_account_for_dispatch(&record, ids.allow_credits)
+                    .await?;
+                record = self.session_record(&session_id).await?;
+            }
+            None
+        };
+        let plugin_asked = plugin.is_some();
         let (bridge, _) = self.attach_session(&record).await?;
         let lock = self.attach_lock(&session_id).await;
         let admission = lock.lock().await;
@@ -75,26 +111,13 @@ impl Inner {
             provider_accounts::resolve_account(&self.app, &current.harness, Some(id))
                 .map_err(invalid_params)?;
         }
-        let prompt = params
-            .get_mut("prompt")
-            .map(Value::take)
-            .unwrap_or_else(|| Value::Array(vec![]));
-        let mut meta = params
-            .get_mut("_meta")
-            .map(Value::take)
-            .unwrap_or_else(|| json!({}));
-        drop(params);
         // Always strip the renderer-internal marker first so it never leaks
         // into bridge `_meta` or stored transcript events, even on steers or
         // owned turns. Only honor it when the prompt is an unsteered, non-owned
         // single leading-`/` text block on a harness that parses native slash
         // commands.
         let had_native_marker = Self::take_native_command(&mut meta).is_some();
-        // A turn a plugin asked for (`chat.send`), marked by the window that
-        // sends it. The mark is stripped like the one above.
-        let plugin_asked = Self::take_plugin_turn(&mut meta);
         let native_command = had_native_marker
-            && !steer
             && task_admission.is_none()
             && Self::is_native_slash_prompt(&current.harness, &prompt);
         let executor_link = ExecutorLink::take(&mut meta.clone()).map_err(invalid_params)?;
@@ -167,20 +190,17 @@ impl Inner {
         // recorded. An update still queued would otherwise be stamped as this
         // turn's, and one still waiting for its commit would land in the log
         // after this prompt's rows. The previous turn's own tail is already in:
-        // `run_prompt` drains before a turn it ran ends.
+        // the host drains before a turn ends.
         self.drain_bridge_events().await?;
         check_owned_deadline(ids.owned_deadline)?;
-        // A plugin's turn was accepted when nothing was stopped, and then
-        // waited: for its preparation in the window, or behind the turn the
-        // operator stopped meanwhile. This is the last look before it is
-        // claimed and sent, so it never starts after the operator's Stop.
-        if plugin_asked && chat_feed::stopped(&session_id) {
-            return Err(protocol::error_with_data(
-                -32000,
-                "The operator stopped this chat, so the plugin's turn was not started",
-                json!({ "kind": "operator_stopped" }),
-            ));
-        }
+        let account = if !native_command {
+            Some(
+                self.turn_account(&current.harness, current.account_id.as_deref())
+                    .await,
+            )
+        } else {
+            None
+        };
         // The bridge session the prompt goes to is the one the runtime names
         // in the very lock the run is registered in. `attach_session` released
         // its own lock before returning, and a `reopen_on_model` that took it
@@ -193,13 +213,30 @@ impl Inner {
         // lock the claim is made in, for as long as this call runs it: a Stop
         // reads from there whether the prompt was written, and whether anyone
         // still owns the run (see `OpenTurn`).
-        let (bridge_session_id, mut turn) = {
+        let (bridge_session_id, _turn) = {
             let mut sessions = self.sessions.lock().await;
             let runtime = sessions
                 .get_mut(&session_id)
                 .ok_or_else(|| protocol::internal("session vanished"))?;
             if self.shutdown_prepared.load(Ordering::SeqCst) {
                 return Err(invalid_params("Flock is closing"));
+            }
+            if runtime.active_run_id().is_some() {
+                if let Some(claim) = plugin {
+                    claim.busy();
+                    return Err(Self::plugin_refused("guard_busy"));
+                }
+            }
+            if let Some(claim) = &plugin {
+                if runtime.execution_profile.is_some()
+                    || !runtime.serves(&current, bridge.generation())
+                    || Self::stopped_after(&session_id, arrival)
+                {
+                    return Err(Self::plugin_refused("guard_stale"));
+                }
+                claim
+                    .validate(account.as_ref().expect("plugin turn account"))
+                    .map_err(|_| Self::plugin_refused("guard_stale"))?;
             }
             match Self::claim_turn(runtime, &ids) {
                 Ok(bridge_session_id) => {
@@ -228,12 +265,6 @@ impl Inner {
                     ));
                 }
                 Err(active_run_id) => {
-                    if steer {
-                        runtime
-                            .steer_queue
-                            .push_back(QueuedPrompt { prompt, meta, ids });
-                        return Ok(json!({}));
-                    }
                     return Err(protocol::error_with_data(
                         protocol::INVALID_PARAMS,
                         "A prompt is already running for this session",
@@ -242,18 +273,13 @@ impl Inner {
                 }
             }
         };
-        // A move is refused from here on, so this second look is the one that
-        // cannot go stale: it catches a chat that changed agents between the
-        // first look and the claim. Both come before the prompt is recorded,
-        // so the transcript handed over ends where this message begins.
-        //
         // From the claim on, every return before the prompt is sent lets go
         // of the turn first (`release_turn`). The store read below used to
         // return through `?` with the run still claimed, and the chat refused
         // every prompt until its bridge died or Flock restarted (2026-11-25
         // hunt, D-1).
         let recorded = match self
-            .record_user_prompt(&session_id, &prompt, &meta, &ids, steer)
+            .record_user_prompt(&session_id, &prompt, &meta, &ids)
             .await
         {
             Ok(recorded) => recorded,
@@ -281,7 +307,9 @@ impl Inner {
                 json!({"kind":"cancelled"}),
             ));
         }
-        self.name_untitled_session(&record, &prompt);
+        if !plugin_asked {
+            self.name_untitled_session(&record, &prompt);
+        }
         // What is recorded is what the user sent; what the agent is sent
         // opens with what it missed.
         let carried = carryover.is_some();
@@ -293,7 +321,7 @@ impl Inner {
         }
         let mut trello_turn = None;
         if !native_command && current.harness == "antigravity-acp" && task_admission.is_none() {
-            match flock_trello::command_hint(&self.roots.root, &current.cwd) {
+            match flock_trello::command_hint(&self.roots.root, &session_id, &current.cwd) {
                 Ok(Some((block, context))) => {
                     owed.push(block);
                     trello_turn = Some(context);
@@ -305,25 +333,20 @@ impl Inner {
         if let Some(block) = carryover.or(import_handoff) {
             owed.push(block);
         }
-        // A plugin that keeps this chat's history says what the agent is told
-        // of it. A native command takes no block in front of it.
-        if !native_command {
-            let account = self
-                .turn_account(&current.harness, current.account_id.as_deref())
-                .await;
-            owed.extend(Self::plugin_context(&session_id, &account));
+        let mut started = !plugin_asked;
+        let plugin = plugin.map(|claim| PluginTurn {
+            claim,
+            record: &current,
+            run_id: &ids.run_id,
+            started: &mut started,
+        });
+        if plugin.is_none() {
+            if let Some(account) = &account {
+                owed.extend(Self::plugin_context(&session_id, account));
+            }
+            chat_feed::tap_turn_started(&session_id, &ids.run_id);
         }
         let sent = Self::envelope(&current.harness, prompt, owed, native_command);
-        // The run a subscribed plugin is told about. A steered message that
-        // is sent after this one is a run of its own.
-        let mut plugin_turn = ids.run_id.clone();
-        // Only the operator going on ends their Stop: a turn a plugin asked
-        // for starts without touching it.
-        if plugin_asked {
-            chat_feed::tap_own_turn_started(&session_id, &plugin_turn);
-        } else {
-            chat_feed::tap_turn_started(&session_id, &plugin_turn);
-        }
         let mut result = self
             .run_prompt_with_admission(
                 &bridge,
@@ -333,9 +356,26 @@ impl Inner {
                 meta,
                 task_admission,
                 ids.owned_deadline,
+                plugin,
+                trello_turn,
             )
             .await;
-        drop(trello_turn);
+        if !started {
+            // Admission lost to cancellation or a changed selection during
+            // preparation. No provider saw the prompt, even if an unrelated
+            // bridge update arrived in the meantime.
+            let undo = match recorded {
+                Some(recorded) => {
+                    self.store
+                        .discard_prompt(&session_id, &recorded.event_ids, &recorded.undo)
+                        .await
+                }
+                None => Ok(()),
+            };
+            self.release_turn(&session_id, &ids.run_id).await;
+            undo.map_err(protocol::internal)?;
+            return result;
+        }
         if let Err(error) = &mut result {
             let dispatch_started = self
                 .sessions
@@ -371,7 +411,7 @@ impl Inner {
             .as_ref()
             .is_ok_and(|result| result["stopReason"] == "cancelled")
         {
-            chat_feed::tap_turn_stopping(&session_id, &plugin_turn);
+            chat_feed::tap_turn_stopping(&session_id, &ids.run_id);
         }
         // A served turn ends a refusal the account's status still shows.
         if result
@@ -499,105 +539,10 @@ impl Inner {
                 }
             }
         }
-        // Steering while the turn ran: send the queued messages one after the
-        // other so the agent sees them in order.
-        loop {
-            let queued = {
-                let mut sessions = self.sessions.lock().await;
-                let Some(runtime) = sessions.get_mut(&session_id) else {
-                    break;
-                };
-                // A turn just ended: the chat's idle time starts now, not when
-                // the turn began.
-                runtime.touch();
-                // The turn failed (the bridge exited, the prompt was
-                // rejected): the queued steers were never sent, so they are
-                // dropped rather than persisted and echoed as sent messages
-                // that will never get a reply — and the caller keeps the real
-                // error instead of the last steer's.
-                if result.is_err() {
-                    runtime.background.cancel();
-                    runtime.native_steers.clear();
-                    let dropped = runtime.drop_queued_steers();
-                    runtime.run = None;
-                    if dropped > 0 {
-                        log::warn!(
-                            "[agent-host] session {session_id} turn failed: dropped {dropped} queued steer(s)"
-                        );
-                    }
-                    break;
-                }
-                // A provider continuation can beat the cleanup of its parent
-                // prompt. Keep the earlier queue claim until the reply ends.
-                if !runtime.steer_queue.is_empty() && runtime.background.active_run_id().is_some() {
-                    drop(sessions);
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    continue;
-                }
-                let Some(queued) = runtime.steer_queue.pop_front() else {
-                    runtime.run = None;
-                    super::steering::prune_native_steers(
-                        &mut runtime.native_steers,
-                        runtime.background.active_run_id(),
-                    );
-                    break;
-                };
-                if runtime.accepts_continuations() {
-                    runtime.background.allow(&queued.ids.message_id);
-                }
-                runtime.run = Some(RunState::start(&queued.ids));
-                turn.reopen(&queued.ids.run_id);
-                queued
-            };
-            let mut queued = queued;
-            chat_feed::tap_turn_ended(
-                &session_id,
-                &plugin_turn,
-                chat_feed::Outcome::of_prompt(&result),
-            );
-            let queued_native = Self::take_native_command(&mut queued.meta).is_some()
-                && Self::is_native_slash_prompt(&current.harness, &queued.prompt);
-            let recorded = match self
-                .record_user_prompt(&session_id, &queued.prompt, &queued.meta, &queued.ids, true)
-                .await
-            {
-                Ok(recorded) => recorded,
-                Err(error) => {
-                    if let Some(runtime) = self.sessions.lock().await.get_mut(&session_id) {
-                        runtime.steer_queue.push_front(queued);
-                        runtime.run = None;
-                    }
-                    return Err(error);
-                }
-            };
-            plugin_turn = queued.ids.run_id.clone();
-            chat_feed::tap_turn_started(&session_id, &plugin_turn);
-            let queued = {
-                let mut owed = Vec::new();
-                #[cfg(windows)]
-                if !queued_native {
-                    if let Some(room) = &scratch {
-                        owed.push(room.block());
-                    }
-                }
-                queued.prompt =
-                    Self::envelope(&current.harness, queued.prompt, owed, queued_native);
-                queued
-            };
-            result = self
-                .run_prompt(
-                    &bridge,
-                    &session_id,
-                    &bridge_session_id,
-                    queued.prompt,
-                    queued.meta,
-                )
-                .await;
-            if result.is_err() {
-                self.discard_rejected_prompt(&session_id, recorded).await;
-            }
+        if let Some(runtime) = self.sessions.lock().await.get_mut(&session_id) {
+            Self::finish_turn(runtime, &ids.run_id, result.is_ok());
         }
-        // The turn and the steers it took are in the log in full: `run_prompt`
+        // The turn and its native steers are in the log. The prompt handler
         // drains the bridge before a turn ends. Store them the way their
         // replay reads them. An owned session's runner is still paging the
         // log and compacts it itself once it has read everything
@@ -614,7 +559,7 @@ impl Inner {
         }
         chat_feed::tap_turn_ended(
             &session_id,
-            &plugin_turn,
+            &ids.run_id,
             chat_feed::Outcome::of_prompt(&result),
         );
         if result.is_ok() {
@@ -696,33 +641,33 @@ impl Inner {
     /// Lets go of turn `run_id` of a chat, claimed by `claim_turn`, that ends
     /// before its prompt was sent; see [`Self::release_claim`].
     pub(super) async fn release_turn(&self, session_id: &str, run_id: &str) {
-        let dropped = self
-            .sessions
-            .lock()
-            .await
-            .get_mut(session_id)
-            .and_then(|runtime| Self::release_claim(runtime, run_id));
-        if let Some(dropped) = dropped.filter(|dropped| *dropped > 0) {
-            log::warn!(
-                "[agent-host] session {session_id} turn ended before its prompt was sent: dropped {dropped} queued steer(s)"
-            );
+        if let Some(runtime) = self.sessions.lock().await.get_mut(session_id) {
+            Self::release_claim(runtime, run_id);
         }
     }
 
-    /// Lets go of turn `run_id` the way a turn that failed does: the chat
-    /// takes the next prompt, no reply continues under the turn's message,
-    /// and messages steered into it are dropped rather than sent as turns
-    /// nobody asked for. Only that run: one the chat no longer names is
-    /// someone else's, and it is left alone. Answers how many queued steers
-    /// were dropped, or `None` when the chat was not on `run_id`.
-    pub(super) fn release_claim(runtime: &mut SessionRuntime, run_id: &str) -> Option<usize> {
+    pub(super) fn finish_turn(runtime: &mut SessionRuntime, run_id: &str, success: bool) -> bool {
         if runtime.run.as_ref().is_none_or(|run| run.run_id != run_id) {
-            return None;
+            return false;
         }
+        runtime.touch();
         runtime.run = None;
-        runtime.background.cancel();
-        runtime.native_steers.clear();
-        Some(runtime.drop_queued_steers())
+        if success {
+            super::steering::prune_native_steers(
+                &mut runtime.native_steers,
+                runtime.background.active_run_id(),
+            );
+        } else {
+            runtime.background.cancel();
+            runtime.native_steers.clear();
+        }
+        true
+    }
+
+    /// The cancellation handler expects a count of unsent messages removed.
+    /// Unsent messages belong to the renderer and are never removed here.
+    pub(super) fn release_claim(runtime: &mut SessionRuntime, run_id: &str) -> Option<usize> {
+        Self::finish_turn(runtime, run_id, false).then_some(0)
     }
 
     /// Stores what the provider answered an owned (benchmark or task) turn,
@@ -768,8 +713,7 @@ impl Inner {
 
     /// Register a turn on an idle session and answer with the bridge session
     /// its prompt must go to, both read under one lock. `Err` names the run
-    /// already going, which a steered prompt queues behind and an ordinary one
-    /// is refused for.
+    /// already in progress.
     pub(super) fn claim_turn(
         runtime: &mut SessionRuntime,
         ids: &TurnIds,
@@ -784,28 +728,8 @@ impl Inner {
         Ok(runtime.bridge_session_id.clone())
     }
 
-    pub(super) async fn run_prompt(
-        &self,
-        bridge: &Bridge,
-        session_id: &str,
-        bridge_session_id: &str,
-        prompt: Value,
-        meta: Value,
-    ) -> Result<Value, Value> {
-        self.run_prompt_with_admission(
-            bridge,
-            session_id,
-            bridge_session_id,
-            prompt,
-            meta,
-            None,
-            None,
-        )
-        .await
-    }
-
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn run_prompt_with_admission(
+    async fn run_prompt_with_admission(
         &self,
         bridge: &Bridge,
         session_id: &str,
@@ -814,6 +738,8 @@ impl Inner {
         mut meta: Value,
         task_admission: Option<tokio::sync::OwnedMutexGuard<()>>,
         owned_deadline: Option<tokio::time::Instant>,
+        plugin: Option<PluginTurn<'_>>,
+        trello_turn: Option<flock_trello::Launch>,
     ) -> Result<Value, Value> {
         let link = ExecutorLink::take(&mut meta).map_err(invalid_params)?;
         if link
@@ -933,6 +859,43 @@ impl Inner {
                 return Err(invalid_params("This executor decision already claimed a provider dispatch; inspect its recorded run before retrying"));
             }
         }
+        if let Some(plugin) = plugin {
+            // No await between this decision and the bridge handoff. The
+            // live run pins the route; admit consumes the exact grant and
+            // pack under the same lock that revokes a pending dispatch.
+            let record = plugin.record;
+            let account = self
+                .turn_account(&record.harness, record.account_id.as_deref())
+                .await;
+            let sessions = self.sessions.lock().await;
+            let runtime = sessions
+                .get(session_id)
+                .ok_or_else(|| Self::plugin_refused("guard_stale"))?;
+            if self.shutdown_prepared.load(Ordering::SeqCst)
+                || run_id != plugin.run_id
+                || runtime.run.as_ref().is_none_or(|run| run.run_id != run_id)
+                || runtime.bridge_session_id != bridge_session_id
+                || !runtime.serves(record, bridge.generation())
+            {
+                return Err(Self::plugin_refused("guard_stale"));
+            }
+            let context = plugin
+                .claim
+                .admit(&account, &run_id)
+                .map_err(|_| Self::plugin_refused("guard_stale"))?;
+            if let Some(text) = context {
+                let block =
+                    json!({"type":"text","text":text,"annotations":{"audience":["assistant"]}});
+                request["prompt"] = Self::envelope(
+                    &record.harness,
+                    request["prompt"].take(),
+                    vec![block],
+                    false,
+                );
+            }
+            *plugin.started = true;
+            chat_feed::tap_own_turn_started(session_id, &run_id);
+        }
         let sent_at_ms = chrono::Utc::now().timestamp_millis();
         let raw_result = match prompt_admission {
             Some(admission) => {
@@ -949,6 +912,7 @@ impl Inner {
                 None => bridge.prompt(request, run_id.clone()).await,
             },
         };
+        drop(trello_turn);
         // The provider has answered, and an owned turn is billed by now. Like
         // the receipt write below, a failed local write must never turn that
         // answer into an error: the turn was reported failed and a runner
@@ -967,7 +931,7 @@ impl Inner {
         // event queue (see `bridge_event_loop`). Until the loop has reached
         // the point of the answer, the reply's tail is still queued, and
         // handling it after the caller ends this run would stamp it with no
-        // run or with the next steered turn's ids, storing it under the
+        // run or with the next turn's ids, storing it under the
         // wrong message; the snippet read below would miss it too. An answer
         // that is an error gets the same wait, since a failed turn may have
         // streamed as well.

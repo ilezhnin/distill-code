@@ -1,4 +1,13 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "@/shared/i18n/locales/en/plugins.json";
@@ -32,6 +41,31 @@ const shipped = [
 ].map((path) => ({ path, text: readFileSync(path, "utf8") }));
 
 describe("plugin host neutrality", () => {
+  it.each([
+    ["audit_fe_17_regression", "voice", 1],
+    ["audit_fe_17_control", "neutral", 0],
+  ] as const)("%s checks nested comparisons in the standalone scanner", (_, id, status) => {
+    const root = mkdtempSync(join(tmpdir(), "neutral-shell-"));
+    try {
+      mkdirSync(join(root, "src"));
+      mkdirSync(join(root, "src-tauri/src"), { recursive: true });
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source under test
+      const source = '\nconst label = `a ${`b ${`c ${id === "ID"}`}`}`;';
+      writeFileSync(join(root, "src/Shell.tsx"), source.replace("ID", id));
+      const script = resolve(
+        __dirname,
+        "../../../../scripts/check-plugin-neutral-core.mjs",
+      );
+      const result = spawnSync(process.execPath, [script, root], {
+        encoding: "utf8",
+      });
+      expect(result.status, result.stderr).toBe(status);
+      if (status) expect(result.stderr).toContain("src/Shell.tsx:2");
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("finds the feature's sources", () => {
     expect(sources.length).toBeGreaterThanOrEqual(8);
   });

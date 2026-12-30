@@ -116,6 +116,21 @@ export function CronJobList({
     jobId: string;
     runId: string | null;
   } | null>(null);
+  // A pending approval has no refusal message yet.
+  const [resumeErrors, setResumeErrors] = useState<
+    Record<string, string | null>
+  >({});
+
+  async function resume(jobId: string) {
+    setResumeErrors((errors) => ({ ...errors, [jobId]: null }));
+    try {
+      await resumeCronJob(jobId);
+      setResumeErrors(({ [jobId]: _, ...rest }) => rest);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setResumeErrors((errors) => ({ ...errors, [jobId]: message }));
+    }
+  }
 
   if (lanes.length === 0) return null;
 
@@ -170,7 +185,10 @@ export function CronJobList({
           return (
             <li
               key={lane.key}
-              className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground"
+              className={cn(
+                "flex min-w-0 items-center gap-3 text-xs text-muted-foreground",
+                paused && resumeErrors[job.id] && "flex-wrap",
+              )}
               data-testid="cron-job-row"
               data-cron-id={job.id}
               data-cron-status={job.status}
@@ -238,6 +256,7 @@ export function CronJobList({
                     variant="ghost"
                     size="icon-xxs"
                     data-testid="cron-job-toggle-pause"
+                    disabled={resumeErrors[job.id] === null}
                     aria-label={
                       paused
                         ? t("conductor.cron.resumeJob", { name: job.name })
@@ -250,7 +269,7 @@ export function CronJobList({
                     }
                     onClick={() => {
                       if (paused) {
-                        resumeCronJob(job.id);
+                        void resume(job.id);
                       } else {
                         pauseCronJob(job.id, t("conductor.cron.pausedByUser"));
                       }
@@ -297,6 +316,14 @@ export function CronJobList({
                 undefined,
                 lane.nextWakeup,
                 selected?.jobId === job.id ? selected.runId : null,
+              )}
+              {paused && resumeErrors[job.id] && (
+                <p
+                  role="alert"
+                  className="basis-full wrap-anywhere text-destructive"
+                >
+                  {resumeErrors[job.id]}
+                </p>
               )}
             </li>
           );

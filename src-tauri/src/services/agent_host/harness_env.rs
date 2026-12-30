@@ -39,8 +39,29 @@ pub(super) fn bridge_node_options(env: &SpawnEnv, preload: &str) -> String {
     }
 }
 
+/// A bridge is shared. It can inherit a route, never a credential.
+pub(crate) fn broker_variable(key: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    ["FLOCKCTL_", "DISTILLCTL_", "FLOCK_", "DISTILL_"]
+        .iter()
+        .any(|prefix| {
+            key.strip_prefix(prefix).is_some_and(|name| {
+                name.contains("TOKEN")
+                    || name.contains("SIGNING")
+                    || name.contains("SECRET")
+                    || name.contains("CREDENTIAL")
+                    || name.contains("DISCOVERY")
+                    || name.contains("OPERATOR")
+                    || name.contains("CONTROL")
+                    || matches!(name, "LOCK" | "LOCK_PATH" | "AGENT_SHELL" | "SESSION_KEY")
+            })
+        })
+        || key == "AGENT_SESSION_ID"
+}
+
 pub async fn build_spawn_env(app: &tauri::AppHandle) -> SpawnEnv {
-    let shell_env = managed_acp_tools::provider_env(app).await;
+    let mut shell_env = managed_acp_tools::provider_env(app).await;
+    shell_env.retain(|key, _| !broker_variable(key));
     let mut prepend_dirs: Vec<PathBuf> = Vec::new();
     if let Some(bundle) = app
         .try_state::<crate::services::distro_bundle::DistroBundleState>()
@@ -56,7 +77,10 @@ pub async fn build_spawn_env(app: &tauri::AppHandle) -> SpawnEnv {
         shell_env,
         prepend_dirs,
         extra_env,
-        remove_env: Vec::new(),
+        remove_env: std::env::vars_os()
+            .filter_map(|(key, _)| key.into_string().ok())
+            .filter(|key| broker_variable(key))
+            .collect(),
     }
 }
 
@@ -66,7 +90,7 @@ pub async fn build_spawn_env(app: &tauri::AppHandle) -> SpawnEnv {
 /// adapter.
 pub async fn build_owned_spawn_env(app: &tauri::AppHandle, inherited: &[&str]) -> SpawnEnv {
     let mut shell_env = managed_acp_tools::provider_env(app).await;
-    shell_env.retain(|key, _| owned_env_keeps(key, inherited));
+    shell_env.retain(|key, _| !broker_variable(key) && owned_env_keeps(key, inherited));
     SpawnEnv {
         shell_env,
         prepend_dirs: Vec::new(),
@@ -112,16 +136,10 @@ const FLOCK_MONITOR_SHIM_STEMS: &[&str] = &["flock-monitor", "distill-monitor"];
 const FLOCKCTL_BIN_ENV: &[&str] = &["FLOCKCTL_BIN", "DISTILLCTL_BIN"];
 #[cfg(feature = "flockctl")]
 const FLOCK_MONITOR_BIN_ENV: &[&str] = &["FLOCK_MONITOR_BIN", "DISTILL_MONITOR_BIN"];
-/// The discovery lock a session is told about, under both spellings for one
-/// release: a CLI from the previous build reads the old one.
+/// Both aliases point only to the agent descriptor.
 #[cfg(feature = "flockctl")]
 const FLOCKCTL_LOCK_ENV: &[&str] = &["FLOCKCTL_LOCK", "DISTILLCTL_LOCK"];
-/// Set in every harness the app starts, so a `flockctl` call from an
-/// agent's shell says it comes from an agent, and one from the operator's
-/// own terminal — which never gets the variable — does not. It cannot say
-/// WHICH session calls: one harness process serves every session of that
-/// harness. The name avoids the words a harness strips from the
-/// environment it hands its shells (KEY, SECRET, TOKEN).
+/// Routing hint for the CLI. Authority comes from the session grant.
 #[cfg(feature = "flockctl")]
 const FLOCK_AGENT_SHELL_ENV: &str = "FLOCK_AGENT_SHELL";
 
@@ -158,7 +176,7 @@ fn install_flockctl_shims(
     // The broker writes its discovery file under the same root (the base the
     // plugin was handed at `init`), so a session is told the very file this
     // instance writes, whichever process tree it runs in.
-    let lock_path = tauri_plugin_flockctl::discovery_file_path(&root, std::process::id())
+    let lock_path = tauri_plugin_flockctl::agent_file_path(&root, std::process::id())
         .to_string_lossy()
         .into_owned();
     extra_env.extend(cli_env_exports(&lock_path, flockctl_bin.as_deref()));
@@ -538,13 +556,28 @@ mod tests {
         );
     }
 
-    /// A session is told the lock and the binary under both spellings, with
-    /// the same values; without a resolved binary only the lock is exported.
     #[cfg(feature = "flockctl")]
     #[test]
-    fn a_session_is_told_both_spellings() {
+    fn audit_f2_regression() {
+        for name in [
+            "FLOCK_SESSION_TOKEN",
+            "distillctl_lock",
+            "FlockCtl_Signing_Key",
+            "Distill_Session_Token",
+            "FLOCKCTL_TOKEN",
+            "FLOCK_CONTROL_PATH",
+        ] {
+            assert!(broker_variable(name));
+        }
+        assert!(!broker_variable("FLOCKCTL_BIN"));
+    }
+
+    /// A session gets only the agent route and CLI shims under both spellings.
+    #[cfg(feature = "flockctl")]
+    #[test]
+    fn audit_f2_control() {
         let exports = cli_env_exports(
-            "C:/data/flockctl/control-1.json",
+            "C:/data/flockctl-agent/agent-1.json",
             Some(Path::new("C:/app/flockctl.exe")),
         );
         assert_eq!(
@@ -552,11 +585,11 @@ mod tests {
             vec![
                 (
                     "FLOCKCTL_LOCK".to_string(),
-                    "C:/data/flockctl/control-1.json".to_string()
+                    "C:/data/flockctl-agent/agent-1.json".to_string()
                 ),
                 (
                     "DISTILLCTL_LOCK".to_string(),
-                    "C:/data/flockctl/control-1.json".to_string()
+                    "C:/data/flockctl-agent/agent-1.json".to_string()
                 ),
                 (
                     "FLOCKCTL_BIN".to_string(),

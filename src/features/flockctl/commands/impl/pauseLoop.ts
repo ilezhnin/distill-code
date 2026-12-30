@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const pauseLoopSchema = z
@@ -28,9 +28,6 @@ const pauseLoopSchema = z
       .max(FLOCKCTL_BOUNDS.shortText)
       .optional()
       .describe("Optional reason recorded on the paused loop."),
-    session_token: sessionTokenField(
-      "the target session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -57,10 +54,11 @@ export const pauseLoopCommand = defineCommand({
     const targetSessionId = await resolveAuthorizedTargetSession({
       ctx,
       sessionId: args.session_id,
-      sessionToken: args.session_token,
+
       actionDescription: "pause a loop",
     });
     await prepareLoopDispatch();
+    await ctx.recheck?.();
     const loops = getChatLoops(targetSessionId);
     const targets = loops.filter(
       (loop) => args.number === undefined || loop.number === args.number,

@@ -21,7 +21,9 @@ const STARTED_AT = 1_762_600_000;
 
 function report(
   args: Record<string, unknown> = {},
-  ctx: Parameters<typeof dispatchCommand>[2] = {},
+  ctx: Parameters<typeof dispatchCommand>[2] = {
+    principal: { kind: "operator" },
+  },
 ) {
   return dispatchCommand(
     "jobs",
@@ -63,6 +65,27 @@ describe("flockctl job report", () => {
       producerPid: 4250,
       state: "running",
     });
+  });
+
+  it("binds job reports to an immutable actor and process", async () => {
+    const ctx = {
+      principal: { kind: "agent" as const, sessionId: "worker-1" },
+    };
+    await expect(report({ session_id: "other" }, ctx)).rejects.toMatchObject({
+      code: "session_not_allowed",
+    });
+    await report({}, ctx);
+    for (const changed of [
+      { monitor_pid: 5 },
+      { producer_pid: 12 },
+      { started_at: 123 },
+      { state_key: "different" },
+      { session_id: "other" },
+    ]) {
+      await expect(report(changed)).rejects.toMatchObject({
+        code: "session_not_allowed",
+      });
+    }
   });
 
   it("ends a job with its exit code, and a later report keeps it ended", async () => {
@@ -138,7 +161,7 @@ describe("flockctl job report", () => {
           state_key: 'sync "prod" data',
           label: "nightly build (prod)",
         },
-        { viaBroker: true, fromAgent: true },
+        { principal: { kind: "agent", sessionId: "worker-1" } },
       ),
     ).resolves.toEqual({ job_id: "4242-1762600000", state: "running" });
     const job = getMonitorJobs()["4242-1762600000"];
@@ -166,12 +189,13 @@ describe("flockctl job list", () => {
     await report({
       job_id: "4243-1762600100",
       state_key: "tests",
+      started_at: STARTED_AT + 100,
       state: "stopped",
     });
     const running = (await dispatchCommand(
       "jobs",
       { action: "list", session_id: "worker-1" },
-      {},
+      { principal: { kind: "operator" } },
     )) as { jobs: Array<Record<string, unknown>> };
     expect(running.jobs.map((job) => job.job_id)).toEqual(["4242-1762600000"]);
     expect(running.jobs[0]).toMatchObject({
@@ -184,13 +208,13 @@ describe("flockctl job list", () => {
     const all = (await dispatchCommand(
       "jobs",
       { action: "list", include_ended: true },
-      {},
+      { principal: { kind: "operator" } },
     )) as { jobs: Array<Record<string, unknown>> };
     expect(all.jobs.map((job) => job.state)).toEqual(["running", "stopped"]);
     const other = (await dispatchCommand(
       "jobs",
       { action: "list", session_id: "someone-else" },
-      {},
+      { principal: { kind: "operator" } },
     )) as { jobs: unknown[] };
     expect(other.jobs).toEqual([]);
   });

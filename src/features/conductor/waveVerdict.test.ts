@@ -185,6 +185,59 @@ describe("the E2 evidence gate on accept", () => {
     };
   }
 
+  it("audit_fe_07_regression parks an unverified lookup for retry and refuses blank evidence", () => {
+    const check = (label: string, wave: WaveState) =>
+      decide({
+        parse: parse(verdictFence(ACCEPT)),
+        revisionCount: 0,
+        wave,
+        reportOf: () =>
+          stepReport({ artifacts: [{ label, path: " ", url: " " }] }),
+      });
+    expect(check(" ", checkableWave()).reasked?.reason).toBe(
+      "accepted-without-evidence",
+    );
+    expect(
+      check("ran tests", { ...checkableWave(), unknownArtifacts: ["one.ts"] }),
+    ).toMatchObject({
+      phase: "needsOperator",
+      offerRetry: true,
+      closure: { detail: expect.stringContaining("Retry") },
+    });
+    expect(
+      check("ran tests", {
+        ...checkableWave(),
+        unknownArtifacts: ["one.ts"],
+        missingArtifacts: ["two.ts"],
+      }).reasked?.reason,
+    ).toBe("accepted-with-missing-artifacts");
+    expect(check("ran tests", checkableWave()).phase).toBe("accepted");
+  });
+
+  it("requires a fresh check for a pre-upgrade digest with reported files", () => {
+    const wave = checkableWave();
+    const verdict = (state: WaveState) =>
+      decide({
+        parse: parse(verdictFence(ACCEPT)),
+        revisionCount: 0,
+        wave: state,
+        reportOf: () =>
+          stepReport({ artifacts: [{ label: "code", path: "src/a.ts" }] }),
+      });
+    expect(
+      verdict({ ...wave, artifactsProbed: true, checkedArtifacts: 40 }),
+    ).toMatchObject({ phase: "needsOperator", offerRetry: true });
+    expect(
+      verdict({
+        ...wave,
+        artifactsProbed: true,
+        artifactProbeRevision: 1,
+        checkedArtifacts: 1,
+        presentArtifacts: ["src/a.ts"],
+      }).phase,
+    ).toBe("accepted");
+  });
+
   it("honours accept when the verification step actually produced evidence", () => {
     const decision = decide({
       parse: parse(verdictFence(ACCEPT)),

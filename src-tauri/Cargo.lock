@@ -2877,6 +2877,7 @@ dependencies = [
  "png 0.18.1",
  "portable-pty",
  "reqwest",
+ "ring",
  "rmcp",
  "semver",
  "serde",
@@ -5667,6 +5668,8 @@ version = "0.6.2"
 dependencies = [
  "axum",
  "getrandom 0.4.3",
+ "hex",
+ "hmac",
  "log",
  "reqwest",
  "serde",
@@ -5676,6 +5679,7 @@ dependencies = [
  "tauri-plugin",
  "tokio",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

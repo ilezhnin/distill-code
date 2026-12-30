@@ -276,19 +276,14 @@ export interface WaveState {
   gitDirtyAtAdmission?: number;
   /** The same count, taken when the wave finished and before its digest. */
   gitDirtyAtDigest?: number;
-  /**
-   * How many distinct artifact paths the app checked on disk before the
-   * digest (E3b, `waveArtifactProbe.ts`). Absent or `0` means the check never
-   * ran — no Tauri, no reported paths, or a probe that timed out — which is
-   * not the same answer as "every path was there" and must never be read as
-   * one.
-   */
+  /** Revision 1 accounts for the full report list, including incomplete checks. */
+  artifactProbeRevision?: 1;
   checkedArtifacts?: number;
-  /**
-   * Those of the checked paths the backend said do not exist, as the workers
-   * wrote them. Present only when the check ran and found some.
-   */
+  artifactCounts?: { missing: number; unknown: number; excluded: number };
+  presentArtifacts?: readonly string[];
   missingArtifacts?: readonly string[];
+  unknownArtifacts?: readonly string[];
+  excludedArtifacts?: readonly string[];
   /**
    * Set when the paths were checked against the sealed native repository
    * artifact of an owned wave instead of the conductor's working folder.
@@ -885,7 +880,12 @@ type OptionalPlanFields = Pick<
 
 /** Returns a wave with a new lifecycle phase, or the same object if unchanged. */
 export function withWavePhase(wave: WaveState, phase: WavePhase): WaveState {
-  return wave.phase === phase ? wave : { ...wave, phase };
+  if (wave.phase === phase) return wave;
+  // Re-asking a digest must give previously unavailable evidence a fresh check.
+  if (phase === "digestPending" && wave.artifactsProbed) {
+    return { ...wave, phase, artifactsProbed: false };
+  }
+  return { ...wave, phase };
 }
 
 /**

@@ -52,6 +52,7 @@ Result:
       import("../runtime/sessions"),
     ]);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     try {
       const result = await replaceSessionFolder(
         args.session_id,

@@ -16,14 +16,7 @@ export interface BridgeRequest {
    *  derives its deadline from this so a request `timeout_ms` override cannot
    *  skew the two sides' deadlines apart. */
   timeoutMs: number;
-  /** Calling agent session's identity (AGENT_SESSION_ID), forwarded verbatim
-   *  from the wire envelope. Absent for operator calls and app-internal
-   *  dispatches. */
-  actor?: string;
-  /** Set when the CLI ran in an agent session's shell (FLOCK_AGENT_SHELL,
-   *  which the app exports into every harness). Absent for the operator's
-   *  own terminal and for app-internal dispatches. */
-  agent?: boolean;
+  principal: import("../commands/types").Principal;
 }
 
 /** Renderer → Rust response, submitted via plugin:flockctl|submit_result. */

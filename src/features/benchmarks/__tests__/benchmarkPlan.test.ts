@@ -43,3 +43,37 @@ describe("planned turns", () => {
     ).toBe(1 + 4 + 3 + 4 + 1);
   });
 });
+
+it("audit_native_01_regression reserves one candidate plus all ordinary judge samples", () => {
+  const task = caseOf("rubric");
+  task.manifest.environment = { judgeSamples: 3 };
+  expect(plannedTurns([task])).toBe(10);
+});
+
+it("audit_native_01_control counts a single sample per seat and no judges for objective work", () => {
+  const task = caseOf("rubric");
+  task.manifest.environment = { judgeSamples: 1 };
+  expect(plannedTurns([task])).toBe(4);
+  task.manifest.environment = {
+    judgePanel: { recipe: "frozen-native-panel-v1", judges: [{}, {}] },
+  };
+  expect(plannedTurns([task])).toBe(3);
+  expect(plannedTurns([caseOf("exact")])).toBe(1);
+});
+
+it.each([
+  { judgeSamples: 2 },
+  { judgeSamples: 3, judgePanel: { judges: [{}, {}] } },
+  { judgeSamples: 3, criticalChecks: [] },
+])("refuses an invalid judge reservation %j", (environment) => {
+  const task = caseOf("rubric");
+  task.manifest.environment = environment;
+  expect(plannedTurns([task])).toBeNaN();
+});
+
+it("applies model and repetition counts once and refuses overflow", () => {
+  const task = caseOf("rubric");
+  task.manifest.environment = { judgeSamples: 3 };
+  expect(plannedTurns([task], 2, 3)).toBe(60);
+  expect(plannedTurns([task], 1, 0xffff_ffff)).toBeNaN();
+});

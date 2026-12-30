@@ -1,10 +1,13 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconChevronRight } from "@tabler/icons-react";
 import { Moon } from "lucide-react";
 import type { AppView } from "@/app/AppShell";
 import { SidebarNavItem } from "@/features/navigation/ui/SidebarNavItem";
-import { usePersistedState } from "@/shared/hooks/usePersistedState";
+import {
+  sidebarExpanded,
+  saveSidebarDisclosure,
+} from "@/shared/preferences/rootSettings";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { CollapseReveal } from "@/shared/ui/collapse-reveal";
@@ -56,12 +59,16 @@ function PreviewGroup({
 } & SidebarChatProps) {
   const { t } = useTranslation("plugins");
   const listId = useId();
-  const [expanded, setExpanded] = usePersistedState<boolean>(
-    `flock:sidebar:preview-expanded:${sidebarViewKey(plugin.id, view.id)}`,
-    true,
-    (value, fallback) => (typeof value === "boolean" ? value : fallback),
-  );
+  const key = sidebarViewKey(plugin.id, view.id);
   const [failure, setFailure] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(() => sidebarExpanded(key));
+  const failed = t("sidebarView.saveFailed");
+  useEffect(() => {
+    const read = () => setExpanded(sidebarExpanded(key));
+    window.addEventListener("storage", read);
+    void saveSidebarDisclosure(key).catch(() => setFailure(failed));
+    return () => window.removeEventListener("storage", read);
+  }, [key, failed]);
   const { startChat, starting } = useSidebarItemChat(
     plugin,
     view,
@@ -107,7 +114,12 @@ function PreviewGroup({
             title={toggleLabel}
             aria-expanded={expanded}
             aria-controls={listId}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => {
+              setFailure(null);
+              void saveSidebarDisclosure(key, !expanded).catch(() =>
+                setFailure(failed),
+              );
+            }}
           >
             <IconChevronRight
               aria-hidden="true"

@@ -1,7 +1,7 @@
 // Run the same pinned, local secret scanner before publication and in CI.
 // Only the public scanner archive is downloaded; repository data stays local.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -113,13 +113,20 @@ if (createHash("sha256").update(bytes).digest("hex") !== checksum) {
   throw new Error("Gitleaks archive checksum mismatch; refusing to execute it");
 }
 if (downloaded) {
-  const download = `${archive}.${process.pid}.tmp`;
-  await writeFile(download, bytes);
-  await rename(download, archive);
+  const download = `${archive}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(download, bytes, { flag: "wx", mode: 0o600 });
+    await rename(download, archive);
+  } finally {
+    await rm(download, { force: true });
+  }
 }
 
 const scratch = await mkdtemp(join(tmpdir(), "flock-secret-scan-"));
 try {
+  // Only extract the bytes we hashed, even if the shared cache changes.
+  const verified = join(scratch, filename);
+  await writeFile(verified, bytes, { flag: "wx", mode: 0o600 });
   const binaryName = process.platform === "win32" ? "gitleaks.exe" : "gitleaks";
   // Git for Windows also ships GNU tar, which treats C: as a remote host and
   // cannot unpack ZIPs. Use Windows' native bsdtar regardless of hook PATH.
@@ -129,7 +136,7 @@ try {
       : "tar";
   const extraction = spawnSync(
     tar,
-    ["-xf", archive, "-C", scratch, binaryName],
+    ["-xf", verified, "-C", scratch, binaryName],
     { stdio: "inherit" },
   );
   if (extraction.error) throw extraction.error;

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { useOpenLocalMarkdownLink } from "@/shared/ui/ai-elements/local-link-context";
+import { useArtifactViewerStore } from "@/features/chat/stores/artifactViewerStore";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
@@ -14,10 +15,8 @@ const mockAllowAssetDirectories = vi.fn<
   (paths: readonly string[]) => Promise<void>
 >(async () => {});
 
-const mockInspectAttachmentPaths =
-  vi.fn<
-    (paths: string[]) => Promise<{ name: string; path: string; kind: string }[]>
-  >();
+const inspect = vi.fn<(path: string) => Promise<"file" | "directory">>();
+const mockCheckedOpen = vi.fn<(path: string) => Promise<void>>();
 
 const mockWorktrees = vi.hoisted(() => ({ paths: [] as string[] }));
 vi.mock("@/shared/hooks/useGitState", () => ({
@@ -33,11 +32,11 @@ vi.mock("@/shared/hooks/useGitState", () => ({
 }));
 
 vi.mock("@/shared/api/system", () => ({
-  pathExists: (path: string) => mockPathExists(path),
+  localArtifactExists: (path: string) => mockPathExists(path),
   allowAssetDirectories: (paths: readonly string[]) =>
     mockAllowAssetDirectories(paths),
-  inspectAttachmentPaths: (paths: string[]) =>
-    mockInspectAttachmentPaths(paths),
+  inspectLocalTarget: (path: string) => inspect(path),
+  openLocalFileChecked: (path: string) => mockCheckedOpen(path),
 }));
 
 function LinkProbe({ href }: { href: string }) {
@@ -204,8 +203,9 @@ function OpenProbe({
   mode = "external",
 }: {
   path: string;
-  mode?: "external" | "app";
+  mode?: "external" | "app" | "markdown";
 }) {
+  const localLink = useOpenLocalMarkdownLink();
   const { openResolvedPath, openInApp } = useArtifactActionsContext();
   const [error, setError] = useState<string | null>(null);
   const [settled, setSettled] = useState(false);
@@ -215,6 +215,7 @@ function OpenProbe({
       <button
         type="button"
         onClick={() => {
+          if (mode === "markdown") return localLink?.(path);
           setSettled(false);
           void (mode === "app" ? openInApp(path) : openResolvedPath(path))
             .then(() => setSettled(true))
@@ -237,14 +238,12 @@ describe("ArtifactPolicyContext open gate", () => {
     mockArtifactRoot = null;
     mockPathExists.mockReset();
     mockPathExists.mockResolvedValue(true);
-    mockInspectAttachmentPaths.mockReset();
-    mockInspectAttachmentPaths.mockImplementation(async (paths) =>
-      paths.map((path) => ({ name: path, path, kind: "file" })),
-    );
+    inspect.mockReset().mockResolvedValue("file");
+    useArtifactViewerStore.setState({ openBySession: {} });
     mockRevealInFileManager.mockReset();
     mockRevealInFileManager.mockResolvedValue(undefined);
     mockToastMessage.mockReset();
-    vi.mocked(openPath).mockReset();
+    mockCheckedOpen.mockReset();
     useChatSessionStore.setState({ sessions: [] });
   });
 
@@ -267,7 +266,7 @@ describe("ArtifactPolicyContext open gate", () => {
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
 
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
     expect(mockRevealInFileManager).toHaveBeenCalledTimes(1);
     expect(mockToastMessage).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("open-error")).toHaveTextContent("");
@@ -275,8 +274,16 @@ describe("ArtifactPolicyContext open gate", () => {
 
   // A file the agent wrote into the session cwd is inside the trusted roots,
   // so nothing else in the gate would stop it: these types must be refused by
-  // the denylist itself or they run on a single click.
+  // the file type check itself.
   it.each([
+    "add.xll",
+    "launch.wsb",
+    "sheet.xlsm",
+    "solution.sln",
+    "folder.lnk",
+    "report.exe.pdf",
+    "report.pdf.exe",
+    "data.unknown",
     "summary.py",
     "helper.pyw",
     "tool.jar",
@@ -302,7 +309,7 @@ describe("ArtifactPolicyContext open gate", () => {
     ".bat",
     ".cmd",
     // An alternate-data-stream suffix hides the real extension from the
-    // denylist unless it is cut off first.
+    // extension check.
     "payload.exe::$DATA",
     "summary.py:extra",
     // A stream suffix on an otherwise ordinary name is not a document either.
@@ -319,7 +326,7 @@ describe("ArtifactPolicyContext open gate", () => {
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
 
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
     expect(mockRevealInFileManager).toHaveBeenCalledWith(
       `C:/Users/me/repo/${name}`,
     );
@@ -347,7 +354,7 @@ describe("ArtifactPolicyContext open gate", () => {
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
 
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
     expect(mockRevealInFileManager).toHaveBeenCalledWith(
       `C:/Users/me/repo/${name}`,
     );
@@ -355,10 +362,8 @@ describe("ArtifactPolicyContext open gate", () => {
     expect(screen.getByTestId("open-error")).toHaveTextContent("");
   });
 
-  it("still opens a folder, which has no extension either", async () => {
-    mockInspectAttachmentPaths.mockImplementation(async (paths) =>
-      paths.map((path) => ({ name: path, path, kind: "directory" })),
-    );
+  it("reveals an ordinary folder and never hands it to the default verb", async () => {
+    inspect.mockResolvedValue("directory");
     render(
       <ArtifactPolicyProvider messages={[]} sessionCwd="C:/Users/me/repo">
         <OpenProbe path="docs/reports" />
@@ -367,16 +372,18 @@ describe("ArtifactPolicyContext open gate", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "open" }));
     await waitFor(() =>
-      expect(openPath).toHaveBeenCalledWith("C:/Users/me/repo/docs/reports"),
+      expect(mockRevealInFileManager).toHaveBeenCalledWith(
+        "C:/Users/me/repo/docs/reports",
+      ),
     );
-    expect(mockRevealInFileManager).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
   });
 
   it("does not open what it cannot tell from a file", async () => {
-    mockInspectAttachmentPaths.mockResolvedValue([]);
+    inspect.mockRejectedValue(new Error("redirected"));
     render(
       <ArtifactPolicyProvider messages={[]} sessionCwd="C:/Users/me/repo">
-        <OpenProbe path="gradlew" />
+        <OpenProbe path="redirected.pdf" />
       </ArtifactPolicyProvider>,
     );
 
@@ -385,8 +392,58 @@ describe("ArtifactPolicyContext open gate", () => {
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
 
-    expect(openPath).not.toHaveBeenCalled();
-    expect(mockRevealInFileManager).toHaveBeenCalledTimes(1);
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
+    expect(mockRevealInFileManager).not.toHaveBeenCalled();
+    expect(screen.getByTestId("open-error")).not.toBeEmptyDOMElement();
+  });
+
+  it.each([
+    "app",
+    "external",
+    "markdown",
+  ] as const)("audit_l_1_control prefers a real local image in the viewer via %s", async (mode) => {
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="C:/repo"
+      >
+        <OpenProbe path="pic.png" mode={mode} />
+      </ArtifactPolicyProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() =>
+      expect(
+        useArtifactViewerStore.getState().openBySession.viewer?.resolvedPath,
+      ).toBe("C:/repo/pic.png"),
+    );
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "app",
+    "external",
+    "markdown",
+  ] as const)("audit_l_1_regression does not launch a double extension outside the workspace via %s", async (mode) => {
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="C:/repo"
+      >
+        <OpenProbe path="D:/other/start.lnk.pdf" mode={mode} />
+      </ArtifactPolicyProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() =>
+      expect(mockRevealInFileManager).toHaveBeenCalledWith(
+        "D:/other/start.lnk.pdf",
+      ),
+    );
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
+    expect(
+      useArtifactViewerStore.getState().openBySession.viewer,
+    ).toBeUndefined();
   });
 
   it("asks before opening a document outside every known root, and opens on confirm", async () => {
@@ -400,11 +457,11 @@ describe("ArtifactPolicyContext open gate", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("D:/elsewhere/report.pdf");
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
     await waitFor(() =>
-      expect(openPath).toHaveBeenCalledWith("D:/elsewhere/report.pdf"),
+      expect(mockCheckedOpen).toHaveBeenCalledWith("D:/elsewhere/report.pdf"),
     );
     await waitFor(() =>
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
@@ -429,7 +486,7 @@ describe("ArtifactPolicyContext open gate", () => {
     await waitFor(() =>
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
     expect(screen.getByTestId("open-error")).toHaveTextContent("");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -451,21 +508,22 @@ describe("ArtifactPolicyContext open gate", () => {
     );
 
     // The SMB/NTLM handshake happens on the `path_exists` call, so that call
-    // is what must not be made — being blocked at `openPath` would be too late.
+    // is what must not be made — being blocked at `mockCheckedOpen` would be too late.
+    expect(inspect).not.toHaveBeenCalled();
     expect(mockPathExists).not.toHaveBeenCalled();
-    expect(openPath).not.toHaveBeenCalled();
+    expect(mockCheckedOpen).not.toHaveBeenCalled();
     expect(mockRevealInFileManager).not.toHaveBeenCalled();
   });
 
   it("clears the retry debounce when opening fails or the user cancels confirmation", async () => {
-    vi.mocked(openPath).mockRejectedValueOnce(new Error("OS busy"));
+    mockCheckedOpen.mockRejectedValueOnce(new Error("OS busy"));
     render(
       <ArtifactPolicyProvider
         sessionId="s-retry"
         messages={[]}
         sessionCwd="C:/Users/me/repo"
       >
-        <OpenProbe path="docs/notes.md" />
+        <OpenProbe path="docs/notes.pdf" />
       </ArtifactPolicyProvider>,
     );
 
@@ -475,7 +533,7 @@ describe("ArtifactPolicyContext open gate", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "open" }));
-    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockCheckedOpen).toHaveBeenCalledTimes(2));
   });
 
   it("resets debounce state when the provider session identity changes without remounting", async () => {
@@ -485,12 +543,12 @@ describe("ArtifactPolicyContext open gate", () => {
         messages={[]}
         sessionCwd="C:/Users/me/repo"
       >
-        <OpenProbe path="docs/notes.md" />
+        <OpenProbe path="docs/notes.pdf" />
       </ArtifactPolicyProvider>,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "open" }));
-    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockCheckedOpen).toHaveBeenCalledTimes(1));
 
     view.rerender(
       <ArtifactPolicyProvider
@@ -498,11 +556,11 @@ describe("ArtifactPolicyContext open gate", () => {
         messages={[]}
         sessionCwd="C:/Users/me/repo"
       >
-        <OpenProbe path="docs/notes.md" />
+        <OpenProbe path="docs/notes.pdf" />
       </ArtifactPolicyProvider>,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "open" }));
-    await waitFor(() => expect(openPath).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockCheckedOpen).toHaveBeenCalledTimes(2));
   });
 });

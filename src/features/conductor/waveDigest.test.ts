@@ -226,6 +226,24 @@ describe("buildWaveDigest", () => {
     ).not.toContain("APP MEASUREMENT");
   });
 
+  it("keeps incomplete checks distinct from confirmed absence in the digest", () => {
+    const digest = buildWaveDigest({
+      waveId: "wave-1",
+      attempt: 0,
+      entries,
+      artifacts: {
+        checked: 2,
+        missing: ["a"],
+        unknown: ["b"],
+        excluded: ["c"],
+      },
+    });
+    expect(digest).toContain(
+      'Present 1, missing 1, unknown 1, excluded 1. Missing: "a". Do not accept. Unverified: "b". Defer acceptance.',
+    );
+    expect(digest).not.toContain("every one exists");
+  });
+
   it("states an owned wave's native artifact facts instead of the folder's", () => {
     const digest = buildWaveDigest({
       waveId: "wave-1",
@@ -238,7 +256,7 @@ describe("buildWaveDigest", () => {
       "the final sealed repository artifact of this wave changes 2 files",
     );
     expect(digest).toContain(
-      'does not exist in the final sealed repository artifact of this wave: "src/ghost.ts"',
+      'in the final sealed repository artifact of this wave. Present 1, missing 1, unknown 0, excluded 0. Missing: "src/ghost.ts"',
     );
     expect(digest).not.toContain("on disk");
     expect(digest.lastIndexOf("APP MEASUREMENT")).toBeLessThan(

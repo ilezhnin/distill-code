@@ -48,7 +48,13 @@ export function PluginChatToolbarToggles({
             size="icon-pill-sm"
             aria-pressed={on}
             aria-label={toggle.label}
-            tooltip={toggle.description ?? toggle.label}
+            tooltip={
+              plugin.permissions.includes("chat.history:read")
+                ? (toggle.description ?? toggle.label) +
+                  " " +
+                  t("permissions.chatHistory.detail")
+                : (toggle.description ?? toggle.label)
+            }
             visualState={failed ? "error" : on ? "on" : undefined}
             disabled={disabled || Boolean(pending[plugin.id])}
             onClick={() => void setChatEnabled(plugin.id, sessionId, !on)}

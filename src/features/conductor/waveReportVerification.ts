@@ -20,6 +20,7 @@
  * guards claims of success only.
  */
 
+import { normalizeArtifacts } from "./orchestratorReport";
 import type { StructuredReport } from "./types";
 import { roleStage } from "./roleLayers";
 
@@ -51,25 +52,21 @@ export function verifyWaveStepReport(
     return { ok: false, detail: "the report's summary is empty" };
   }
   const stage = roleStage(step.role);
-  if (stage === "prod") {
-    if (report.artifacts.length === 0 && report.decisions.length === 0) {
-      return {
-        ok: false,
-        detail:
-          "a completed prod-stage report names no artifacts and no decisions — nothing checkable backs the claim of success",
-      };
-    }
-    return { ok: true };
-  }
+  if (stage !== "prod" && stage !== "verify") return { ok: true };
+  if (normalizeArtifacts(report.artifacts).length) return { ok: true };
   if (stage === "verify") {
-    if (report.artifacts.length === 0) {
-      return {
-        ok: false,
-        detail:
-          "a completed verification report names no evidence artifacts — the accept gate (E2) requires them, and a dependent step must not build on an evidence-free pass",
-      };
-    }
-    return { ok: true };
+    return {
+      ok: false,
+      detail:
+        "a completed verification report names no evidence artifacts — the accept gate (E2) requires them, and a dependent step must not build on an evidence-free pass",
+    };
+  }
+  if (!report.decisions.length) {
+    return {
+      ok: false,
+      detail:
+        "a completed prod-stage report names no artifacts and no decisions — nothing checkable backs the claim of success",
+    };
   }
   return { ok: true };
 }

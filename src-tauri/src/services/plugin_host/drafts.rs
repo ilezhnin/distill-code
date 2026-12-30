@@ -19,12 +19,14 @@ pub enum DraftRefusal {
     NotOpen,
     /// The operator changed the text, or another capture took over.
     Stale,
+    Delivery,
 }
 
 impl DraftRefusal {
     /// The code a program reads and the sentence a plugin's author reads.
     pub fn text(self) -> (&'static str, &'static str) {
         match self {
+            Self::Delivery => ("delivery_failed", "The draft did not reach the chat window"),
             Self::NotOpen => (
                 "draft_not_open",
                 "This chat's message box is not open in the app",
@@ -109,11 +111,22 @@ impl Drafts {
     /// A plugin writes the text of `capture` into `chat`'s box, with the
     /// revision it was last told: `None` on the first call of a capture, which
     /// takes the box over from any other. Answers the text's new revision.
+    #[cfg(test)]
     pub fn write(
         &self,
         chat: &str,
         capture: &str,
         revision: Option<u64>,
+    ) -> Result<u64, DraftRefusal> {
+        self.deliver(chat, capture, revision, |_| Ok(()))
+    }
+
+    pub(super) fn deliver(
+        &self,
+        chat: &str,
+        capture: &str,
+        revision: Option<u64>,
+        send: impl FnOnce(u64) -> Result<(), String>,
     ) -> Result<u64, DraftRefusal> {
         let mut chats = self.chats();
         let draft = chats
@@ -121,13 +134,17 @@ impl Drafts {
             .filter(|draft| !draft.views.is_empty())
             .ok_or(DraftRefusal::NotOpen)?;
         match revision {
-            None => draft.capture = Some(capture.to_string()),
+            None if draft.capture.as_deref() == Some(capture) => return Err(DraftRefusal::Stale),
+            None => (),
             Some(known) => {
                 if draft.capture.as_deref() != Some(capture) || draft.revision != known {
                     return Err(DraftRefusal::Stale);
                 }
             }
         }
+        // The synchronous event enqueue and revision commit are one edit.
+        send(draft.revision + 1).map_err(|_| DraftRefusal::Delivery)?;
+        draft.capture = Some(capture.to_string());
         draft.revision += 1;
         Ok(draft.revision)
     }
@@ -138,14 +155,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_capture_writes_until_the_operator_types() {
+    fn audit_native_12_failed_delivery_preserves_revision() {
+        let drafts = Drafts::default();
+        drafts.operator_changed("c", "w", "v");
+        let first = drafts.write("c", "a", None).unwrap();
+        assert_eq!(
+            drafts.deliver("c", "a", Some(first), |_| Err("closed".into())),
+            Err(DraftRefusal::Delivery)
+        );
+        assert_eq!(drafts.write("c", "a", Some(first)), Ok(first + 1));
+    }
+
+    #[test]
+    fn audit_native_12_control() {
         let drafts = Drafts::default();
         // No box on screen: nothing to write to.
         assert_eq!(drafts.write("c1", "k1", None), Err(DraftRefusal::NotOpen));
         drafts.operator_changed("c1", "main", "v1");
         let first = drafts.write("c1", "k1", None).unwrap();
         let second = drafts.write("c1", "k1", Some(first)).unwrap();
-        assert!(second > first);
+        assert_eq!(second, first + 1);
         // A revision it was told before is late, and so is no revision's
         // successor: each write names the one before it.
         assert_eq!(

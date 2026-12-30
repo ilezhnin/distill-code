@@ -100,7 +100,7 @@ Result:
   and fast mode. "deprecated" appears when --model folded an effort in
   and says what to pass instead.`,
   schema: createAgentSchema,
-  execute: async (args): Promise<CreateAgentResult> => {
+  execute: async (args, ctx): Promise<CreateAgentResult> => {
     const [
       { useAgentStore },
       { createPersona },
@@ -139,6 +139,7 @@ Result:
     // are agent/automation-driven, and the event tracks human-driven UI
     // surfaces only — matching the documented flockctl exclusion in the chat
     // send path (fireChatSendTelemetry in useChatSessionController).
+    await ctx.recheck?.();
     const persona = await createPersona({
       displayName: args.name,
       systemPrompt: args.system_prompt,

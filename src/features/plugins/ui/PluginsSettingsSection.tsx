@@ -37,6 +37,8 @@ export function PluginsSettingsSection({
   const [leftId, setLeftId] = useState<string | null>(null);
   const [dropRefused, setDropRefused] = useState(false);
   const plugins = usePluginStore((state) => state.plugins);
+  const registryErrors = usePluginStore((s) => s.registryErrors);
+  const restart = usePluginStore((s) => s.restart);
   const loadState = usePluginStore((state) => state.loadState);
   const loadError = usePluginStore((state) => state.loadError);
   const installing = usePluginStore((state) => state.installing);
@@ -95,7 +97,10 @@ export function PluginsSettingsSection({
       {t("page.install")}
     </Button>
   );
-  const isEmpty = loadState === "ready" && plugins.length === 0;
+  const isEmpty =
+    loadState === "ready" &&
+    plugins.length === 0 &&
+    registryErrors.length === 0;
 
   const notices = (
     <>
@@ -121,6 +126,21 @@ export function PluginsSettingsSection({
         </Alert>
       ) : null}
 
+      {registryErrors.map(({ pluginId }) => (
+        <Alert key={pluginId} role="alert" variant="destructive">
+          <AlertDescription>
+            {t("page.registryFailed", { name: pluginId })}
+            <Button
+              type="button"
+              variant="alert"
+              size="sm"
+              onClick={() => void restart(pluginId).then(() => load())}
+            >
+              {t("page.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ))}
       {loadState === "error" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>

@@ -27,13 +27,14 @@ export const openSessionCommand = defineCommand({
 Result:
   {"ok": true} — the session is now on screen.`,
   schema: openSessionSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [{ getAppNavigationController }, { loadSessionForFlockctl }] =
       await Promise.all([
         import("../../navigation"),
         import("../runtime/sessions"),
       ]);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     const outcome = await getAppNavigationController().openSession(
       args.session_id,
     );

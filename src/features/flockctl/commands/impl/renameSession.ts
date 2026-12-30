@@ -31,13 +31,14 @@ export const renameSessionCommand = defineCommand({
 Result:
   {"ok": true} — the new title appears immediately in the app's session list.`,
   schema: renameSessionSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [{ updateSessionTitle }, { loadSessionForFlockctl, requireSession }] =
       await Promise.all([
         import("@/features/chat/stores/chatSessionOperations"),
         import("../runtime/sessions"),
       ]);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     requireSession(args.session_id);
     await updateSessionTitle(args.session_id, args.title);
     return { ok: true as const };

@@ -327,13 +327,26 @@ async fn file_response(client: &Client, path: &[&str]) -> Result<Response, Strin
             .filter(redirect_allowed)
             .ok_or("Trello returned an untrusted attachment redirect.")?;
         // Signed storage URLs get a fresh request, never the Trello header.
-        response = Client::send(client.http.get(target)).await?;
+        response = Client::send(client.storage_request(target)).await?;
     }
     let response = Client::require_ok(response)?;
     if response.status() != 200 {
         return Err("Trello did not return a complete file.".into());
     }
     Ok(response)
+}
+
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+const SIZE_MISMATCH: &str = "Trello attachment size does not match its declared length.";
+
+fn check_size(bytes: u64, expected: Option<u64>) -> Result<(), String> {
+    if bytes > MAX_DOWNLOAD_BYTES {
+        return Err("Trello attachments cannot exceed 512 MiB.".into());
+    }
+    if expected.is_some_and(|limit| bytes > limit) {
+        return Err(SIZE_MISMATCH.into());
+    }
+    Ok(())
 }
 
 async fn download(client: &Client, workspace: &Path, args: Download) -> Result<Value, String> {
@@ -354,6 +367,13 @@ async fn download(client: &Client, workspace: &Path, args: Download) -> Result<V
             None,
         )
         .await?;
+    let expected = match &metadata["bytes"] {
+        Value::Null => None,
+        size => Some(size.as_u64().ok_or(SIZE_MISMATCH)?),
+    };
+    if let Some(size) = expected {
+        check_size(size, None)?;
+    }
     let filename = filename(&metadata)?;
     let mut response = file_response(
         client,
@@ -367,6 +387,24 @@ async fn download(client: &Client, workspace: &Path, args: Download) -> Result<V
         ],
     )
     .await?;
+    let declared = response
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .ok_or(SIZE_MISMATCH)
+        })
+        .transpose()?;
+    if let Some(size) = declared {
+        check_size(size, None)?;
+        if expected.is_some_and(|n| n != size) {
+            return Err(SIZE_MISMATCH.into());
+        }
+    }
+    let expected = declared.or(expected);
     let content_type = response
         .headers()
         .get(header::CONTENT_TYPE)
@@ -385,18 +423,17 @@ async fn download(client: &Client, workspace: &Path, args: Download) -> Result<V
         .await
         .map_err(|_| "Trello attachment stream was interrupted.")?
     {
+        let next = bytes.saturating_add(chunk.len() as u64);
+        check_size(next, expected)?;
         output
             .write_all(&chunk)
             .await
             .map_err(|_| "Could not write the attachment.")?;
         hash.update(&chunk);
-        bytes += chunk.len() as u64;
+        bytes = next;
     }
-    if metadata["bytes"]
-        .as_u64()
-        .is_some_and(|expected| expected != bytes)
-    {
-        return Err("Trello attachment size does not match its metadata.".into());
+    if expected.is_some_and(|size| bytes != size) {
+        return Err(SIZE_MISMATCH.into());
     }
     output
         .flush()
@@ -409,4 +446,17 @@ async fn download(client: &Client, workspace: &Path, args: Download) -> Result<V
     Ok(
         json!({"path":path,"bytes":bytes,"sha256":hex::encode(hash.finalize()),"contentType":content_type}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audit_f7_chunk_budget() {
+        assert!(check_size(MAX_DOWNLOAD_BYTES, None).is_ok());
+        assert!(check_size(MAX_DOWNLOAD_BYTES + 1, None).is_err());
+        assert!(check_size(6, Some(5)).is_err());
+        assert!(check_size(5, Some(5)).is_ok());
+    }
 }

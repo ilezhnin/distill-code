@@ -218,6 +218,11 @@ impl Generations {
                 "No data is set aside to go back to".into(),
             ));
         };
+        if current.number == set_aside.number {
+            return Err(DataError::Inconsistent(
+                "Rollback requires separate data generations".into(),
+            ));
+        }
         Ok(Self {
             counter: self.counter,
             current: Some(set_aside.clone()),

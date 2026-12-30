@@ -106,7 +106,8 @@ impl Store {
         // attempt is loaded: a full suite at three repetitions is over a
         // thousand, and a run missing some would plan, resume and bake wrong.
         let rows = sqlx::query(
-            "SELECT version_id,json_set(data_json,'$.output',NULL),json_type(data_json,'$.motionScoring')
+            "SELECT version_id,json_set(data_json,'$.output',NULL),json_type(data_json,'$.motionScoring'),
+                    (SELECT kind FROM attempt_evidence_holds WHERE attempt_id=attempts.id)
              FROM attempts WHERE run_id=? ORDER BY rowid",
         )
         .bind(id)
@@ -114,7 +115,26 @@ impl Store {
         .await?;
         let mut attempts = Vec::with_capacity(rows.len());
         for row in rows {
-            attempts.push(keys.read(self, &row).await?);
+            let mut attempt = keys.read(self, &row).await?;
+            // The scheduler and run view need a visible wait. Keep the actual
+            // reason intact in the evidence row for retry and audit.
+            if let Some(kind) = row.try_get::<Option<EvidenceHold>, _>(3)? {
+                use crate::services::benchmarks::runner::{EVIDENCE_WAIT, HELD};
+                if !crate::services::benchmarks::analysis::is_superseded(&attempt) {
+                    let label = match kind {
+                        EvidenceHold::Seal => EVIDENCE_WAIT,
+                        EvidenceHold::Review => HELD,
+                    };
+                    if !attempt
+                        .reason
+                        .as_deref()
+                        .is_some_and(|r| r.starts_with(label))
+                    {
+                        attempt.reason = Some(label.to_owned());
+                    }
+                }
+            }
+            attempts.push(attempt);
         }
         Ok(BenchmarkRun {
             id: id.into(),
@@ -128,6 +148,20 @@ impl Store {
             request: serde_json::from_str(r.get(4))?,
             attempts,
         })
+    }
+
+    /// Admission needs the live plan, without reading every attempt and
+    /// resolving every scoring version again for each candidate and judge.
+    pub(in crate::services::benchmarks) async fn run_request(
+        &self,
+        id: &str,
+    ) -> Result<RunRequest> {
+        let raw: String = sqlx::query_scalar("SELECT request_json FROM run_plans WHERE id=?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| BenchmarkError::new("validation", "Run not found"))?;
+        Ok(serde_json::from_str(&raw)?)
     }
 
     pub async fn run_state(&self, id: &str) -> Result<String> {

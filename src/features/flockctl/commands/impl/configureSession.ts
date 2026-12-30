@@ -4,7 +4,7 @@ import type { SessionExecutionTarget } from "@/features/chat/lib/sessionExecutio
 import type { SessionRunSettings } from "@/features/chat/lib/sessionRunSettings";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand, errorText } from "../types";
 
 /**
@@ -55,9 +55,6 @@ const configureSessionSchema = z
       .describe(
         "Turn fast mode on or off (for models that support fast mode).",
       ),
-    session_token: sessionTokenField(
-      "the target session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -219,6 +216,12 @@ export const configureSessionCommand = defineCommand({
   bridgeTimeoutMs: 90_000,
   schema: configureSessionSchema,
   execute: async (args, ctx) => {
+    if (args.computer_use === "on" && ctx.principal?.kind !== "operator") {
+      throw new CommandError(
+        "session_not_allowed",
+        "Only the operator can enable computer use.",
+      );
+    }
     if (
       args.computer_use === undefined &&
       args.model_id === undefined &&
@@ -278,7 +281,6 @@ export const configureSessionCommand = defineCommand({
 
     await assertFlockctlCanControlSession({
       ctx,
-      sessionToken: args.session_token,
       targetSessionId: args.session_id,
       actionDescription: "configure",
     });
@@ -385,6 +387,11 @@ export const configureSessionCommand = defineCommand({
       );
     }
     const switchSessionModel = switchTarget ? await loadModelSwitch() : null;
+    await assertFlockctlCanControlSession({
+      ctx,
+      targetSessionId: args.session_id,
+      actionDescription: "configure",
+    });
     refuseSwitchDuringTurn();
     refusePastDeadline(ctx, "the session was not changed");
 
@@ -392,7 +399,17 @@ export const configureSessionCommand = defineCommand({
     if (args.computer_use !== undefined) {
       const enabled = args.computer_use === "on";
       try {
-        const state = await setComputerUse(args.session_id, enabled);
+        const state = ctx.requestId
+          ? {
+              enabled: await (
+                await import("@tauri-apps/api/core")
+              ).invoke<boolean>("flockctl_set_computer_use", {
+                requestId: ctx.requestId,
+                sessionId: args.session_id,
+                enabled,
+              }),
+            }
+          : await setComputerUse(args.session_id, enabled);
         computerUseResult = state.enabled;
         notifyComputerUseChanged(args.session_id, state.enabled);
       } catch (error) {
@@ -401,6 +418,7 @@ export const configureSessionCommand = defineCommand({
           `Failed to set computer use to ${args.computer_use}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+      await ctx.recheck?.();
       refuseSwitchDuringTurn();
     }
 

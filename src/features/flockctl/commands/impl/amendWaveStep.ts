@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const amendWaveStepSchema = z
@@ -26,7 +26,6 @@ const amendWaveStepSchema = z
       .describe(
         "Text appended to the step's brief, after a blank line (1-20000 chars).",
       ),
-    session_token: sessionTokenField("the chat that conducts this wave"),
   })
   .strict();
 
@@ -55,12 +54,7 @@ Result:
     const { amendWaveStep, requireWaveForChange } = await import(
       "../runtime/waves"
     );
-    const wave = await requireWaveForChange(
-      args.wave_id,
-      "amend",
-      ctx,
-      args.session_token,
-    );
+    const wave = await requireWaveForChange(args.wave_id, "amend", ctx);
     amendWaveStep(wave, args.step, args.text);
     return { ok: true, wave_id: wave.waveId, step: args.step };
   },

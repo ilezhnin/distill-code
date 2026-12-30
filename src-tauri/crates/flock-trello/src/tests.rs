@@ -67,51 +67,52 @@ fn reply(stream: &mut TcpStream, status: u16, body: &str) {
 }
 
 #[cfg(windows)]
-#[test]
-fn stdio_registration_preserves_servers_and_never_passes_secrets() {
+#[tokio::test]
+async fn stdio_registration_preserves_servers_and_never_passes_secrets() {
     let root = tempfile::tempdir().unwrap();
     let cwd = root.path().to_str().unwrap();
     let other = json!({"name":"flock_trello","command":"example","args":[],"env":[]});
     let mut servers = vec![other.clone()];
-    add_server(&mut servers, root.path(), cwd).unwrap();
+    add_server(&mut servers, root.path(), "chat", cwd).unwrap();
     assert_eq!(servers, std::slice::from_ref(&other));
-    assert!(command_hint(root.path(), cwd).unwrap().is_none());
+    assert!(command_hint(root.path(), "chat", cwd).unwrap().is_none());
 
     let path = credentials::path(root.path());
     fs::create_dir(path.parent().unwrap()).unwrap();
     fs::write(path, "fixture-content").unwrap();
-    add_server(&mut servers, root.path(), cwd).unwrap();
+    let _lease = add_server(&mut servers, root.path(), "chat", cwd)
+        .unwrap()
+        .unwrap();
     assert_eq!(servers[0], other);
     assert_eq!(servers[1]["name"], "flock_trello_2");
     assert_eq!(servers[1]["args"].as_array().unwrap().len(), 2);
     assert_eq!(servers[1]["args"][0], FLAG);
     let launch = servers[1]["args"][1].as_str().unwrap();
-    let opened = Launch::open(launch, false).unwrap();
-    assert_eq!(opened.workspace, Path::new(cwd));
-    assert_eq!(opened.root, root.path());
-    assert!(Launch::open(launch, true).is_none());
-    let mut modified = hex::decode(launch).unwrap();
-    let middle = modified.len() / 2;
-    modified[middle] ^= 1;
-    assert!(Launch::open(&hex::encode(modified), false).is_none());
+    assert!(Helper::open(launch, true).await.is_err());
+    let _opened = Helper::open(launch, false).await.unwrap();
+    assert!(Helper::open(launch, false).await.is_err());
     assert!(servers[1].get("type").is_none());
     assert_eq!(servers[1]["env"], json!([]));
     assert!(!servers[1].to_string().contains("fixture-content"));
     assert!(connected(root.path()).is_err());
-    let (hint, turn) = command_hint(root.path(), "C:\\Team's workspace")
-        .unwrap()
-        .unwrap();
-    let context = fs::read_to_string(turn.path()).unwrap();
-    assert_eq!(
-        Launch::open(&context, true).unwrap().workspace,
-        Path::new("C:\\Team's workspace")
-    );
-    assert!(Launch::open(&context, false).is_none());
-    turn.as_file().unlock().unwrap();
-    assert!(Launch::open(&context, true).is_none());
+    let (hint, turn) = command_hint(root.path(), "chat", cwd).unwrap().unwrap();
+    let path = turn._file.as_ref().unwrap().path();
+    let context = fs::read_to_string(path).unwrap();
+    assert!(Helper::open(&context, false).await.is_err());
+    let helper = Helper::open(&context, true).await.unwrap();
+    let fresh = fs::read_to_string(path).unwrap();
+    assert_ne!(context, fresh);
+    assert!(Helper::open(&context, true).await.is_err());
+    drop(helper);
+    let active = Helper::open(&fresh, true).await.unwrap();
+    let next = fs::read_to_string(path).unwrap();
     drop(turn);
-    assert!(Launch::open(&context, true).is_none());
-    assert!(!hint.to_string().contains("Team"));
+    assert!(active
+        .execute(request("unavailable_fixture_tool", json!({})))
+        .await
+        .is_err());
+    assert!(Helper::open(&next, true).await.is_err());
+    assert!(!hint.to_string().contains(&context));
     assert!(!hint.to_string().contains("fixture-content"));
     let tools = definitions().unwrap();
     assert!(tools.iter().any(|tool| tool.name == attachments::DOWNLOAD));
@@ -294,4 +295,229 @@ async fn blocks_unsafe_file_paths_and_foreign_redirects() {
             .parse()
             .unwrap()
     ));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn audit_f4_regression() {
+    let (root, server, client, listener) = fixture();
+    credentials::save(root.path(), &client.credentials).unwrap();
+    let dpapi = hex::encode(fs::read(credentials::path(root.path())).unwrap());
+    assert!(Helper::open(&dpapi, false).await.is_err());
+    let mut servers = Vec::new();
+    let cwd = server.workspace.to_str().unwrap();
+    let lease = add_server(&mut servers, root.path(), "chat", cwd)
+        .unwrap()
+        .unwrap();
+    let reference = servers[0]["args"][1].as_str().unwrap();
+    for private in ["fixture-value", "fixture-id", cwd] {
+        assert!(!reference.contains(private));
+    }
+    assert!(Helper::open(reference, true).await.is_err());
+    let helper = Helper::open(reference, false).await.unwrap();
+    assert!(Helper::open(reference, false).await.is_err());
+    assert!(lease.activate("other", cwd).is_err());
+    assert!(lease
+        .activate("chat", root.path().to_str().unwrap())
+        .is_err());
+    assert!(helper
+        .execute(request("unavailable_fixture_tool", json!({})))
+        .await
+        .unwrap_err()
+        .contains("expired"));
+    lease.activate("chat", cwd).unwrap();
+    assert!(lease.activate("chat", cwd).is_err());
+    let outside = root.path().join("private");
+    let args = json!({"cardId":"abc","path":outside});
+    assert!(helper
+        .execute(request(attachments::UPLOAD, args))
+        .await
+        .unwrap_err()
+        .contains("working directory"));
+    disconnect(root.path()).unwrap();
+    credentials::save(root.path(), &client.credentials).unwrap();
+    assert!(helper
+        .execute(request("unavailable_fixture_tool", json!({})))
+        .await
+        .unwrap_err()
+        .contains("closed"));
+    drop(lease);
+    assert!(Helper::open(reference, false).await.is_err());
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn audit_f4_control() {
+    for once in [false, true] {
+        let (_root, server, _client, listener) = fixture();
+        let mut writer = once.then(|| tempfile::tempfile().unwrap());
+        let pending = channel::Pending::new(writer.as_mut()).unwrap();
+        let reference = hex::encode(pending.ticket);
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let url = format!("http://{}/1/", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            channel::serve(pending, writer, &server, || {
+                Client::with_http(
+                    http.clone(),
+                    url.parse().unwrap(),
+                    Credentials::new("fixture-id".into(), "fixture-value".into())?,
+                )
+            })
+            .await
+        });
+        let helper = Helper::open(&reference, once).await.unwrap();
+        let producer = thread::spawn(move || {
+            let (mut stream, _) = receive(&listener, "GET /1/cards/abc/attachments/def ");
+            reply(&mut stream, 200, r#"{"fileName":"sample.bin","bytes":3}"#);
+            let (mut stream, _) = receive(
+                &listener,
+                "GET /1/cards/abc/attachments/def/download/sample.bin ",
+            );
+            reply(&mut stream, 200, "abc");
+        });
+        let args = json!({"cardId":"abc","attachmentId":"def","path":"sample.bin"});
+        let output = helper
+            .execute(request(attachments::DOWNLOAD, args))
+            .await
+            .unwrap();
+        producer.join().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&output).unwrap()["bytes"], 3);
+        assert_eq!(
+            fs::read(_root.path().join("chat/sample.bin")).unwrap(),
+            b"abc"
+        );
+        assert!(Helper::open(&reference, once).await.is_err());
+        task.abort();
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn audit_f7_regression() {
+    let (_root, server, client, listener) = fixture();
+    let producer = thread::spawn(move || {
+        let (mut metadata, _) = receive(&listener, "GET /1/cards/abc/attachments/def ");
+        reply(&mut metadata, 200, r#"{"fileName":"file"}"#);
+        let (mut file, _) = receive(&listener, "GET /1/cards/abc/attachments/def/download/file ");
+        write!(file, "HTTP/1.1 200 OK\r\nContent-Length: 536870913\r\n\r\n").unwrap();
+    });
+    let args = json!({"cardId":"abc","attachmentId":"def","path":"file"});
+    let error = server
+        .call(&client, request(attachments::DOWNLOAD, args))
+        .await
+        .unwrap_err();
+    assert!(error.contains("512 MiB"), "{error}");
+    producer.join().unwrap();
+    assert_eq!(fs::read_dir(&server.workspace).unwrap().count(), 0);
+}
+
+async fn download_fixture(size: Option<u64>, response: &'static str) -> Result<Vec<u8>, String> {
+    let (_root, server, client, listener) = fixture();
+    let producer = thread::spawn(move || {
+        let (mut metadata, _) = receive(&listener, "GET /1/cards/abc/attachments/def ");
+        reply(
+            &mut metadata,
+            200,
+            &json!({"fileName":"file","bytes":size}).to_string(),
+        );
+        let (mut file, _) = receive(&listener, "GET /1/cards/abc/attachments/def/download/file ");
+        file.write_all(response.as_bytes()).unwrap();
+    });
+    let args = json!({"cardId":"abc","attachmentId":"def","path":"file"});
+    let result = server
+        .call(&client, request(attachments::DOWNLOAD, args))
+        .await;
+    producer.join().unwrap();
+    assert_eq!(
+        fs::read_dir(&server.workspace).unwrap().count(),
+        usize::from(result.is_ok())
+    );
+    result.map(|_| fs::read(server.workspace.join("file")).unwrap())
+}
+
+const CHUNKED: &str =
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n1\r\nc\r\n0\r\n\r\n";
+
+#[tokio::test]
+async fn audit_f7_stream_errors() {
+    for size in [2, 4] {
+        assert!(download_fixture(Some(size), CHUNKED)
+            .await
+            .unwrap_err()
+            .contains("declared length"));
+    }
+    assert!(download_fixture(
+        None,
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n"
+    )
+    .await
+    .unwrap_err()
+    .contains("interrupted"));
+    assert!(download_fixture(
+        None,
+        "HTTP/1.1 302 Found\r\nLocation: https://example.invalid/file\r\nContent-Length: 0\r\n\r\n"
+    )
+    .await
+    .unwrap_err()
+    .contains("untrusted"));
+    assert!(
+        download_fixture(Some(3), "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nab")
+            .await
+            .unwrap_err()
+            .contains("declared length")
+    );
+}
+
+#[tokio::test]
+async fn audit_f7_control() {
+    for size in [None, Some(3)] {
+        assert_eq!(download_fixture(size, CHUNKED).await.unwrap(), b"abc");
+    }
+    let (_root, _, client, _) = fixture();
+    let target = "https://trello-attachments.s3.amazonaws.com/file"
+        .parse()
+        .unwrap();
+    let request = client.storage_request(target).build().unwrap();
+    assert!(!request
+        .headers()
+        .contains_key(reqwest::header::AUTHORIZATION));
+}
+
+#[tokio::test]
+async fn audit_f7_chunked_without_length_stops_at_the_absolute_limit() {
+    let (_root, server, client, listener) = fixture();
+    let producer = thread::spawn(move || {
+        let (mut metadata, _) = receive(&listener, "GET /1/cards/abc/attachments/def ");
+        reply(&mut metadata, 200, r#"{"fileName":"file"}"#);
+        let (mut file, _) = receive(&listener, "GET /1/cards/abc/attachments/def/download/file ");
+        write!(
+            file,
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        )
+        .unwrap();
+        let chunk = vec![0; 1024 * 1024];
+        for _ in 0..512 {
+            file.write_all(b"100000\r\n").unwrap();
+            file.write_all(&chunk).unwrap();
+            file.write_all(b"\r\n").unwrap();
+        }
+        file.write_all(b"1\r\nx\r\n0\r\n\r\n").unwrap();
+    });
+    let args = json!({"cardId":"abc","attachmentId":"def","path":"file"});
+    let error = server
+        .call(&client, request(attachments::DOWNLOAD, args))
+        .await
+        .unwrap_err();
+    assert!(error.contains("512 MiB"), "{error}");
+    producer.join().unwrap();
+    assert_eq!(fs::read_dir(&server.workspace).unwrap().count(), 0);
 }

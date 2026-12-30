@@ -8,13 +8,18 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
+import * as rootSettings from "@/shared/preferences/rootSettings";
 import * as api from "../api/plugins";
 import {
   PluginSidebarNav,
   type PluginViewTarget,
 } from "../contributions/PluginSidebarNav";
 import { readSidebarItems } from "../lib/sidebarViewItems";
-import { resetPluginSidebarViewStore } from "../stores/pluginSidebarViewStore";
+import { currentSidebarPrivacy } from "../lib/sidebarPrivacy";
+import {
+  resetPluginSidebarViewStore,
+  usePluginSidebarViewStore,
+} from "../stores/pluginSidebarViewStore";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
 import { PluginSidebarView } from "../ui/PluginSidebarView";
 import {
@@ -26,6 +31,7 @@ import {
 vi.mock("../api/plugins", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   restorePluginChat: vi.fn(),
+  sidebarStart: vi.fn(),
   lockSidebarVisibility: vi.fn(),
   unlockSidebarVisibility: vi.fn(),
   updateSidebarVisibility: vi.fn(),
@@ -131,8 +137,8 @@ function renderView() {
     });
     return <PluginSidebarView {...target} {...props} onNavigate={navigate} />;
   }
-  renderWithProviders(<Page />);
-  return props;
+  const { unmount } = renderWithProviders(<Page />);
+  return { ...props, unmount };
 }
 
 function renderNav(collapsed = false, activeSessionId?: string) {
@@ -163,6 +169,17 @@ describe("plugin sidebar views", () => {
     loadPluginStrings();
     vi.clearAllMocks();
     vi.mocked(api.restorePluginChat).mockResolvedValue(true);
+    vi.mocked(api.sidebarStart).mockImplementation(async (request) => {
+      if (request.op === "created")
+        return {
+          state: "pending",
+          ticket: request.ticket,
+          sessionId: request.sessionId,
+        };
+      if (request.op === "begin" && request.itemId === "b")
+        return { state: "bound", sessionId: "chat-9" };
+      return { state: "create", ticket: "host-ticket" };
+    });
     resetPluginStore();
     resetPluginSidebarViewStore();
   });
@@ -279,12 +296,12 @@ describe("plugin sidebar views", () => {
     expect(check).toBeChecked();
     fireEvent.click(check);
     fireEvent.change(screen.getByLabelText("Change PIN (optional)"), {
-      target: { value: "5678" },
+      target: { value: "567890" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save & hide" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("do not match");
     fireEvent.change(screen.getByLabelText("Confirm PIN"), {
-      target: { value: "5678" },
+      target: { value: "567890" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save & hide" }));
     await waitFor(() =>
@@ -292,20 +309,28 @@ describe("plugin sidebar views", () => {
         "sample-plugin",
         "shelf",
         [],
-        { set: "5678" },
+        { set: "567890" },
         false,
       ),
     );
   });
 
   it("reads items from a list or from an object, and features one", () => {
-    expect(readSidebarItems(null)).toEqual([]);
+    expect(() => readSidebarItems(null)).toThrow();
+    expect(() => readSidebarItems([{ id: "a" }, { id: "a" }])).toThrow();
+    expect(() => readSidebarItems([{ name: "No id" }])).toThrow();
+    const prefix = "🦊".repeat(201);
+    const ids = [`${prefix}  a`, `${prefix} b`];
+    expect(
+      readSidebarItems(ids.map((id) => ({ id, chatId: id }))).map((row) => [
+        row.id,
+        row.chatId,
+      ]),
+    ).toEqual(ids.map((id) => [id, id]));
     expect(
       readSidebarItems({
         items: [
           { id: "a", name: " Mira ", primary: true, count: 2.9 },
-          { id: "a", name: "Twice" },
-          { name: "No id" },
           { id: 7, primary: true, quiet: true, chatId: "c1" },
         ],
       }),
@@ -313,6 +338,165 @@ describe("plugin sidebar views", () => {
       { id: "a", name: "Mira", primary: true, quiet: false, count: 2 },
       { id: "7", name: "7", primary: false, quiet: true, chatId: "c1" },
     ]);
+  });
+
+  it("audit_fe_05_regression starts the exact item behind each identical label", async () => {
+    const prefix = "🦊".repeat(201);
+    const ids = [`${prefix}  a`, `${prefix} a`];
+    answerCommands(
+      ids.map((id) => ({ id, name: "Twin" })),
+      { open: { bound: true } },
+    );
+    vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
+    setPlugins([plugin()]);
+    const props = renderView();
+    const buttons = await screen.findAllByRole("button", {
+      name: "Start a chat with Twin",
+    });
+    expect(buttons).toHaveLength(2);
+    for (const [index, id] of ids.entries()) {
+      props.onCreateChat.mockResolvedValueOnce(`chat-${index}`);
+      fireEvent.click(buttons[index]);
+      await waitFor(() =>
+        expect(props.onOpenChat).toHaveBeenCalledWith(`chat-${index}`),
+      );
+      expect(api.sidebarStart).toHaveBeenCalledWith(
+        expect.objectContaining({ op: "begin", itemId: id }),
+      );
+      expect(api.invokePluginAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actionId: "open",
+          sessionId: `chat-${index}`,
+          args: { thing: id, bindChat: true },
+        }),
+      );
+    }
+  });
+
+  it("audit_fe_05_regression preserves the selected id from details through delete confirmation", async () => {
+    const prefix = "🦊".repeat(201);
+    const id = `${prefix}  selected`;
+    answerCommands(
+      [
+        { id: `${prefix} selected`, name: "Twin" },
+        { id, name: "Twin" },
+      ],
+      { inspect: { name: "Twin" }, remove: null },
+    );
+    const sample = plugin();
+    sample.contributions.sidebarViews = [
+      { ...VIEW, detailCommand: "inspect", deleteCommand: "remove" },
+    ];
+    sample.contributions.commands.push(
+      { id: "inspect", label: "Inspect", fields: [THING_FIELD] },
+      { id: "remove", label: "Remove", fields: [THING_FIELD] },
+    );
+    setPlugins([sample]);
+    renderView();
+    const twins = await screen.findAllByRole("button", { name: "View Twin" });
+    fireEvent.click(twins[1]);
+    const target = (actionId: string) =>
+      expect.objectContaining({ actionId, args: { thing: id } });
+    await waitFor(() =>
+      expect(api.invokePluginAction).toHaveBeenCalledWith(target("inspect")),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirmation = await screen.findByRole("alertdialog", {
+      name: "Delete Twin?",
+    });
+    expect(api.invokePluginAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: "remove" }),
+    );
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() =>
+      expect(api.invokePluginAction).toHaveBeenCalledWith(target("remove")),
+    );
+  });
+
+  it.each([
+    ["duplicate", [{ id: "x" }, { id: "x" }]],
+    ["invalid", [{ id: "x" }, { id: "  " }]],
+  ] as const)("audit_fe_05_control disables actions for %s ids", async (_, items) => {
+    answerCommands(items);
+    setPlugins([plugin()]);
+    const props = renderView();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/sidebar/i);
+    expect(screen.queryByRole("button", { name: /Start a chat/ })).toBeNull();
+    expect(api.sidebarStart).not.toHaveBeenCalled();
+    expect(props.onCreateChat).not.toHaveBeenCalled();
+    expect(api.invokePluginAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("audit_fe_10_regression discards a previous activation's list and keeps privacy unresolved on malformed data", async () => {
+    const sample = plugin({ activationId: "first" });
+    const apply = () =>
+      usePluginStore.getState().applySnapshot(
+        sampleSnapshot({
+          plugins: [sample],
+          sidebarOwnedChats: { [sample.id]: ["chat-9"] },
+          sidebarVisibility: {
+            "sample-plugin/shelf": {
+              hiddenIds: ["b"],
+              hasPin: true,
+              revealed: false,
+            },
+          },
+        }),
+      );
+    apply();
+    const { load } = usePluginSidebarViewStore.getState();
+    let finish!: (items: typeof ITEMS) => void;
+    vi.mocked(api.invokePluginAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const oldRead = load(sample.id, VIEW);
+    setPlugins([plugin({ status: "disabled" })]);
+    apply();
+    expect(
+      usePluginSidebarViewStore.getState().entries["sample-plugin/shelf"],
+    ).toBeUndefined();
+    finish(ITEMS);
+    await oldRead;
+    expect(
+      usePluginSidebarViewStore.getState().entries["sample-plugin/shelf"],
+    ).toBeUndefined();
+    answerCommands({ items: null });
+    await load(sample.id, VIEW);
+    expect(
+      usePluginSidebarViewStore.getState().entries["sample-plugin/shelf"],
+    ).toMatchObject({
+      state: "error",
+      items: [],
+      message: "Invalid sidebar list",
+    });
+    expect(currentSidebarPrivacy().hidden.has("chat-9")).toBe(true);
+  });
+
+  it("audit_fe_10_control loads a fresh empty view once without losing another view", async () => {
+    const other = plugin({ id: "other" });
+    setPlugins([plugin({ activationId: "first" }), other]);
+    answerCommands(ITEMS);
+    const { load } = usePluginSidebarViewStore.getState();
+    await load(other.id, VIEW);
+    await load("sample-plugin", VIEW);
+    const before = usePluginSidebarViewStore.getState().entries["other/shelf"];
+    expect(before.items).toHaveLength(ITEMS.length);
+    setPlugins([plugin({ activationId: "second" }), other]);
+    answerCommands([]);
+    renderView();
+    await screen.findByText("The shelf is empty");
+    const { entries } = usePluginSidebarViewStore.getState();
+    expect(entries["sample-plugin/shelf"]).toEqual({
+      state: "ready",
+      message: null,
+      items: [],
+    });
+    expect(entries["other/shelf"]).toBe(before);
+    expect(api.invokePluginAction).toHaveBeenCalledTimes(3);
   });
 
   it("lists a view in the sidebar only while its plugin runs", async () => {
@@ -369,6 +553,29 @@ describe("plugin sidebar views", () => {
     });
   });
 
+  it("audit_fe_16_regression leaves the preview open and reports a refused write until retry", async () => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    renderNav();
+    const toggle = await screen.findByRole("button", {
+      name: "Collapse Shelf",
+    });
+    const save = vi.spyOn(rootSettings, "saveSidebarDisclosure");
+    try {
+      save.mockRejectedValueOnce(new Error("read only"));
+      fireEvent.click(toggle);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not save sidebar preferences",
+      );
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it("remembers each disclosure without opening the gallery or a chat", async () => {
     const sample = plugin();
     sample.contributions.sidebarViews.push({
@@ -385,11 +592,9 @@ describe("plugin sidebar views", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(
-      window.localStorage.getItem(
-        "flock:sidebar:preview-expanded:sample-plugin/shelf",
-      ),
-    ).toBe("false");
+    expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
+      '{"sample-plugin/shelf":false}',
+    );
     expect(
       screen.queryByRole("button", { name: "Open Shelf: Sol" }),
     ).toBeNull();
@@ -461,7 +666,7 @@ describe("plugin sidebar views", () => {
     expect(chat.onOpenChat).not.toHaveBeenCalled();
   });
 
-  it("replaces an unavailable chat and binds the item before opening", async () => {
+  it("never replaces an unavailable chat automatically", async () => {
     answerCommands(ITEMS);
     vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
     setPlugins([plugin()]);
@@ -470,24 +675,9 @@ describe("plugin sidebar views", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Open Shelf: Sol" }),
     );
-    await waitFor(() =>
-      expect(chat.onOpenChat).toHaveBeenCalledWith("chat-new"),
-    );
-    expect(api.restorePluginChat).toHaveBeenCalledWith(
-      "sample-plugin",
-      "chat-9",
-    );
-    expect(api.setPluginChatEnabled).toHaveBeenCalledWith(
-      "sample-plugin",
-      "chat-new",
-      true,
-    );
-    expect(api.invokePluginAction).toHaveBeenCalledWith({
-      pluginId: "sample-plugin",
-      actionId: "open",
-      sessionId: "chat-new",
-      args: { thing: "b", bindChat: true },
-    });
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    expect(chat.onOpenChat).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -712,7 +902,7 @@ describe("plugin sidebar views", () => {
     expect(wrong.quiet).toBe(false);
   });
 
-  it("starts a chat for an item: new chat, plugin on, bound, opened", async () => {
+  it("audit_m_1_control starts a chat for an item: new chat, plugin on, bound, opened", async () => {
     answerCommands({ items: ITEMS }, { open: { bound: true } });
     vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
     setPlugins([plugin()]);
@@ -735,6 +925,7 @@ describe("plugin sidebar views", () => {
       pluginId: "sample-plugin",
       actionId: "open",
       sessionId: "chat-new",
+      sidebarTicket: "host-ticket",
       args: { thing: "a", bindChat: true },
     });
     const order = [
@@ -743,9 +934,86 @@ describe("plugin sidebar views", () => {
       props.onOpenChat.mock.invocationCallOrder[0],
     ];
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    props.unmount();
+    vi.mocked(api.sidebarStart).mockResolvedValueOnce({
+      state: "bound",
+      sessionId: "chat-new",
+    });
+    const reopened = renderView();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Start a chat with Mira Vale",
+      }),
+    );
+    await waitFor(() =>
+      expect(reopened.onOpenChat).toHaveBeenCalledWith("chat-new"),
+    );
+    expect(api.restorePluginChat).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "chat-new",
+    );
+    expect(reopened.onCreateChat).not.toHaveBeenCalled();
+    expect(api.setPluginChatEnabled).toHaveBeenCalledTimes(1);
   });
 
-  it("reopens the chat an item is bound to", async () => {
+  it.each([
+    "bound",
+    "pending",
+  ] as const)("audit_fe_08_regression reconciles a lost start reply against a %s chat", async (state) => {
+    let receipt = false;
+    vi.mocked(api.sidebarStart).mockImplementation(async (request) => {
+      if (request.op === "created") receipt = true;
+      else if (receipt && state === "bound")
+        return { state: "bound", sessionId: "chat-new" };
+      return receipt
+        ? { state: "pending", sessionId: "chat-new", ticket: "retry" }
+        : { state: "create", ticket: "first" };
+    });
+    vi.mocked(api.invokePluginAction).mockImplementation(
+      async ({ actionId }) => {
+        if (actionId === "list") return ITEMS;
+        throw new Error("Lost reply");
+      },
+    );
+    vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
+    setPlugins([plugin()]);
+    const props = renderView();
+    const start = await screen.findByRole("button", {
+      name: "Start a chat with Mira Vale",
+    });
+    fireEvent.click(start);
+    if (state === "bound") {
+      await waitFor(() =>
+        expect(props.onOpenChat).toHaveBeenCalledWith("chat-new"),
+      );
+      expect(api.setPluginChatEnabled).toHaveBeenCalledTimes(1);
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Retry to use the same chat",
+      );
+      expect(api.setPluginChatEnabled).toHaveBeenLastCalledWith(
+        "sample-plugin",
+        "chat-new",
+        false,
+      );
+      expect(props.onOpenChat).not.toHaveBeenCalled();
+      answerCommands(ITEMS, { open: { bound: true } });
+      props.unmount();
+      const retry = renderView();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Start a chat with Mira Vale",
+        }),
+      );
+      await waitFor(() =>
+        expect(retry.onOpenChat).toHaveBeenCalledWith("chat-new"),
+      );
+      expect(retry.onCreateChat).not.toHaveBeenCalled();
+    }
+    expect(props.onCreateChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("audit_fe_08_control reopens the chat an item is bound to", async () => {
     answerCommands({ items: ITEMS }, { open: null });
     vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
     setPlugins([plugin()]);

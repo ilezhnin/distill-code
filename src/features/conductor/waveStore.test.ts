@@ -124,6 +124,43 @@ describe("parseWaveEngineState", () => {
     expect(migrated.carriedReports).toBeUndefined();
   });
 
+  it("audit_fe_22_control preserves shared-prefix paths and invalidates legacy coverage on restore", () => {
+    const prefix = `${"x".repeat(499)}😀`;
+    const paths = [`${prefix}a.ts`, `${prefix}b.ts`];
+    const report = {
+      runId: "r",
+      summary: "done",
+      status: "completed",
+      artifacts: [
+        { label: " " },
+        ...paths.map((path) => ({ path, label: " " })),
+      ],
+    };
+    const raw = {
+      ...wave("w"),
+      artifactsProbed: true,
+      checkedArtifacts: 40,
+      carriedReports: [{ stepIndex: 0, role: "qa", subtask: "review", report }],
+    };
+    const restore = (input: unknown) =>
+      parseWaveEngineState(JSON.parse(JSON.stringify({ waves: [input] })))
+        .waves[0];
+    const restored = restore(raw);
+    expect(restored.artifactsProbed).toBeFalsy();
+    expect(
+      restored.carriedReports?.[0].report.artifacts.map((item) => item.path),
+    ).toEqual(paths);
+    expect(restore(restored).carriedReports).toEqual(restored.carriedReports);
+    expect(
+      restore({
+        ...raw,
+        artifactProbeRevision: 1,
+        artifactCounts: { missing: 0, unknown: 1, excluded: 0 },
+        presentArtifacts: paths,
+      }).artifactsProbed,
+    ).toBeFalsy();
+  });
+
   it("round-trips a blocked carried report with its reason", () => {
     // A reload must not launder "the step could not be done" into a plain
     // completed entry — the reason is what the reader of the handoff acts on.

@@ -42,10 +42,6 @@ import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore
 import { resetCronStoreForTests } from "@/features/cron/cronStore";
 import { stopCronSchedulerForTests } from "@/features/cron/cronRuntime";
 import { dispatchCommand } from "@/features/flockctl/commands/registry";
-import {
-  __resetSessionTokenKeyForTests,
-  sessionTokenFor,
-} from "@/features/flockctl/sessionToken";
 import { useMemoryStore } from "@/features/memory/stores/memoryStore";
 import {
   emptyWaveEngineState,
@@ -81,7 +77,7 @@ function seedSession(
 describe("flockctl built-in cron, loop, goal, session configure, and subtree auth", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    __resetSessionTokenKeyForTests();
+
     stopCronSchedulerForTests();
     resetCronStoreForTests();
     useChatLoopStore.setState({ loops: {} });
@@ -168,24 +164,64 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
     });
   });
 
-  it("lets an orchestrator configure computer use, loop, goal, and cron down its subtree", async () => {
-    const conductorToken = (await sessionTokenFor("conductor")) ?? "";
-    const agentCtx = { viaBroker: true, fromAgent: true };
+  it("rejects starting or resuming existing shell jobs before scheduling", async () => {
+    const { createCronJobRecord, getCronJob } = await import(
+      "@/features/cron/cronStore"
+    );
+    const { pauseCronJob } = await import("@/features/cron/cronRuntime");
+    const job = createCronJobRecord({
+      mode: "command",
+      ownerSessionId: "worker-a",
+      schedule: "30m",
+      command: "echo synthetic",
+    });
+    pauseCronJob(job.id);
+    const before = getCronJob(job.id);
+    for (const action of ["run", "resume"]) {
+      await expect(
+        dispatchCommand(
+          "cron",
+          { action, job_id: job.id },
+          { principal: { kind: "agent", sessionId: "conductor" } },
+        ),
+      ).rejects.toMatchObject({ code: "session_not_allowed" });
+    }
+    expect(getCronJob(job.id)).toEqual(before);
+  });
 
-    // Enable computer use + persistent effort on child worker-a
+  it("lets an orchestrator configure computer use, loop, goal, and cron down its subtree", async () => {
+    const agentCtx = {
+      principal: { kind: "agent" as const, sessionId: "conductor" },
+    };
+
+    for (const session_id of ["conductor", "worker-a"]) {
+      await expect(
+        dispatchCommand(
+          "sessions",
+          {
+            action: "configure",
+            session_id,
+            computer_use: "on",
+            effort: "persistent",
+          },
+          agentCtx,
+        ),
+      ).rejects.toMatchObject({ code: "session_not_allowed" });
+    }
+    expect(mocks.setComputerUse).not.toHaveBeenCalled();
+    expect(mocks.reconcileSessionRunSettings).not.toHaveBeenCalled();
     const configured = (await dispatchCommand(
       "sessions",
       {
         action: "configure",
         session_id: "worker-a",
-        computer_use: "on",
+        computer_use: "off",
         effort: "persistent",
-        session_token: conductorToken,
       },
       agentCtx,
     )) as Record<string, unknown>;
-    expect(mocks.setComputerUse).toHaveBeenCalledWith("worker-a", true);
-    expect(configured.computer_use).toBe(true);
+    expect(mocks.setComputerUse).toHaveBeenCalledWith("worker-a", false);
+    expect(configured.computer_use).toBe(false);
     expect(configured.effort).toBe("persistent");
 
     // Set a loop on child worker-a
@@ -196,7 +232,6 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
         session_id: "worker-a",
         prompt: "Check build status",
         interval: "10m",
-        session_token: conductorToken,
       },
       agentCtx,
     )) as Record<string, unknown>;
@@ -211,40 +246,41 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
         session_id: "worker-a",
         name: "Session archiver",
         schedule: "*/30 * * * *",
-        command: "pwsh -File archive.ps1",
-        session_token: conductorToken,
+        prompt: "Check progress",
+        target: "session",
       },
       agentCtx,
     )) as Record<string, unknown>;
     expect(cron.owner_session_id).toBe("worker-a");
-    expect(cron.mode).toBe("command");
+    expect(cron.mode).toBe("prompt");
     expect(cron.status).toBe("active");
 
     const paused = (await dispatchCommand(
       "cron",
-      { action: "pause", job_id: cron.job_id, session_token: conductorToken },
+      { action: "pause", job_id: cron.job_id },
       agentCtx,
     )) as Record<string, unknown>;
     expect(paused.status).toBe("paused");
 
     const resumed = (await dispatchCommand(
       "cron",
-      { action: "resume", job_id: cron.job_id, session_token: conductorToken },
+      { action: "resume", job_id: cron.job_id },
       agentCtx,
     )) as Record<string, unknown>;
     expect(resumed.status).toBe("active");
 
     const stopped = (await dispatchCommand(
       "cron",
-      { action: "stop", job_id: cron.job_id, session_token: conductorToken },
+      { action: "stop", job_id: cron.job_id },
       agentCtx,
     )) as Record<string, unknown>;
     expect(stopped.status).toBe("stopped");
   });
 
   it("allows a worker to manage itself, while refusing parent, sibling, and unrelated chats with escalation guidance", async () => {
-    const workerToken = (await sessionTokenFor("worker-a")) ?? "";
-    const agentCtx = { viaBroker: true, fromAgent: true };
+    const agentCtx = {
+      principal: { kind: "agent" as const, sessionId: "worker-a" },
+    };
 
     // Self-management succeeds
     const ownGoal = (await dispatchCommand(
@@ -253,25 +289,19 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
         action: "set",
         objective: "Finish module cleanup",
         max_turns: 8,
-        session_token: workerToken,
       },
       agentCtx,
     )) as Record<string, unknown>;
     expect(ownGoal.session_id).toBe("worker-a");
     expect(ownGoal.objective).toBe("Finish module cleanup");
 
-    const ownCron = (await dispatchCommand(
-      "cron",
-      {
-        action: "create",
-        schedule: "30m",
-        command: "echo tick",
-        session_token: workerToken,
-      },
-      agentCtx,
-    )) as Record<string, unknown>;
-    expect(ownCron.owner_session_id).toBe("worker-a");
-
+    await expect(
+      dispatchCommand(
+        "cron",
+        { action: "create", schedule: "30m", command: "echo tick" },
+        agentCtx,
+      ),
+    ).rejects.toMatchObject({ code: "session_not_allowed" });
     // In-chat prompt cron on self succeeds for a worker
     const ownSessionPromptCron = (await dispatchCommand(
       "cron",
@@ -280,7 +310,6 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
         schedule: "30m",
         prompt: "Check progress",
         target: "session",
-        session_token: workerToken,
       },
       agentCtx,
     )) as Record<string, unknown>;
@@ -296,7 +325,6 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
           schedule: "30m",
           prompt: "Spawn a child session",
           target: "isolated",
-          session_token: workerToken,
         },
         agentCtx,
       ),
@@ -309,8 +337,7 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
         {
           action: "configure",
           session_id: "conductor",
-          computer_use: "on",
-          session_token: workerToken,
+          computer_use: "off",
         },
         agentCtx,
       ),
@@ -324,7 +351,6 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
           action: "create",
           session_id: "worker-b",
           prompt: "Take over sibling",
-          session_token: workerToken,
         },
         agentCtx,
       ),
@@ -338,8 +364,8 @@ describe("flockctl built-in cron, loop, goal, session configure, and subtree aut
           action: "create",
           session_id: "other-chat",
           schedule: "30m",
-          command: "echo nope",
-          session_token: workerToken,
+          prompt: "test",
+          target: "session",
         },
         agentCtx,
       ),

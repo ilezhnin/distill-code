@@ -930,10 +930,7 @@ fn run_producer(
         .create(true)
         .append(true)
         .open(&paths.log)?;
-    log_line(
-        paths,
-        &format!("starting producer: {}", render_command(producer_command)),
-    )?;
+    log_line(paths, "starting producer")?;
     let mut pending = read_pending(&paths.pending)?;
 
     let mut command = Command::new(&producer_command[0]);
@@ -1149,12 +1146,13 @@ fn forward_producer_output<R: Read>(mut reader: R, sender: mpsc::SyncSender<Prod
         };
         for byte in &read_buffer[..read] {
             record.push(*byte);
-            if (*byte == b'\n' || record.len() == MAX_DELIVERY_BYTES)
-                && sender
-                    .send(ProducerOutputEvent::Data(std::mem::take(&mut record)))
-                    .is_err()
-            {
-                return;
+            if *byte == b'\n' || record.len() == MAX_DELIVERY_BYTES {
+                let end = complete_prefix(&record);
+                let suffix = record.split_off(end);
+                if sender.send(ProducerOutputEvent::Data(record)).is_err() {
+                    return;
+                }
+                record = suffix;
             }
         }
     }
@@ -1245,7 +1243,7 @@ fn flush_pending(
     if locks.is_empty() {
         // The process environment cannot acquire a missing broker address.
         retries.next = None;
-        return log_line(paths, "cannot deliver: no Flock control path was supplied");
+        return log_line(paths, "cannot deliver: restart with the same session, state key and fresh session credentials to resume pending delivery");
     }
     let binaries = flockctl_candidates();
     while !pending.remaining().is_empty() {
@@ -1495,7 +1493,7 @@ const TRANSIENT_REPORT_REFUSALS: [&str; 6] = [
     "backend_read_failed",
     "internal_error",
     "timed_out",
-    "app_timeout",
+    "timeout",
     "app_unavailable",
 ];
 
@@ -1835,7 +1833,26 @@ fn lock_candidates() -> Vec<PathBuf> {
     else {
         return Vec::new();
     };
+    if env::var_os("FLOCK_SESSION_TOKEN").is_some()
+        || env::var_os("FLOCK_AGENT_SHELL").is_some()
+        || explicit
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("agent-"))
+    {
+        return agent_lock(&explicit, env::var_os("FLOCK_SESSION_TOKEN").as_deref());
+    }
     lock_candidates_for(&explicit)
+}
+
+fn agent_lock(explicit: &Path, proof: Option<&OsStr>) -> Vec<PathBuf> {
+    if proof.is_some_and(|token| !token.is_empty())
+        && explicit
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("agent-"))
+    {
+        return vec![explicit.to_owned()];
+    }
+    Vec::new()
 }
 
 fn lock_candidates_for(explicit: &Path) -> Vec<PathBuf> {
@@ -1879,10 +1896,15 @@ fn lock_candidates_for(explicit: &Path) -> Vec<PathBuf> {
 }
 
 fn flockctl_candidates() -> Vec<OsString> {
-    flockctl_candidates_from(
+    let mut candidates = flockctl_candidates_from(
         env::var_os(FLOCKCTL_BIN_ENV),
         env::var_os(LEGACY_FLOCKCTL_BIN_ENV),
-    )
+    );
+    if env::var_os("FLOCK_SESSION_TOKEN").is_some() || env::var_os("FLOCK_AGENT_SHELL").is_some() {
+        // Never retry a failed authenticated call with an older binary.
+        candidates.truncate(1);
+    }
+    candidates
 }
 
 /// The binaries a delivery is tried with, in order: the app's override, the
@@ -1930,16 +1952,22 @@ fn shrink_chunk_to_fit(
     }
 }
 
+/// Even after invalid input, a partial final scalar may finish on the next read.
+fn complete_prefix(bytes: &[u8]) -> usize {
+    let Some(start) = bytes.iter().rposition(|b| b & 0xc0 != 0x80) else {
+        return bytes.len();
+    };
+    if std::str::from_utf8(&bytes[start..]).is_err_and(|e| e.error_len().is_none()) {
+        return start;
+    }
+    bytes.len()
+}
+
 fn pending_chunk_end(pending: &[u8], limit: usize) -> usize {
     if pending.len() <= limit {
         return pending.len();
     }
-    let mut hard_end = limit;
-    if let Err(error) = std::str::from_utf8(&pending[..hard_end]) {
-        if error.error_len().is_none() {
-            hard_end = error.valid_up_to();
-        }
-    }
+    let hard_end = complete_prefix(&pending[..limit]);
     let end = pending[..hard_end]
         .iter()
         .rposition(|byte| *byte == b'\n')
@@ -2255,14 +2283,6 @@ fn log_line(paths: &StatePaths, message: &str) -> io::Result<()> {
             .open(&paths.log)?,
         "{message}"
     )
-}
-
-fn render_command(command: &[OsString]) -> String {
-    command
-        .iter()
-        .map(|part| part.to_string_lossy())
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]
@@ -2658,6 +2678,113 @@ mod tests {
     fn a_chunk_that_can_never_fit_is_reported_rather_than_shrunk_forever() {
         let bytes = vec![b'x'; 64];
         assert!(shrink_chunk_to_fit(&bytes, bytes.len(), |_| false).is_none());
+    }
+
+    #[test]
+    fn audit_f1_regression() {
+        let agent = Path::new("agent-42.json");
+        for missing in [None, Some(OsStr::new(""))] {
+            assert!(agent_lock(agent, missing).is_empty());
+        }
+    }
+
+    #[test]
+    fn audit_f1_control() {
+        let identity = sample_identity();
+        let proof = OsStr::new("synthetic");
+        let locks = agent_lock(Path::new("agent-42.json"), Some(proof));
+        assert_eq!(locks.len(), 1);
+        let lock = &locks[0];
+        let report = job_report_args(lock, &identity, &JobState::Running, None);
+        let send = delivery_args(
+            lock,
+            &identity.session_id,
+            "result",
+            RunningMode::Queue,
+            "id",
+        );
+        assert!(report.contains(&flag_arg("session-id", &identity.session_id)));
+        assert!(report.contains(&flag_arg("lock-path", lock)));
+        assert_eq!(send[1], lock.as_os_str());
+        assert_eq!(send[7], identity.session_id.as_str());
+        assert!(!report.iter().chain(&send).any(|arg| arg == proof));
+    }
+
+    #[test]
+    fn audit_f2_regression() {
+        let dir = temp_state_base("agent-discovery");
+        let operator = dir.join("control-42.json");
+        fs::write(&operator, "operator").unwrap();
+        let agent = dir.join("agent-42.json");
+        let proof = Some(OsStr::new("synthetic"));
+        assert!(agent_lock(&operator, proof).is_empty());
+        assert_eq!(agent_lock(&agent, proof), [agent]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn audit_f2_control() {
+        let dir = temp_state_base("operator-discovery");
+        let current = dir.join("control-42.json");
+        let next = dir.join("control-43.json");
+        fs::write(&next, "replacement").unwrap();
+        fs::write(dir.join("agent-43.json"), "agent").unwrap();
+        assert_eq!(lock_candidates_for(&current), [current, next]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn audit_native_16_regression() {
+        for ch in ['Ж', '界', '🦊'] {
+            for split in 1..ch.len_utf8() {
+                let input = format!("{}{ch}\n", "a".repeat(MAX_DELIVERY_BYTES - split));
+                let (tx, rx) = mpsc::sync_channel(4);
+                forward_producer_output(input.as_bytes(), tx);
+                let prompts: Vec<_> = rx
+                    .into_iter()
+                    .map(|event| {
+                        let ProducerOutputEvent::Data(bytes) = event else {
+                            panic!()
+                        };
+                        assert!(bytes.len() <= MAX_DELIVERY_BYTES);
+                        build_delivery_prompt("test", &bytes, "").unwrap()
+                    })
+                    .collect();
+                assert_eq!(prompts.len(), 2);
+                let body = |i: usize| prompts[i].split_once('\n').unwrap().1;
+                assert_eq!(body(0), "a".repeat(MAX_DELIVERY_BYTES - split));
+                assert_eq!(body(1), ch.to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn audit_native_16_control() {
+        let line = format!("{}\n", "a".repeat(MAX_DELIVERY_BYTES - 1));
+        let input = format!("{line}tail");
+        let (tx, rx) = mpsc::sync_channel(4);
+        forward_producer_output(input.as_bytes(), tx);
+        let dir = temp_state_base("ascii-fit");
+        let path = dir.join("pending");
+        let mut pending = PendingState::empty();
+        let events = rx.into_iter().collect::<Vec<_>>();
+        assert_eq!(events.len(), 2);
+        for event in events {
+            let ProducerOutputEvent::Data(bytes) = event else {
+                panic!("unexpected read failure");
+            };
+            append_pending(&path, &mut pending, &bytes).unwrap();
+        }
+        pending.active_len = pending_chunk_end(pending.remaining(), MAX_DELIVERY_BYTES);
+        persist_pending(&path, &pending).unwrap();
+        let mut pending = read_pending(&path).unwrap();
+        assert_eq!(pending.active_len, MAX_DELIVERY_BYTES);
+        assert_eq!(&pending.remaining()[..pending.active_len], line.as_bytes());
+        acknowledge_pending(&path, &mut pending).unwrap();
+        assert_eq!(pending.remaining(), b"tail\n");
+        acknowledge_pending(&path, &mut pending).unwrap();
+        assert!(!path.exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

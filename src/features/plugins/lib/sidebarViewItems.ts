@@ -43,8 +43,7 @@ function line(value: unknown, limit: number): string | undefined {
 
 /**
  * The items in what a view's list command answered: a list, or an object
- * with `items`. An entry without an id is left out, and so is a second one
- * with an id already seen. Only one item is the primary one. A plugin may
+ * with `items`. Malformed or ambiguous results invalidate the entire read. Only one item is the primary one. A plugin may
  * write `count` and `quiet` as `messageCount` and `quietMode`.
  */
 export function readSidebarItems(result: unknown): PluginSidebarItem[] {
@@ -52,16 +51,31 @@ export function readSidebarItems(result: unknown): PluginSidebarItem[] {
     ? result
     : isRecord(result) && Array.isArray(result.items)
       ? result.items
-      : [];
+      : null;
+  if (!entries || entries.length > MAX_ITEMS)
+    throw new Error("Invalid sidebar list");
+  const opaque = (value: unknown) => {
+    const id =
+      typeof value === "number" && Number.isSafeInteger(value)
+        ? String(value)
+        : value;
+    if (
+      typeof id !== "string" ||
+      !id.trim() ||
+      Array.from(id).length > 1024 ||
+      /[\p{Cc}\p{Cs}]/u.test(id)
+    )
+      throw new Error("Invalid sidebar identifier");
+    return id;
+  };
+  const chats = new Set<string>();
   const items: PluginSidebarItem[] = [];
   const seen = new Set<string>();
   let hasPrimary = false;
   for (const entry of entries) {
-    if (items.length >= MAX_ITEMS) break;
-    if (!isRecord(entry)) continue;
-    const id =
-      typeof entry.id === "number" ? String(entry.id) : line(entry.id, 200);
-    if (!id || seen.has(id)) continue;
+    if (!isRecord(entry)) throw new Error("Invalid sidebar entry");
+    const id = opaque(entry.id);
+    if (seen.has(id)) throw new Error("Duplicate sidebar item");
     seen.add(id);
     const primary: boolean = entry.primary === true && !hasPrimary;
     if (primary) hasPrimary = true;
@@ -78,8 +92,12 @@ export function readSidebarItems(result: unknown): PluginSidebarItem[] {
     if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
       item.count = Math.floor(count);
     }
-    const chatId = line(entry.chatId, 200);
-    if (chatId) item.chatId = chatId;
+    if (entry.chatId != null) {
+      const chatId = opaque(entry.chatId);
+      if (chats.has(chatId)) throw new Error("Duplicate sidebar chat");
+      chats.add(chatId);
+      item.chatId = chatId;
+    }
     items.push(item);
   }
   return items;

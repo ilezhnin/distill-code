@@ -3,14 +3,13 @@ use super::*;
 use crate::services::agent_host::store::ArchiveObservation;
 
 impl Inner {
-    /// Open the bridge with the requested and enabled servers, plus Trello
-    /// when connected. A chat with computer use enabled also gets Flock's
+    /// Open the bridge with the requested and enabled servers.
+    /// A chat with computer use enabled also gets Flock's
     /// computer use server in place of any other server with that name.
     pub(super) async fn mcp_servers(
         &self,
         requested: &Value,
         session_id: Option<&str>,
-        cwd: &str,
     ) -> Vec<Value> {
         let mut servers: Vec<Value> = requested.as_array().cloned().unwrap_or_default();
         match self.store.mcp_list().await {
@@ -22,9 +21,6 @@ impl Inner {
                 }
             }
             Err(error) => log::warn!("[agent-host] failed to read MCP servers: {error}"),
-        }
-        if let Err(error) = flock_trello::add_server(&mut servers, &self.roots.root, cwd) {
-            log::warn!("[agent-host] Could not attach Trello: {error}");
         }
         if let Some(session_id) = session_id {
             if self.computer_use_on(session_id).await {
@@ -43,6 +39,60 @@ impl Inner {
             }
         }
         servers
+    }
+
+    #[cfg(feature = "flockctl")]
+    pub(crate) async fn flockctl_session_grant(&self, session_id: &str) -> Result<String, String> {
+        let lock = self.attach_lock(session_id).await;
+        let _guard = lock.lock().await;
+        let record = self
+            .session_record(session_id)
+            .await
+            .map_err(|e| error_text(&e))?;
+        let unavailable = "This chat has no live agent. Reopen it to refresh app control.";
+        let (bridge, native_id) = self.attached_route(session_id).await.ok_or(unavailable)?;
+        let mut sessions = self.sessions.lock().await;
+        let runtime = sessions.get_mut(session_id).ok_or(unavailable)?;
+        if self.shutdown_prepared.load(Ordering::SeqCst)
+            || record.archived_at.is_some()
+            || runtime.bridge_session_id != native_id
+            || !runtime.serves(&record, bridge.generation())
+        {
+            return Err(unavailable.into());
+        }
+        let grant = runtime.grants.flockctl.get_or_insert_with(|| SessionGrant {
+            app: self.app.clone(),
+            session: session_id.to_owned(),
+            attachment: uuid::Uuid::new_v4().to_string(),
+        });
+        tauri_plugin_flockctl::issue_session_grant(&self.app, session_id, &grant.attachment)
+    }
+
+    #[cfg(any(feature = "flockctl", test))]
+    pub(super) fn check_desktop_change(enabled: bool, agent: bool) -> Result<(), String> {
+        if enabled && agent {
+            return Err("Only the operator can enable computer use.".into());
+        }
+        Ok(())
+    }
+
+    /// The Tauri adapter supplies the verified broker principal. The app's
+    /// own computer-use control keeps its direct session route.
+    #[cfg(feature = "flockctl")]
+    pub(crate) async fn flockctl_set_computer_use(
+        &self,
+        session_id: &str,
+        enabled: bool,
+        agent: bool,
+    ) -> Result<bool, String> {
+        Self::check_desktop_change(enabled, agent)?;
+        let state = self
+            .set_computer_use(session_id, enabled)
+            .await
+            .map_err(|e| error_text(&e))?;
+        state["enabled"]
+            .as_bool()
+            .ok_or_else(|| "Missing computer use state.".into())
     }
 
     /// Whether a chat has computer use on. Off unless the chat turned it on.
@@ -109,10 +159,7 @@ impl Inner {
             match sessions.get(session_id) {
                 None => None,
                 Some(runtime)
-                    if runtime.loading
-                        || runtime.run.is_some()
-                        || runtime.background.is_busy()
-                        || !runtime.steer_queue.is_empty() =>
+                    if runtime.loading || runtime.run.is_some() || runtime.background.is_busy() =>
                 {
                     return Err(invalid_params(
                         "Wait for the turn to finish before turning computer use on or off",
@@ -241,7 +288,7 @@ impl Inner {
             .and_then(Value::as_str)
             .map(str::to_string)
             .ok_or_else(|| invalid_params("session/new requires cwd"))?;
-        let mcp_servers = self.mcp_servers(&params["mcpServers"], None, &cwd).await;
+        let mcp_servers = self.mcp_servers(&params["mcpServers"], None).await;
         // A model this harness runs only in a session opened on it decides how
         // the session is opened; every other one is written afterwards.
         let wanted = Self::wanted_from_meta(&params);
@@ -260,8 +307,10 @@ impl Inner {
             .model
             .as_deref()
             .and_then(|model_id| harness::session_model_meta(spec, model_id));
+        let session_id = uuid::Uuid::new_v4().to_string();
         let opened = self
             .open_bridge_session(
+                &session_id,
                 spec,
                 account_id.as_deref(),
                 &cwd,
@@ -269,9 +318,7 @@ impl Inner {
                 open_meta.as_ref(),
             )
             .await;
-        // Native session ids are local to each account's process/home.
-        let session_id = uuid::Uuid::new_v4().to_string();
-        let (bridge, bridge_session_id, mut snapshot) = match opened {
+        let (bridge, bridge_session_id, mut snapshot, grants) = match opened {
             // The chat itself needs no provider: it opens on what was asked
             // for, and its first message waits for the service in the queue
             // like any other (LAWS/CHAT.md), which attaches the agent then.
@@ -359,7 +406,7 @@ impl Inner {
                 run: None,
                 background: Default::default(),
                 context: Default::default(),
-                steer_queue: VecDeque::new(),
+                grants,
                 native_steers: Vec::new(),
                 snapshot: snapshot.clone(),
                 has_model_option,
@@ -442,12 +489,13 @@ impl Inner {
     /// answered with.
     pub(super) async fn open_bridge_session(
         &self,
+        session_id: &str,
         spec: &HarnessSpec,
         account_id: Option<&str>,
         cwd: &str,
         mcp_servers: Vec<Value>,
         open_meta: Option<&Value>,
-    ) -> Result<(Arc<Bridge>, String, Value), Value> {
+    ) -> Result<(Arc<Bridge>, String, Value, SessionGrants), Value> {
         let bridge = self.ensure_account_bridge(spec.id, account_id).await?;
         let mut params = json!({ "cwd": cwd, "mcpServers": mcp_servers });
         if let Some(meta) =
@@ -455,11 +503,18 @@ impl Inner {
         {
             params["_meta"] = meta;
         }
-        let result = Self::open_with_models(&bridge, spec.id, "session/new", params).await?;
+        let (result, grants) = self
+            .open_chat(&bridge, session_id, spec.id, "session/new", params)
+            .await?;
         let bridge_session_id = protocol::session_id(&result)
             .ok_or_else(|| protocol::internal("bridge returned no sessionId"))?;
         self.apply_mode(&bridge, spec, &bridge_session_id).await;
-        Ok((bridge, bridge_session_id, Self::snapshot_from(&result)))
+        Ok((
+            bridge,
+            bridge_session_id,
+            Self::snapshot_from(&result),
+            grants,
+        ))
     }
 
     /// Opens (`session/new`) or resumes (`session/load`) a bridge session.
@@ -475,10 +530,58 @@ impl Inner {
         method: &str,
         params: Value,
     ) -> Result<Value, Value> {
-        let resumed = protocol::session_id(&params);
+        Self::open_attempts(bridge, harness_id, method, &params, || params.clone()).await
+    }
+
+    /// Each load, fallback to new, or retry after a missing model gets
+    /// its own single-use helper reference. Probes never receive one.
+    async fn open_chat(
+        &self,
+        bridge: &Bridge,
+        session_id: &str,
+        harness_id: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<(Value, SessionGrants), Value> {
+        let mut grants = SessionGrants::default();
+        let cwd = params["cwd"]
+            .as_str()
+            .ok_or_else(|| invalid_params("Missing session workspace"))?;
+        let result = Self::open_attempts(bridge, harness_id, method, &params, || {
+            let mut attempt = params.clone();
+            let servers = attempt["mcpServers"]
+                .as_array_mut()
+                .expect("host MCP server list");
+            grants.trello =
+                match flock_trello::add_server(servers, &self.roots.root, session_id, cwd) {
+                    Ok(launch) => launch,
+                    Err(error) => {
+                        log::warn!("[agent-host] Could not attach Trello: {error}");
+                        None
+                    }
+                };
+            attempt
+        })
+        .await?;
+        if let Some(launch) = &grants.trello {
+            launch
+                .activate(session_id, cwd)
+                .map_err(protocol::internal)?;
+        }
+        Ok((result, grants))
+    }
+
+    async fn open_attempts(
+        bridge: &Bridge,
+        harness_id: &str,
+        method: &str,
+        params: &Value,
+        mut attempt: impl FnMut() -> Value,
+    ) -> Result<Value, Value> {
+        let resumed = protocol::session_id(params);
         Self::ask_for_models(
             harness_id,
-            || bridge.request(method, params.clone()),
+            || bridge.request(method, attempt()),
             |opened| {
                 let session = protocol::session_id(&opened).or_else(|| resumed.clone());
                 async move {
@@ -646,6 +749,8 @@ impl Inner {
             .await
             .map_err(protocol::internal)?
         {
+            self.refresh_plugin_account(&record.id, &record.harness, Some(&account_id))
+                .await;
             log::info!(
                 "[agent-host] session {} had no {} account; it runs on {account_id} now",
                 record.id,
@@ -709,7 +814,7 @@ impl Inner {
                 run: None,
                 background: Default::default(),
                 context: Default::default(),
-                steer_queue: VecDeque::new(),
+                grants: SessionGrants::default(),
                 native_steers: Vec::new(),
                 snapshot: snapshot.clone(),
                 has_model_option: Self::has_model_option(&snapshot),
@@ -768,11 +873,10 @@ impl Inner {
         stored_bridge_id: String,
         mut snapshot: Value,
     ) -> Result<(Arc<Bridge>, String), Value> {
-        let mcp_servers = self
-            .mcp_servers(&Value::Null, Some(&record.id), &record.cwd)
-            .await;
+        let mcp_servers = self.mcp_servers(&Value::Null, Some(&record.id)).await;
         let mut bridge_session_id = stored_bridge_id.clone();
         let mut resumed = false;
+        let mut grants = SessionGrants::default();
         // A model the bridge runs only when a session is opened on it, over
         // what every session on the harness opens and resumes with.
         let model_meta = record
@@ -797,13 +901,17 @@ impl Inner {
             if let Some(meta) = &open_meta {
                 load["_meta"] = meta.clone();
             }
-            match Self::open_with_models(bridge, spec.id, "session/load", load).await {
+            match self
+                .open_chat(bridge, &record.id, spec.id, "session/load", load)
+                .await
+            {
                 // A fresh session would list no model either, and would cost
                 // the chat the agent's own thread.
                 Err(error) if super::super::antigravity::is_no_models_error(&error) => {
                     return Err(error);
                 }
-                Ok(result) => {
+                Ok((result, attached)) => {
+                    grants = attached;
                     resumed = true;
                     let loaded = Self::snapshot_from(&result);
                     snapshot[REPORTED_KEY] = loaded[REPORTED_KEY].clone();
@@ -824,7 +932,10 @@ impl Inner {
             if let Some(meta) = &open_meta {
                 open["_meta"] = meta.clone();
             }
-            let result = Self::open_with_models(bridge, spec.id, "session/new", open).await?;
+            let (result, attached) = self
+                .open_chat(bridge, &record.id, spec.id, "session/new", open)
+                .await?;
+            grants = attached;
             bridge_session_id = protocol::session_id(&result)
                 .ok_or_else(|| protocol::internal("bridge returned no sessionId"))?;
             let fresh = Self::snapshot_from(&result);
@@ -909,6 +1020,7 @@ impl Inner {
                     runtime.available_commands = pending_commands;
                 }
                 runtime.loading = false;
+                runtime.grants = grants;
                 runtime.snapshot = snapshot;
                 runtime.has_model_option = has_model_option;
                 runtime.substitutions = substitutions;
@@ -1304,9 +1416,7 @@ impl Inner {
             .lock()
             .await
             .get(session_id)
-            .is_some_and(|runtime| {
-                runtime.loading || runtime.run.is_some() || !runtime.steer_queue.is_empty()
-            })
+            .is_some_and(|runtime| runtime.loading || runtime.run.is_some())
         {
             return Err(invalid_params(
                 "Stop the current turn before deleting a message or step",
@@ -1350,9 +1460,7 @@ impl Inner {
             .lock()
             .await
             .get(session_id)
-            .is_some_and(|runtime| {
-                runtime.loading || runtime.run.is_some() || !runtime.steer_queue.is_empty()
-            })
+            .is_some_and(|runtime| runtime.loading || runtime.run.is_some())
         {
             return Err(invalid_params(
                 "Wait for the session to finish before changing its working directory",
@@ -1417,9 +1525,7 @@ impl Inner {
                 .lock()
                 .await
                 .get(session_id)
-                .is_some_and(|runtime| {
-                    runtime.loading || runtime.run.is_some() || !runtime.steer_queue.is_empty()
-                })
+                .is_some_and(|runtime| runtime.loading || runtime.run.is_some())
             {
                 return Err(invalid_params(
                     "Wait for the session to finish before archiving it",
@@ -1430,6 +1536,9 @@ impl Inner {
                 .set_archived(session_id, true)
                 .await
                 .map_err(protocol::internal)?;
+        }
+        if let Some(runtime) = self.sessions.lock().await.get_mut(session_id) {
+            runtime.grants = SessionGrants::default();
         }
         self.archive_harness_agents_under(session_id).await;
         if let Some((harness, bridge_id, generation)) = self.runtime_route(session_id).await {

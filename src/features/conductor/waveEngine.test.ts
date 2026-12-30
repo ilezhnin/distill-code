@@ -19,6 +19,7 @@ import {
   hasAttestedWaveStepReport,
   waveInterruptedBeforeReport,
   withWaveStepPhase,
+  withWavePhase,
   type WaveState,
 } from "./waveEngine";
 
@@ -897,4 +898,14 @@ describe("interrupted waves (C3)", () => {
       ),
     ).toBe(true);
   });
+});
+
+it("rechecks artifact evidence on a manual digest retry", () => {
+  const wave: WaveState = {
+    ...waveOf([step("qa", "Review")]),
+    phase: "needsOperator",
+    artifactsProbed: true,
+    unknownArtifacts: ["report.md"],
+  };
+  expect(withWavePhase(wave, "digestPending").artifactsProbed).toBe(false);
 });

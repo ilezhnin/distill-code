@@ -47,6 +47,7 @@ const LEGACY_DISCOVERY_DIR_NAME: &str = "distillctl";
 /// directory name and under the Distill-era one.
 pub fn sweep_stale_discovery_files(flock_root: &Path, app_data_dir: &Path) {
     sweep_discovery_dir(&flock_root.join(DISCOVERY_DIR_NAME));
+    sweep_discovery_dir(&flock_root.join(tauri_plugin_flockctl::AGENT_DIR_NAME));
 
     for legacy_dir in [
         app_data_dir.join(DISCOVERY_DIR_NAME),
@@ -58,6 +59,18 @@ pub fn sweep_stale_discovery_files(flock_root: &Path, app_data_dir: &Path) {
 }
 
 fn sweep_discovery_dir(dir: &Path) {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return false;
+            }
+        }
+        meta.is_dir()
+    }) {
+        return;
+    }
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,

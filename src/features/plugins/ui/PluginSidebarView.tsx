@@ -74,7 +74,14 @@ function LoadedView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: refresh on entry, independent of unrelated snapshot changes
   useEffect(() => {
     void load(plugin.id, view);
-  }, [load, plugin.id, view.id, view.listCommand]);
+  }, [
+    load,
+    plugin.id,
+    plugin.activationId,
+    plugin.version,
+    view.id,
+    view.listCommand,
+  ]);
   useEffect(() => {
     setFailure(null);
     setDeleting(null);

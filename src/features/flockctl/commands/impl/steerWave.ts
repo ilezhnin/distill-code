@@ -1,6 +1,7 @@
+import { CommandError } from "../types";
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const steerWaveSchema = z
@@ -28,7 +29,6 @@ const steerWaveSchema = z
       .regex(/^[^\r\n]*$/, "Sender label must be a single line.")
       .optional()
       .describe("Optional visible sender label for the message (1-120 chars)."),
-    session_token: sessionTokenField("the chat that conducts this wave"),
   })
   .strict();
 
@@ -69,12 +69,7 @@ Result:
       import("../runtime/waves"),
       import("./sendSession"),
     ]);
-    const wave = await requireWaveForChange(
-      args.wave_id,
-      "steer",
-      ctx,
-      args.session_token,
-    );
+    const wave = await requireWaveForChange(args.wave_id, "steer", ctx);
     const { useChatStore } = await import("@/features/chat/stores/chatStore");
     const { isSessionRunning } = await import(
       "@/features/chat/lib/sessionActivity"
@@ -86,6 +81,16 @@ Result:
       provider_wait?: unknown;
     }> = [];
     for (const sessionId of runningWaveSessionIds(wave)) {
+      const recheck = async () => {
+        const current = await requireWaveForChange(wave.waveId, "steer", ctx);
+        if (!runningWaveSessionIds(current).includes(sessionId)) {
+          throw new CommandError(
+            "wave_step_not_dispatched",
+            "That session is no longer running this step.",
+          );
+        }
+      };
+      await recheck();
       const runtime = useChatStore.getState().sessionStateById[sessionId];
       const midTurn = Boolean(runtime && isSessionRunning(runtime.chatState));
       const result = await sendSessionCommand.execute(
@@ -95,7 +100,7 @@ Result:
           if_running: "steer",
           ...(args.from ? { from: args.from } : {}),
         },
-        ctx,
+        { ...ctx, recheck },
       );
       deliveries.push({
         session_id: sessionId,

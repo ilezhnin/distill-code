@@ -16,17 +16,22 @@ import {
   getFlockctlPreamble,
   __resetFlockctlPreambleForTests,
 } from "@/features/flockctl/appPreamble";
-import {
-  sessionTokenFor,
-  verifySessionToken,
-} from "@/features/flockctl/sessionToken";
-
+const grant = `v9.${"a".repeat(32)}.${"b".repeat(64)}`;
 const SESSION_ID = "20260913_4";
 const SESSION_PREAMBLE = formatFlockctlPreamble(SESSION_ID);
 
 describe("getFlockctlPreamble", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.invoke
+      .mockReset()
+      .mockImplementation((name) =>
+        Promise.resolve(
+          name === "flockctl_session_grant"
+            ? { sessionToken: grant }
+            : { running: true },
+        ),
+      );
     __resetFlockctlPreambleForTests();
     window.__TAURI_INTERNALS__ = {};
   });
@@ -43,29 +48,24 @@ describe("getFlockctlPreamble", () => {
     expect(mocks.invoke).toHaveBeenCalledTimes(1);
   });
 
-  it("returns null on a transient status failure but retries next call", async () => {
+  it("explains a transient status failure but retries next call", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     mocks.invoke.mockRejectedValueOnce(new Error("ipc glitch"));
-    await expect(getFlockctlPreamble(SESSION_ID)).resolves.toBeNull();
+    await expect(getFlockctlPreamble(SESSION_ID)).resolves.toContain(
+      "unavailable",
+    );
     expect(warnSpy).toHaveBeenCalled();
 
     mocks.invoke.mockResolvedValueOnce({ running: true });
     await expect(getFlockctlPreamble(SESSION_ID)).resolves.toBe(
-      formatFlockctlPreamble(
-        SESSION_ID,
-        true,
-        await sessionTokenFor(SESSION_ID),
-      ),
+      formatFlockctlPreamble(SESSION_ID, true, grant),
     );
   });
 
   it("tells a session that may start others the token that proves its calls", async () => {
-    mocks.invoke.mockResolvedValue({ running: true });
     const preamble = (await getFlockctlPreamble(SESSION_ID)) as string;
     const token = /--session-token (\S+)`/.exec(preamble)?.[1];
-    expect(await verifySessionToken(token)).toEqual({
-      sessionId: SESSION_ID,
-    });
+    expect(token).toBe(grant);
     expect(preamble).toContain(
       `pass \`--parent-session-id ${SESSION_ID} --session-token ${token}\` to \`flockctl session create\``,
     );

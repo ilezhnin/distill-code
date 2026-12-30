@@ -87,17 +87,18 @@ belongs in error messages, not generic help text.
 
 ## Safety model
 
-The broker listens on loopback, which every account on the machine can reach.
-A call must therefore carry the token the broker wrote into its discovery file
-(`x-flock-token`): a new one on every start, in a file under the operator's
-Flock root. It tells the operator's own processes from another account's; it
-does not tell them from each other. A Flock root moved outside the user
-profile is only as private as the folder it was moved to.
+The broker accepts loopback requests with one verified credential. Rust
+binds the principal, command and arguments to a pending request ID. The
+renderer checks that receipt before dispatch and again after asynchronous
+work. Replies, timeouts, cancellation and failed delivery retire it.
+The registry rejects undeclared fields and unclassified mutations. Only the
+app's in-process adapter accepts local deep links and memory review requests.
 
-Within the operator's own processes v1 has no confirmation dialogs. That
-remains acceptable only while mutations are visible in the UI and either
-reversible or direct user-requested product actions, such as creating a
-session or sending a prompt.
+On Windows the operator directory and files have protected DACLs granting
+only the owner SID and SYSTEM access. The separate agent directory and
+descriptors also grant read access. Publishing stops on an ownership or ACL
+error. An unsandboxed process running as the operator still has that user's
+filesystem rights. These controls cannot isolate code under the same OS identity.
 
 Required command properties:
 
@@ -120,67 +121,33 @@ Required command properties:
 - one-way verbs are limited to visible product actions the caller explicitly
   asked for, such as creating a session or sending a prompt
 - broker protects app availability with in-flight caps and timeouts
-- session-creating verbs are ACL-enforced against a caller that proves its
-  session. The built-in agent host cannot export a per-session id: it runs
-  one bridge process per harness serving every session of that harness. It
-  exports `FLOCK_AGENT_SHELL` instead, which the CLI forwards on the
-  envelope as `agent`: the call comes from an agent's shell, without saying
-  which. The gate in `runtime/spawnGate.ts` asks such a call for
-  `--session-token`, the token the app preamble gives every session that
-  may start others (`src/features/flockctl/sessionToken.ts`: the session id
-  and a keyed digest of it, checked without a record of what was issued).
-  The session the token proves is the one the ACL is checked against;
-  `--parent-session-id` only says where the new session hangs, and must be
-  that session or one started under it. The token is the session's to
-  delegate: a script it starts carries it in `FLOCK_SESSION_TOKEN`, which
-  the CLI sends when the flag is absent, so a dispatcher written without
-  the flag starts sessions as the session that launched it. An agent's call without the token is refused, whether
-  it names a session or none. A call that carries no `agent` mark is the
-  operator's own terminal or an app-internal dispatch: it needs no token, a
-  session it names is the actor, and one that names none is allowed and
-  logged to `flock.log`. A harness that exports `AGENT_SESSION_ID` is still
-  read by its `actor`. The proof is a guardrail, not a security boundary:
-  an agent has a shell, and can read another session's token from that
-  session's transcript or unset the variable
-- verbs that act on what one session owns ask an agent's call for the same
-  token (`resolveFlockctlCaller` in `runtime/spawnGate.ts`): `session stop`
-  stops only a session the proven chat started, directly or under one of
-  its own sessions, and `wave cancel`, `steer`, `amend`, `skip` and
-  `restart` change only a wave the proven chat conducts. Without the token
-  an agent's call is refused (`spawn_not_allowed`, `wave_not_allowed`); the
-  operator's terminal needs none
-- chat commands stay the operator's in free-text messages: `/cron`, `/goal`
-  and `/loop` in a message delivered by `session send`, `session create`, or
-  `wave steer` remain plain text (`automationCommand` in
-  `src/features/chat-automation/commands.ts`). Agents manage scheduling,
-  automation, and runtime settings through explicit structured commands
-  (`flockctl cron`, `flockctl loop`, `flockctl goal`, and `flockctl session
-  configure`), all gated by `assertFlockctlCanControlSession` in
-  `runtime/spawnGate.ts`: every session receives its own `--session-token`
-  and may mutate only itself and descendants in its own subtree (never a
-  parent, sibling, or unrelated chat; refusals instruct the agent to send a
-  request via `flockctl session send` instead).
-
-Delete, bulk, silent, invisible, or destructive verbs require reopening the
-auth/confirmation design before implementation: until the broker can
-authenticate the caller, a flag cannot stand in for the user's consent to lose
-work. Do not add interactive prompts or piecemeal auth in a command PR.
+- agents can rename and configure their own chat and descendants. Archive and
+  stop require a descendant. Spawn also checks the live role, hold and persona.
+  Opening or moving a chat and changing project, workspace, skill or role
+  definitions require the operator.
+- agents can send attributed text to other chats. Caller-supplied labels
+  cannot confer operator status or run slash commands, including on replay.
+- only the operator can enable computer use or create, resume or run shell jobs.
+  The native scheduler binds approval to the job ID, owner, command, working
+  directory and timeout in memory. After restart unapproved jobs stay paused
+  for review and explicit operator resume. Prompt automation, goals and loops
+  stay within the creator's subtree. The built-in 30-minute child archiver
+  uses internal `mode=cleanup` and never evaluates shell text.
 
 ## Session identity
 
-An agent cannot discover which session it is running in from its environment:
-`AGENT_SESSION_ID` is never exported (one bridge process per harness), and
-`flockctl info context` without `--session-id` reports the chat the operator
-is viewing, which need not be the caller's. The one channel is the app
-preamble: `appPreamble.ts` (`formatFlockctlPreamble`) states the session's
-own id, and `acpSendMessage` composes it per session. Commands that need a
-session id — `flock-monitor run` and `stop` above all — require it as an
-explicit `--session-id`, and the bundled `flock-monitor` skill tells the agent
-to take it from that preamble line. `info context --session-id <id>` then
-describes that session (its project, folder, parent chat and wave) beside the
-viewed chat. Do not add a "current session" default anywhere: the broker
-cannot tell which session called it, so any such default would deliver into
-the wrong chat.
+The shared harness exports only routing information. The trusted preamble
+asks the agent host for the current attachment's grant. Its wire form is
+`v9.<32 lowercase hex grant ID>.<64 lowercase hex tag>`. Rust uses a separate
+random process key and HMAC-SHA-256 over `flockctl/session/v9`, a zero byte,
+the big-endian u64 generation, the big-endian u32 session ID byte length,
+the UTF-8 ID and the 16 raw grant ID bytes. Retirement, replacement or
+broker shutdown invalidates the grant and pending authority.
+
+Every agent call uses the global `--session-token` or `FLOCK_SESSION_TOKEN`
+in the calling script. The explicit option wins. Scripts act as their issuing
+session. In `info context`, `active_*` describes the viewed chat and
+`session` defaults to the verified agent. Session IDs alone convey no authority.
 
 ## Waves
 
@@ -193,8 +160,7 @@ same `session send` path; `amend` and `skip` change a step that has not
 been dispatched yet; `roadmap` reads the goal a conductor published with a
 `distill-roadmap` block. Every mutation posts a notice in the conductor chat.
 From an agent's shell `cancel`, `steer`, `amend`, `skip` and `restart` are
-the wave's conductor's alone and need its `--session-token`; reading a wave
-needs none.
+reserved for the wave's verified conductor. Reads also require authentication.
 `session list` and `session get` carry `parent_session_id`, `wave_id` and
 `wave_step` from the conductor graph, so a conductor can tell its own workers
 apart from the operator's chats.
@@ -233,7 +199,7 @@ executable but lets it be renamed, so the NSIS installer's pre-install hook
 `flock-monitor.exe`, `flockctl.exe` and `flock-history.exe` into the install
 folder's `superseded\` subfolder, under the tool's name and the time of the
 install, before it copies the new files. A running monitor keeps its old binary there and
-reports to the new app as before. Every monitor started after the update
+needs a fresh grant after broker restart. Every monitor started after the update
 runs the new binary, and a monitor's next `flockctl` call runs the new
 `flockctl`. A moved file nothing runs is deleted at once. A later install or
 the uninstaller deletes the rest once their monitors have ended. No monitor
@@ -247,10 +213,10 @@ another folder went on opening that copy, with none of the update's changes.
 The app keeps the record in `conductor/monitor-jobs.json` under the Flock
 root (`src/features/conductor/monitorJobStore.ts`). After a restart, a
 running job is still listed, the liveness check keeps it while its monitor
-lives, and the monitor's next report finds the new app. It goes through the
-newest `control-*.json` beside the lock it was started with. A job that ends
-while the app is closed has its end report retried for ten minutes, and is
-`lost` after that. Every 30 seconds it checks each running job's monitor pid against
+lives. An agent monitor reports only for its authenticated owner. On expiry,
+undelivered output stays in `pending.txt`. Restart with the same session and
+state key and a fresh grant to retry it. Agent retries never enumerate operator
+descriptors. Every 30 seconds it checks each running job's monitor pid against
 its start time (`processes_alive`, so a reused pid does not count) and marks
 a job whose monitor is gone `lost`; a later report revives it. A session with
 a running job counts as working on its sidebar row, above the composer and
@@ -280,12 +246,8 @@ node of its own and is its own root. From that one record:
 - when the child's run ends, its result is delivered back to the starting
   chat as one digest message (`publishGroups.ts`, `digestPublisher.ts`).
 
-The id comes from the preamble line above, which also tells the agent to pass
-it when it delegates. Without it the app cannot tell who started the session,
-and the new session is an independent chat. Claude Code and Codex make the
-same link from the calling session itself, because their spawn is a tool of
-that session; here the CLI runs in a shell the host cannot attribute, so the
-caller states it.
+An agent's parent defaults to the authenticated caller. An explicit parent
+must be the caller or one of its descendants. Workers cannot spawn.
 
 ## Names and compatibility
 
@@ -303,16 +265,11 @@ to agents for one release, as input only:
   builds wrote ran the binary through cmd.exe, which cut a prompt of several
   lines at its first, and are removed. The root adoption pass never retires
   the shims.
-- Discovery: the broker writes `<Flock root>/flockctl/control-<pid>.json`.
-  The app tells each session where the file is through `FLOCKCTL_LOCK`, and
-  for one release also through `DISTILLCTL_LOCK` with the same value, so a
-  CLI from the previous build still connects. The CLI reads `--lock-path` or
-  `FLOCKCTL_LOCK`, then `DISTILLCTL_LOCK`, and never looks for the file
-  itself, so an app of an earlier build, which names its own file under the
-  identifier-keyed app data folder, is found the same way. Stale files in
-  that folder's `flockctl/` directory, where builds before this one wrote,
-  and in the earlier `<app data>/distillctl/` directory are swept too, and
-  each directory is removed once it is empty.
+- Discovery uses `flockctl/control-<pid>.json` for the operator and
+  `flockctl-agent/agent-<pid>.json` for agents. The shared harness sets
+  `FLOCKCTL_LOCK` and `DISTILLCTL_LOCK` to the agent file and
+  `FLOCK_AGENT_SHELL=1` as a routing hint. Without a hint a session token
+  must prove exactly one matching agent descriptor.
 - Binary overrides: `FLOCKCTL_BIN` and `FLOCK_MONITOR_BIN` name the binaries
   the app puts on `PATH`; `DISTILLCTL_BIN` and `DISTILL_MONITOR_BIN` are read
   when the new spelling is unset, and the app exports `DISTILLCTL_BIN` beside
@@ -327,33 +284,25 @@ to agents for one release, as input only:
   pending-file header and the `distill-monitor-` delivery-id prefix. So
   `flock-monitor stop` finds a monitor the old build started, its undelivered
   output is still flushed, and delivery dedupe survives the upgrade. Delivered
-  messages carry the sender label `flock-monitor`, which the transcript shows
-  as a compact "Background task update". The label is a claim any flockctl
-  caller can make with `--from flock-monitor`; nothing proves it is a
-  monitor's.
+  agent messages identify the issuing session, including monitor output.
 - The persisted queued-message keys `distillctl_cross_session`,
   `distillSenderLabel` and `distillDeliveryId` keep their names; the label
   they render is "Sent by Flock from another session".
 
 ## Versioning
 
-The broker writes a discovery file (`<Flock root>/flockctl/control-<pid>.json`)
-with `protocolVersion`, generation, port and the call token. Before its first
-call the CLI pings `/v1/ping` with a fresh random nonce in `x-flock-nonce`
-(32 bytes from the OS, hex). The broker answers with its generation, its
-protocol version and `proof`, the lowercase hex SHA-256 of `<token>:<nonce>`.
-The CLI goes on only when the generation and version match the file and the
-proof matches, compared in constant time. Otherwise it stops with exit 3: the
-app on that port is not the one the file names, for example a program that
-took the port of an app that quit. Such a listener has been sent the nonce and
-nothing else. Only after the proof does the CLI send the token with the call.
-An app without the proof answers an older version and is refused as updated.
-`flock-monitor` delivers and reports through a new `flockctl` process each
-time, so every send it makes is proven afresh. The CLI's check
-(`crates/flockctl/src/broker_proof.rs`) is compiled into the plugin's tests
-and run against the real broker, so the two sides cannot drift. The file lives under the root rather than the OS app
-data folder because on Windows that folder is not one folder for every
-process; [Flock data storage](flock-root-layout.md) explains the redirection.
+Both descriptors carry `port`, `pid`, `generation` and `protocolVersion: 9`.
+The operator file also carries a fresh random 32-byte token in hex. The agent
+file adds only `mode: "agent"`. There is no downgrade path.
+
+`GET /v1/ping` carries `x-flock-nonce` (32 random bytes in lowercase hex)
+and, for agents, `x-flock-grant` (public grant ID). The client verifies
+generation, version and the lowercase SHA-256 hex proof of the exact credential,
+a colon and the nonce. A diagnostic ping without a nonce conveys no proof.
+`POST /v1/call` uses the same connection, with exactly one of `x-flock-token`
+or `x-flock-session-token` and a body containing `command`, `args` and optional
+`timeout_ms`. Redirects and automatic reconnects are disabled. A new connection
+requires a new proof. The server discards legacy caller claims.
 
 Breaking wire reshapes must bump all three constants:
 

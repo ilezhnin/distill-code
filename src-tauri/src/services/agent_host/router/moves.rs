@@ -31,11 +31,16 @@ impl Inner {
         if self.active_run_id(session_id).await.is_some() {
             return Err(running());
         }
-        let mcp_servers = self
-            .mcp_servers(&Value::Null, Some(session_id), &record.cwd)
-            .await;
-        let (bridge, bridge_session_id, snapshot) = self
-            .open_bridge_session(spec, account_id.as_deref(), &record.cwd, mcp_servers, None)
+        let mcp_servers = self.mcp_servers(&Value::Null, Some(session_id)).await;
+        let (bridge, bridge_session_id, snapshot, grants) = self
+            .open_bridge_session(
+                session_id,
+                spec,
+                account_id.as_deref(),
+                &record.cwd,
+                mcp_servers,
+                None,
+            )
             .await?;
         let model_id = Self::current_model(&snapshot);
         // Opening the bridge session took a while, and a prompt that was past
@@ -52,7 +57,7 @@ impl Inner {
             {
                 None
             } else {
-                Some(sessions.remove(session_id))
+                Some(sessions.take_for_move(session_id))
             }
         };
         let Some(previously) = previously else {
@@ -95,9 +100,12 @@ impl Inner {
             .as_ref()
             .and_then(|runtime| runtime.available_commands.as_ref())
             .is_some();
-        if let Some(previously) = previously {
+        if let Some(mut previously) = previously {
+            previously.grants = SessionGrants::default();
             self.let_go_of(&previously).await;
         }
+        self.refresh_plugin_account(session_id, harness_id, account_id.as_deref())
+            .await;
         let has_model_option = Self::has_model_option(&snapshot);
         let route_key = account_route_key(harness_id, account_id.as_deref());
         let initial_commands = {
@@ -119,7 +127,7 @@ impl Inner {
                     run: None,
                     background: Default::default(),
                     context: Default::default(),
-                    steer_queue: VecDeque::new(),
+                    grants,
                     native_steers: Vec::new(),
                     snapshot: snapshot.clone(),
                     has_model_option,
@@ -216,9 +224,7 @@ impl Inner {
             response["_meta"] = json!({"providerId":record.harness,"accountId":selected.id});
             return Ok(response);
         }
-        let can_switch = |runtime: &SessionRuntime| {
-            !runtime.loading && runtime.run.is_none() && runtime.steer_queue.is_empty()
-        };
+        let can_switch = |runtime: &SessionRuntime| !runtime.loading && runtime.run.is_none();
         if self
             .sessions
             .lock()
@@ -248,13 +254,13 @@ impl Inner {
             .as_ref()
             .and_then(|s| harness::claude_agent(spec.id, s));
         let open_meta = harness::restore_agent(model_meta.clone(), agent);
-        let (bridge, bridge_session_id, mut snapshot) = self
+        let (bridge, bridge_session_id, mut snapshot, grants) = self
             .open_bridge_session(
+                session_id,
                 spec,
                 Some(&selected.id),
                 &record.cwd,
-                self.mcp_servers(&Value::Null, Some(session_id), &record.cwd)
-                    .await,
+                self.mcp_servers(&Value::Null, Some(session_id)).await,
                 open_meta.as_ref(),
             )
             .await?;
@@ -307,7 +313,7 @@ impl Inner {
                     "Finish or stop the active turn before switching accounts",
                 ));
             }
-            sessions.remove(session_id)
+            sessions.take_for_move(session_id)
         };
         if let Err(error) = self
             .store
@@ -323,9 +329,12 @@ impl Inner {
             bridge.close_session(&bridge_session_id).await;
             return Err(protocol::internal(error));
         }
-        if let Some(runtime) = previously {
+        if let Some(mut runtime) = previously {
+            runtime.grants = SessionGrants::default();
             self.let_go_of(&runtime).await;
         }
+        self.refresh_plugin_account(session_id, &record.harness, Some(&selected.id))
+            .await;
         if let Some(model) = model {
             // As after any model change: what the bridge answered is kept.
             let acknowledged = Self::selection_from(&snapshot["configOptions"]);
@@ -360,7 +369,7 @@ impl Inner {
                     run: None,
                     background: Default::default(),
                     context: Default::default(),
-                    steer_queue: VecDeque::new(),
+                    grants,
                     native_steers: Vec::new(),
                     snapshot: snapshot.clone(),
                     has_model_option,

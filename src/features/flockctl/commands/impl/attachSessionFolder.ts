@@ -47,6 +47,7 @@ Result:
       import("../runtime/sessions"),
     ]);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     try {
       const attachment = await attachSessionFolder(args.session_id, args.path, {
         beforeMutation: () =>

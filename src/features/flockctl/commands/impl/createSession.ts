@@ -93,19 +93,6 @@ const createSessionSchema = z
           "to your chat when its turn ends. Omit it only for an independent " +
           "chat the user asked for.",
       ),
-    session_token: z
-      .string()
-      .trim()
-      .min(1)
-      .max(FLOCKCTL_BOUNDS.id + 32)
-      .optional()
-      .describe(
-        "Your session's token (the Flock preamble states it beside your " +
-          "session id): the proof that the call is made for you. Required " +
-          "when the command runs in an agent session's shell; the operator's " +
-          "own terminal needs none. A script you start reads it from " +
-          "FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-      ),
     from: z
       .string()
       .trim()
@@ -197,6 +184,12 @@ Result:
   // fire-and-forget.
   bridgeTimeoutMs: 900_000,
   execute: async (args, ctx): Promise<CreateSessionResult> => {
+    if (args.computer_use && ctx.principal?.kind !== "operator") {
+      throw new CommandError(
+        "session_not_allowed",
+        "Only the operator can enable computer use.",
+      );
+    }
     // Effort and fast mode are only meaningful for a known model: with none
     // named, the harness opens on a default the operator's own settings pick,
     // so there is nothing to check them against. Refused before any I/O.
@@ -255,10 +248,8 @@ Result:
     ]);
     const harnessId = args.harness_id ?? DEFAULT_HARNESS_ID;
     const caller = await resolveFlockctlSpawnCaller({
-      actor: ctx.actor,
-      fromAgent: ctx.fromAgent,
+      ...ctx,
       parentSessionId: args.parent_session_id,
-      sessionToken: args.session_token,
     });
     const parentSessionId = caller.parentSessionId;
     // A child hangs under its parent's row, so a parent that is gone or put
@@ -299,12 +290,15 @@ Result:
     // Enforced after validation resolved the target persona (the named
     // allowlist needs to know WHO is being started) and before anything is
     // created, so a refusal still costs nothing to roll back.
-    enforceFlockctlSpawnAcl({
-      actor: caller.actor,
-      verb: "create",
-      targetLayer: "worker",
-      targetPersona: persona,
-    });
+    const checkSpawn = () =>
+      enforceFlockctlSpawnAcl({
+        principal: ctx.principal,
+        parentSessionId,
+        verb: "create",
+        targetLayer: "worker",
+        targetPersona: persona,
+      });
+    checkSpawn();
     // Soft validation: the model, its effort and fast mode are refused only
     // when the harness's model list is known and says no.
     const selection = resolveRequestedModelSelection({
@@ -341,6 +335,8 @@ Result:
           `Project "${project?.id}" creates a branch or worktree for each new chat; pass --startup-name <name>.`,
         );
       }
+      await ctx.recheck?.();
+      checkSpawn();
       workspacePlan = await planProjectChatWorkspaces(project, startupName);
     } else if (startupName) {
       throw new CommandError(
@@ -373,6 +369,8 @@ Result:
       // and they become the chat's intent, so a model that turns a value down
       // keeps it and shows a notice instead of silently running at something
       // else. The selection was checked above; creation trusts it.
+      await ctx.recheck?.();
+      checkSpawn();
       session = await useChatSessionStore.getState().createSession({
         workingDir,
         projectId: args.project_id,
@@ -406,6 +404,7 @@ Result:
           import("@/shared/api/acpApi"),
           import("@/features/chat/hooks/useComputerUse"),
         ]);
+      await ctx.recheck?.();
       const state = await setComputerUse(session.id, true);
       computerUseEnabled = state.enabled;
       notifyComputerUseChanged(session.id, state.enabled);
@@ -423,6 +422,7 @@ Result:
       personaId: persona?.id,
       task: args.prompt.slice(0, 200),
     });
+    await ctx.recheck?.();
     const accepted = acceptFirstSend(
       session.id,
       createDeferredQueuedMessagePayload({

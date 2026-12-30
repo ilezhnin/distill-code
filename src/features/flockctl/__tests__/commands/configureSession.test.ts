@@ -126,7 +126,7 @@ function configure(args: Record<string, unknown>) {
   return dispatchCommand(
     "sessions",
     { action: "configure", session_id: SESSION_ID, ...args },
-    {},
+    { principal: { kind: "operator" } },
   ) as Promise<Record<string, unknown>>;
 }
 
@@ -183,6 +183,44 @@ describe("flockctl session configure --model-id", () => {
     mocks.setComputerUse.mockImplementation(
       async (_sessionId: string, enabled: boolean) => ({ enabled }),
     );
+  });
+
+  it("audit_f3_regression blocks a delayed mixed desktop enable before applying any settings", async () => {
+    seedSession("claude-opus-5-6");
+    const before = selectionState();
+    const permission = deferred<undefined>();
+    const attempt = dispatchCommand(
+      "sessions",
+      {
+        action: "configure",
+        session_id: SESSION_ID,
+        computer_use: "on",
+        model_id: "claude-sonnet-5-6",
+        effort: "high",
+      },
+      {
+        viaBroker: true,
+        requestId: "pending",
+        principal: { kind: "agent", sessionId: SESSION_ID },
+        recheck: () => permission.promise,
+      },
+    );
+    permission.resolve(undefined);
+    await expect(attempt).rejects.toMatchObject({
+      code: "session_not_allowed",
+    });
+    expect(selectionState()).toEqual(before);
+    expect(mocks.setComputerUse).not.toHaveBeenCalled();
+    expect(mocks.acpPrepareSession).not.toHaveBeenCalled();
+    expect(mocks.acpApplySessionRunSettings).not.toHaveBeenCalled();
+  });
+
+  it("audit_f3_control lets the operator enable computer use on the idle session", async () => {
+    seedSession("claude-opus-5-6");
+    await expect(configure({ computer_use: "on" })).resolves.toMatchObject({
+      computer_use: true,
+    });
+    expect(mocks.setComputerUse).toHaveBeenCalledTimes(1);
   });
 
   it("moves the session to the model over ACP and answers with it", async () => {

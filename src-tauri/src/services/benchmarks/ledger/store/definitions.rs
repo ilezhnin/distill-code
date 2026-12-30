@@ -27,6 +27,7 @@ fn manifest_summary_sql(column: &str) -> String {
         'environment',json_object(
             'authoredBy',json(CASE WHEN json_type(@,'$.environment.authoredBy')='array' THEN (SELECT json_group_array(json_object('providerId',json_extract(a.value,'$.providerId'),'modelId',json_extract(a.value,'$.modelId'),'effort',json_extract(a.value,'$.effort'))) FROM json_each(@,'$.environment.authoredBy') a WHERE a.type='object' AND json_type(a.value,'$.providerId')='text' AND json_type(a.value,'$.modelId')='text' AND json_type(a.value,'$.effort') IN ('text','null')) END),
             'splitGroup',CASE WHEN json_type(@,'$.environment.splitGroup')='text' THEN json_extract(@,'$.environment.splitGroup') END,
+            'judgeSamples',CASE WHEN json_type(@,'$.environment.judgeSamples')='integer' THEN json_extract(@,'$.environment.judgeSamples') END,
             'judgePanel',json(CASE WHEN json_type(@,'$.environment.judgePanel.judges')='array' THEN json_object('judges',json((SELECT json_group_array(json_object('providerId',json_extract(j.value,'$.providerId'),'modelId',json_extract(j.value,'$.modelId'),'effort',json_extract(j.value,'$.effort'))) FROM json_each(@,'$.environment.judgePanel.judges') j))) WHEN json_type(@,'$.environment.judgePanel')='object' THEN json_object() END),
             'generator',json(CASE WHEN json_type(@,'$.environment.generator.family')='text' THEN json_object('family',json_extract(@,'$.environment.generator.family')) END)))";
     SQL.replace('@', column)
@@ -404,6 +405,10 @@ impl Store {
     /// A published version, its manifest parsed once: the small columns are
     /// read every time, and the cached copy is used while they all match.
     pub async fn version_shared(&self, id: &str) -> Result<Arc<BenchmarkVersion>> {
+        #[cfg(test)]
+        self.parsed
+            .version_metadata_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let r=sqlx::query("SELECT definition_id,content_hash,published_at,carries_from FROM benchmark_versions WHERE id=?").bind(id).fetch_optional(&self.pool).await?.ok_or_else(||BenchmarkError::new("validation","Published version not found"))?;
         let (definition_id, content_hash, published_at, carries_from): (
             String,

@@ -1,20 +1,12 @@
-import type { Binding, Channel, Curve, Node, Pose, Track } from "../contract";
+import {
+  type Binding,
+  type Curve,
+  limits,
+  type Node,
+  type Pose,
+  type Track,
+} from "../contract";
 
-const limits: Record<Channel, number> = {
-  tx: 8192,
-  ty: 8192,
-  dy: 8192,
-  ux: 4,
-  uy: 4,
-  angle: 36000,
-  tiltX: 36000,
-  turnY: 36000,
-  innerX: 36000,
-  sx: 10,
-  sy: 10,
-  skewX: 75,
-  opacity: 1,
-};
 export const radians = Math.PI / 180;
 
 export function strength(node: Node, intensity: number) {

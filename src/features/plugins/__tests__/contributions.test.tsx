@@ -52,6 +52,75 @@ describe("plugin contributions", () => {
     resetPluginStore();
   });
 
+  it("audit_m_2_regression shows account-filtered host context even without a contributed pill", () => {
+    const plugin = samplePlugin();
+    plugin.contributions.statusPills = [];
+    const context = {
+      pluginId: plugin.id,
+      revision: "one",
+      state: "active" as const,
+      includedBlocks: 2,
+      includedChars: 34,
+      withheld: true,
+    };
+    renderWithProviders(<PluginStatusPills sessionId="chat-1" />);
+    apply(
+      sampleSnapshot({
+        plugins: [plugin],
+        contextByChat: { "chat-1": context },
+      }),
+    );
+    expect(
+      screen.getByText(/Sample Plugin.*2 blocks, 34 characters.*withheld/),
+    ).toBeVisible();
+    apply(
+      sampleSnapshot({
+        plugins: [plugin],
+        contextByChat: {
+          "chat-1": {
+            ...context,
+            state: "withheld",
+            includedBlocks: 0,
+            includedChars: 0,
+          },
+        },
+      }),
+    );
+    expect(screen.getByText(/Context withheld for this account/)).toBeVisible();
+    expect(screen.queryByText(/2 blocks, 34 characters/)).toBeNull();
+    apply(sampleSnapshot());
+    expect(screen.queryByText(/Context withheld/)).toBeNull();
+  });
+
+  it("audit_m_2_control never claims prompt content for an empty or unrelated chat", () => {
+    renderWithProviders(<PluginStatusPills sessionId="chat-1" />);
+    const empty = {
+      pluginId: "sample-plugin",
+      revision: "two",
+      state: "empty" as const,
+      includedBlocks: 0,
+      includedChars: 0,
+      withheld: false,
+    };
+    apply(
+      sampleSnapshot({
+        contextByChat: {
+          "chat-1": empty,
+          "chat-2": {
+            ...empty,
+            state: "active",
+            includedBlocks: 1,
+            includedChars: 7,
+          },
+        },
+      }),
+    );
+    expect(screen.getByText(/Sample Plugin.*No context yet/)).toBeVisible();
+    expect(screen.queryByText(/characters/)).toBeNull();
+    apply(sampleSnapshot());
+    expect(screen.queryByText(/No context yet/)).toBeNull();
+  });
+
   describe("PluginChatToolbarToggles", () => {
     it("draws one switch per descriptor of each running plugin", () => {
       renderWithProviders(<PluginChatToolbarToggles sessionId="chat-1" />);

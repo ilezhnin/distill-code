@@ -1,11 +1,12 @@
 // What a run plan owes, counted the way `preview_run` counts it before the
 // service admits the plan.
+import { useLayoutEffect, useRef } from "react";
 import type {
   BenchmarkManifestSummary,
   BenchmarkVersionSummary,
 } from "../types";
 
-/** Judge calls reserved per judged case (runner::MAX_JUDGES). */
+/** Seats reserved per ordinary panel (runner::MAX_JUDGES). */
 export const JUDGE_CALLS = 3;
 
 type JudgedCase = Pick<BenchmarkManifestSummary, "evaluator" | "environment">;
@@ -35,9 +36,24 @@ export function hasOptionalPanel({
 
 /** The service reserves the declared seats under either policy. */
 export function judgeCalls(draft: JudgedCase): number {
-  return draft.evaluator.kind === "rubric"
-    ? (declaredSeats(draft) ?? JUDGE_CALLS)
-    : 0;
+  const environment = draft.environment;
+  const rubric = draft.evaluator.kind === "rubric";
+  if (environment && typeof environment === "object") {
+    if ("judgeSamples" in environment) {
+      const samples = environment.judgeSamples;
+      if (
+        !rubric ||
+        (samples !== 1 && samples !== 3) ||
+        "judgePanel" in environment ||
+        "criticalChecks" in environment ||
+        "requiredMotion" in environment
+      )
+        return NaN;
+      return JUDGE_CALLS * samples;
+    }
+    if ("judgePanel" in environment) return declaredSeats(draft) ?? NaN;
+  }
+  return rubric ? JUDGE_CALLS : 0;
 }
 
 /**
@@ -81,12 +97,38 @@ export function runWindowOpen(run: RunWindow, now: number): boolean {
  */
 export function plannedTurns(
   versions: readonly BenchmarkVersionSummary[],
+  configurations = 1,
+  repetitions = 1,
 ): number {
-  return versions.reduce(
-    (total, version) =>
-      total +
-      (version.manifest.workflow?.steps.length ?? 1) +
-      judgeCalls(version.manifest),
-    0,
-  );
+  const turns =
+    versions.reduce(
+      (total, version) =>
+        total +
+        (version.manifest.workflow?.steps.length ?? 1) +
+        judgeCalls(version.manifest),
+      0,
+    ) *
+    configurations *
+    repetitions;
+  return validExecutionCount(turns) ? turns : NaN;
+}
+
+export function validExecutionCount(count: number): boolean {
+  return Number.isInteger(count) && count >= 0 && count <= 0xffff_ffff;
+}
+
+/** A preview expires on a changed plan or unmount, even if the same
+ * settings return while the native check is pending. */
+export function usePreviewGuard(signature: string) {
+  const active = useRef<{ signature: string } | null>(null);
+  useLayoutEffect(() => {
+    active.current = { signature };
+    return () => {
+      active.current = null;
+    };
+  }, [signature]);
+  return () => {
+    const checked = active.current;
+    return () => checked !== null && checked === active.current;
+  };
 }

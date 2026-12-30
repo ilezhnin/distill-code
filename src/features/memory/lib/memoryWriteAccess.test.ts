@@ -5,6 +5,7 @@
  * nothing about is an ordinary operator chat and must keep writing — the
  * manual checklist's C-scenarios depend on it.
  */
+import { usePluginStore } from "@/features/plugins/stores/pluginStore";
 import { describe, expect, it } from "vitest";
 
 import type { SessionNode } from "@/features/conductor/types";
@@ -104,6 +105,9 @@ describe("sessionMemoryWriteAccess", () => {
         },
       ],
     });
+    usePluginStore.setState({ loadState: "loading" });
+    expect(sessionMemoryWriteAccess("chat").allowed).toBe(false);
+    usePluginStore.setState({ loadState: "ready" });
     expect(sessionMemoryWriteAccess("chat")).toEqual({ allowed: true });
     expect(sessionMemoryWriteAccess("agent-chat")).toEqual({
       allowed: false,

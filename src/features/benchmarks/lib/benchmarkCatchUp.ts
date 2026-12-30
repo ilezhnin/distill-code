@@ -55,30 +55,45 @@ export function executionProfileOf(manifest: {
     : "native_text";
 }
 
-/** The row's model, effort, fast mode and billing, pinned to today's runtime. */
+/** Inventory groups a model's profiles, but keeps accounts and moving aliases distinct. */
+export function inventoryKey(c: Configuration): string {
+  return JSON.stringify([
+    c.providerId,
+    c.accountId,
+    c.modelId,
+    onMovingAlias(c) ? (c.modelName ?? null) : null,
+    c.billingMode,
+  ]);
+}
+
+/** The row's model, effort and billing, pinned to today's runtime. */
 export function resolveCatchUpConfiguration(
   row: Configuration,
   inventory: InventoryModel[],
 ): CatchUpResolution {
+  if (row.fastMode) return { issue: "changed" };
   const profile = executionProfile(row.executionProfile);
   const offered = (modelId: string) =>
     inventory.find(
       (entry) =>
+        entry.configuration.providerId === row.providerId &&
+        entry.configuration.accountId === row.accountId &&
         entry.configuration.modelId === modelId &&
         entry.configuration.executionProfile === profile,
     );
-  const model = offered(row.modelId);
+  const key = inventoryKey(row);
+  const model = inventory.find(
+    (entry) =>
+      entry.configuration.executionProfile === profile &&
+      inventoryKey(entry.configuration) === key,
+  );
   if (!model) {
+    const listed = offered(row.modelId);
+    if (listed && listed.configuration.billingMode !== row.billingMode)
+      return { issue: "changed" };
     const base = variantBaseModelId(row.modelId);
     return { issue: base && offered(base) ? "variantMissing" : "missing" };
   }
-  // A moving alias under another name serves another model now, which is
-  // another row: the row's own model cannot run again.
-  if (
-    onMovingAlias(row) &&
-    (model.configuration.modelName ?? null) !== (row.modelName ?? null)
-  )
-    return { issue: "missing" };
   // Listed but blocked, for example while a changed runtime awaits verification.
   if (!model.available)
     return { issue: "unavailable", reason: model.reason ?? null };
@@ -91,8 +106,7 @@ export function resolveCatchUpConfiguration(
     (effort
       ? !model.efforts.includes(effort)
       : explicitEfforts(model.efforts).length > 0) ||
-    (row.fastMode === true && !model.supportsFastMode) ||
-    model.configuration.billingMode !== row.billingMode
+    model.configuration.fastMode === true
   )
     return { issue: "changed" };
   const fastMode = model.supportsFastMode ? (row.fastMode ?? null) : null;
@@ -105,14 +119,7 @@ export function resolveCatchUpConfiguration(
     inventoryRevision: model.configuration.inventoryRevision,
     modelName: model.configuration.modelName ?? row.modelName ?? null,
   };
-  configuration.id = [
-    configuration.providerId,
-    configuration.accountId ?? "",
-    configuration.modelId,
-    configuration.effort ?? "",
-    configuration.fastMode ?? "",
-    configuration.executionProfile,
-  ].join(":");
+  configuration.id = JSON.stringify([key, effort, fastMode, profile]);
   return { configuration };
 }
 

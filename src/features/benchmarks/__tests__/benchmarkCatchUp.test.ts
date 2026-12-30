@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   catchUpCases,
+  inventoryKey,
   requests,
   resolveCatchUpConfiguration,
   stalePin,
@@ -35,7 +36,7 @@ describe("catch-up configuration", () => {
     const row = { ...configuration, inventoryRevision: "runtime-then" };
     expect(pinned(row)).toEqual({
       ...configuration,
-      id: "claude-acp:account-1:model-1:high:false:native_text",
+      id: JSON.stringify([inventoryKey(row), "high", false, "native_text"]),
       inventoryRevision: "runtime-now",
     });
   });
@@ -343,4 +344,33 @@ describe("stalePin", () => {
     // A model the inventory lost is another problem, said elsewhere.
     expect(stalePin(configuration, [])).toBe(false);
   });
+});
+
+it("refuses historic fast measurements even when the model supports them", () => {
+  expect(
+    resolveCatchUpConfiguration({ ...configuration, fastMode: true }, [
+      current,
+    ]),
+  ).toEqual({ issue: "changed" });
+});
+
+it("never borrows a pin from another account or billing profile", () => {
+  const others = [
+    { accountId: "other" },
+    { providerId: "other" },
+    { billingMode: "api" },
+  ].map((change) => ({
+    ...current,
+    configuration: {
+      ...current.configuration,
+      ...change,
+      inventoryRevision: "foreign",
+    },
+  }));
+  expect(pinned(configuration, [...others, current]).inventoryRevision).toBe(
+    "runtime-now",
+  );
+  expect(resolveCatchUpConfiguration(configuration, others)).not.toHaveProperty(
+    "configuration",
+  );
 });

@@ -187,3 +187,12 @@ export interface StructuredReport {
 }
 
 export const DEFAULT_ORCHESTRATOR_NAME = "Atlas";
+
+/** App measurements are independent of worker claims. Checked includes missing. */
+export interface WaveArtifactFacts {
+  checked: number;
+  missing: readonly string[];
+  unknown?: readonly string[];
+  excluded?: readonly string[];
+  source?: "native";
+}

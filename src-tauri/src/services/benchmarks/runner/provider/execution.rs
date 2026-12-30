@@ -592,6 +592,9 @@ impl ExecutionBackend for NativeBackend {
         Box::pin(async move {
             let id = attempt.id.clone();
             let evidence = ordinary_judging::for_attempt(store, &attempt, version).await?;
+            if matches!(evidence, JudgeEvidence::SelectorAttempt) {
+                selector_judging::require_frozen_answer(store, &attempt).await?;
+            }
             judge_watchdog::prepare(
                 store,
                 &id,
@@ -1043,7 +1046,7 @@ impl ExecutionBackend for NativeBackend {
             attempt.phase = "dispatching".into();
             if *cancel.borrow()
                 || !matches!(
-                    store.run(&attempt.run_id).await?.state.as_str(),
+                    store.run_state(&attempt.run_id).await?.as_str(),
                     "running" | "pausing"
                 )
             {
@@ -1205,6 +1208,22 @@ impl ExecutionBackend for NativeBackend {
                     .is_some_and(|outcome| !matches!(outcome, "interrupted" | "dispatch_uncertain"))
             {
                 clean_sealed(&mut cleanup, |id| async move { sandbox::clean(&id).await }).await;
+                if matches!(
+                    attempt.outcome.as_deref(),
+                    Some("completed" | "pending_review" | "evaluation_error")
+                ) {
+                    let lock = crate::services::benchmarks::evaluation_lock(&attempt.id);
+                    let _guard = lock.lock().await;
+                    store.require_unheld(&attempt.id).await?;
+                    let request = store.run_request(&attempt.run_id).await?;
+                    if request.judge_policy.is_some()
+                        && request.uses_selector_panel(
+                            &store.version(&attempt.version_id).await?.manifest,
+                        )
+                    {
+                        selector_judging::require_frozen_answer(store, &attempt).await?;
+                    }
+                }
                 return Ok(Some(attempt));
             }
             let host = self
@@ -1515,7 +1534,7 @@ impl NativeBackend {
     ) -> Result<Admitted> {
         if *cancel.borrow()
             || !matches!(
-                store.run(&attempt.run_id).await?.state.as_str(),
+                store.run_state(&attempt.run_id).await?.as_str(),
                 "running" | "pausing"
             )
         {
@@ -1524,8 +1543,16 @@ impl NativeBackend {
                 "Run stopped before preparation",
             ));
         }
-        let run_request = store.run(&attempt.run_id).await?.request;
+        let run_request = store.run_request(&attempt.run_id).await?;
         run_request.require_dispatch_admission(now())?;
+        if attempt.configuration.fast_mode == Some(true)
+            || store.planned_executions(&run_request).await? > run_request.max_executions as usize
+        {
+            return Err(BenchmarkError::new(
+                "validation",
+                "The saved plan cannot dispatch fast mode or exceed its execution budget",
+            ));
+        }
         if requires_browser_runtime(&version.manifest) {
             crate::services::benchmarks::worker::ready_for_attempt().await?;
         }
@@ -1612,7 +1639,7 @@ impl NativeBackend {
         // run moved to another account (quota or sign-in renewal) runs on
         // that account's runtime, which lists that account's models, and
         // records it below.
-        let request = store.run(&attempt.run_id).await?.request;
+        let request = store.run_request(&attempt.run_id).await?;
         // Research workflows have a synthetic root column. It must never
         // masquerade as an account move and waive the selected runtime pin.
         let moved = request.workflow_policy.is_none()

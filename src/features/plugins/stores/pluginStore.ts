@@ -77,6 +77,10 @@ export const NO_STATUS_PILLS: readonly PluginActiveStatusPill[] = [];
 export const NO_ACTION_STATES: readonly PluginActiveMessageAction[] = [];
 
 interface PluginStoreState {
+  snapshotRevision?: string;
+  sidebarLinks: NonNullable<PluginHostSnapshot["sidebarLinks"]>;
+  contextByChat: NonNullable<PluginHostSnapshot["contextByChat"]>;
+  registryErrors: NonNullable<PluginHostSnapshot["registryErrors"]>;
   sidebarOwnedChats: NonNullable<PluginHostSnapshot["sidebarOwnedChats"]>;
   sidebarVisibility: NonNullable<PluginHostSnapshot["sidebarVisibility"]>;
   plugins: readonly PluginInfo[];
@@ -146,7 +150,13 @@ interface PluginStoreActions {
 
 export type PluginStore = PluginStoreState & PluginStoreActions;
 
+let ticket = 0;
+let connection = 0;
 const INITIAL_STATE: PluginStoreState = {
+  snapshotRevision: undefined,
+  sidebarLinks: {},
+  contextByChat: {},
+  registryErrors: [],
   sidebarOwnedChats: {},
   sidebarVisibility: {},
   plugins: NO_PLUGINS,
@@ -274,10 +284,14 @@ export const usePluginStore = create<PluginStore>((set, get) => {
       pending: { ...state.pending, [pluginId]: operation },
       failures: without(state.failures, pluginId),
     }));
+    const active = connection;
+    const revision = get().snapshotRevision;
     try {
       const result = await call();
       set((state) => ({
-        ...apply(state, result),
+        ...(active === connection && revision === state.snapshotRevision
+          ? apply(state, result)
+          : {}),
         pending: without(state.pending, pluginId),
       }));
       return true;
@@ -324,18 +338,16 @@ export const usePluginStore = create<PluginStore>((set, get) => {
     ...INITIAL_STATE,
 
     load: async () => {
+      const read = ++ticket;
       set({ loadState: "loading", loadError: null });
       try {
-        get().applySnapshot(await listPlugins());
+        const snapshot = await listPlugins();
+        if (read !== ticket) return false;
+        get().applySnapshot(snapshot);
         return true;
       } catch (error) {
-        // An unknown state shows no plugin and none of its controls.
+        if (read !== ticket) return false;
         set({
-          plugins: NO_PLUGINS,
-          chatEnabled: {},
-          statusPills: NO_STATUS_PILLS,
-          messageActionStates: NO_ACTION_STATES,
-          historyAuthorities: {},
           loadState: "error",
           loadError: pluginErrorText(error),
         });
@@ -344,8 +356,22 @@ export const usePluginStore = create<PluginStore>((set, get) => {
     },
 
     applySnapshot: (snapshot) => {
+      const prior = get().snapshotRevision;
+      if (
+        prior &&
+        (!snapshot.snapshotRevision ||
+          BigInt(snapshot.snapshotRevision) < BigInt(prior))
+      ) {
+        if (get().loadState === "loading") set({ loadState: "ready" });
+        return;
+      }
+      ++ticket;
       const known = new Set(snapshot.plugins.map((plugin) => plugin.id));
       set((state) => ({
+        snapshotRevision: snapshot.snapshotRevision,
+        contextByChat: snapshot.contextByChat ?? {},
+        sidebarLinks: snapshot.sidebarLinks ?? {},
+        registryErrors: snapshot.registryErrors ?? [],
         plugins: kept(state.plugins, snapshot.plugins),
         chatEnabled: snapshot.chatEnabled,
         statusPills: snapshot.statusPills,
@@ -504,6 +530,8 @@ export const usePluginStore = create<PluginStore>((set, get) => {
 
 /** Puts the store back to its first state. For tests. */
 export function resetPluginStore() {
+  ++ticket;
+  ++connection;
   usePluginStore.setState(INITIAL_STATE);
 }
 
@@ -550,17 +578,28 @@ export function isPluginActiveInChat(
  * called. It listens before it loads, so no change falls between the two.
  */
 export async function startPluginStateSync(): Promise<() => void> {
-  if (usePluginStore.getState().loadState === "idle")
-    usePluginStore.setState({ loadState: "loading" });
-  const unlisten = await onPluginStateChanged((snapshot) =>
-    usePluginStore.getState().applySnapshot(snapshot),
-  ).catch(async (error) => {
-    // The initial read still settles even if event registration failed.
-    await usePluginStore.getState().load();
+  const current = ++connection;
+  ++ticket;
+  usePluginStore.setState({
+    loadState: "loading",
+    snapshotRevision: undefined,
+  });
+  const unlisten = await onPluginStateChanged((snapshot) => {
+    if (current === connection)
+      usePluginStore.getState().applySnapshot(snapshot);
+  }).catch(async (error) => {
+    // A retired listener must not start a newer read on the replacement connection.
+    if (current === connection) await usePluginStore.getState().load();
     throw error;
   });
-  await usePluginStore.getState().load();
-  return unlisten;
+  if (current === connection) await usePluginStore.getState().load();
+  return () => {
+    if (current === connection) {
+      ++ticket;
+      ++connection;
+    }
+    unlisten();
+  };
 }
 
 /** The name people know a plugin by: its manifest's, or else its id. */

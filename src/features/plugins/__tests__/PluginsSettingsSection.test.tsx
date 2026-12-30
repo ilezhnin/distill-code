@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
+import { PluginSidebarVisibilityMenu } from "../ui/PluginSidebarVisibilityDialog";
 import { PluginsSettingsSection } from "../ui/PluginsSettingsSection";
 import {
   loadPluginStrings,
@@ -40,6 +41,8 @@ vi.mock("../api/plugins", async (importOriginal) => ({
   installPluginPackage: vi.fn(),
   setPluginEnabled: vi.fn(),
   rollbackPlugin: vi.fn(),
+  unlockSidebarVisibility: vi.fn(),
+  updateSidebarVisibility: vi.fn(),
   uninstallPlugin: vi.fn(),
   restartPlugin: vi.fn(),
   setPluginSetting: vi.fn(),
@@ -125,7 +128,122 @@ describe("PluginsSettingsSection", () => {
     drop.isOver = false;
   });
 
+  describe("sidebar privacy", () => {
+    async function openPrivacy(locked: boolean) {
+      usePluginStore.setState({
+        sidebarVisibility: {
+          "sample-plugin/shelf": {
+            hiddenIds: ["x"],
+            hasPin: true,
+            revealed: !locked,
+          },
+        },
+      });
+      renderWithProviders(
+        <PluginSidebarVisibilityMenu
+          pluginId="sample-plugin"
+          viewId="shelf"
+          items={[]}
+          onFailure={vi.fn()}
+        />,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "More options" }));
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Hide / Show…" }),
+      );
+      return screen.findByRole("dialog");
+    }
+
+    it("audit_l_3_regression rejects a short replacement PIN and reports the host cooldown without echoing the PIN", async () => {
+      const dialog = await openPrivacy(false);
+      expect(dialog).toHaveTextContent("It does not encrypt chats");
+      const save = screen.getByRole("button", { name: "Save & hide" });
+      const setPin = (value: string) => {
+        for (const label of ["Change PIN (optional)", "Confirm PIN"])
+          fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      };
+      setPin("12345");
+      fireEvent.click(save);
+      expect(await screen.findByRole("alert")).toHaveTextContent("6 to 32");
+      expect(api.updateSidebarVisibility).not.toHaveBeenCalled();
+      vi.mocked(api.updateSidebarVisibility).mockRejectedValueOnce(
+        "Retry in 30 seconds",
+      );
+      setPin("123456");
+      fireEvent.click(save);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Retry in 30 seconds");
+      expect(alert).not.toHaveTextContent("123456");
+      expect(api.updateSidebarVisibility).toHaveBeenCalledExactlyOnceWith(
+        "sample-plugin",
+        "shelf",
+        ["x"],
+        { set: "123456" },
+        false,
+      );
+    });
+
+    it("audit_l_3_control lets the host verify a legacy PIN and retry after a refusal", async () => {
+      await openPrivacy(true);
+      vi.mocked(api.unlockSidebarVisibility)
+        .mockRejectedValueOnce("Retry in 2 seconds")
+        .mockResolvedValueOnce(undefined);
+      const input = screen.getByLabelText("PIN");
+      const show = screen.getByRole("button", { name: "Show hidden" });
+      fireEvent.change(input, { target: { value: "0000" } });
+      fireEvent.click(show);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Retry in 2 seconds");
+      expect(alert).not.toHaveTextContent("0000");
+      fireEvent.change(input, { target: { value: "1234" } });
+      fireEvent.click(show);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(api.unlockSidebarVisibility).toHaveBeenLastCalledWith(
+        "sample-plugin",
+        "shelf",
+        "1234",
+      );
+      expect(api.updateSidebarVisibility).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the list", () => {
+    it("audit_native_15_regression keeps working plugins visible beside an unreadable record", async () => {
+      vi.mocked(api.listPlugins).mockResolvedValueOnce(
+        sampleSnapshot({
+          registryErrors: [
+            {
+              pluginId: "broken",
+              code: "registry_unavailable",
+              retryable: true,
+            },
+          ],
+        }),
+      );
+      vi.mocked(api.restartPlugin).mockResolvedValueOnce(
+        samplePlugin({ id: "broken", name: "Repaired" }),
+      );
+      renderWith([
+        samplePlugin(),
+        samplePlugin({ id: "broken", name: "Repaired" }),
+      ]);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("broken");
+      expect(
+        screen.getByRole("button", { name: "Configure Sample Plugin" }),
+      ).toBeVisible();
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(api.restartPlugin).toHaveBeenCalledExactlyOnceWith("broken"),
+      );
+      expect(
+        await screen.findByRole("button", { name: "Configure Repaired" }),
+      ).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(api.listPlugins).toHaveBeenCalledTimes(2);
+    });
+
     it("says so when nothing is installed", async () => {
       renderWith([]);
       expect(await screen.findByText("No plugins yet")).toBeInTheDocument();
@@ -134,7 +252,7 @@ describe("PluginsSettingsSection", () => {
       ).toBeInTheDocument();
     });
 
-    it("shows why the list could not be read and tries again", async () => {
+    it("audit_native_15_control shows why the list could not be read and tries again", async () => {
       vi.mocked(api.listPlugins).mockRejectedValueOnce("registry is locked");
       renderWithProviders(<PluginsSettingsSection />);
 
@@ -144,10 +262,21 @@ describe("PluginsSettingsSection", () => {
       );
       expect(alert).toHaveTextContent("registry is locked");
 
-      vi.mocked(api.listPlugins).mockResolvedValue(sampleSnapshot());
+      vi.mocked(api.listPlugins).mockResolvedValue(
+        sampleSnapshot({
+          plugins: [
+            samplePlugin(),
+            samplePlugin({ id: "other", name: "Other" }),
+          ],
+        }),
+      );
       fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
 
       expect(await screen.findByText("Sample Plugin")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Configure Other" }),
+      ).toBeVisible();
+      expect(api.restartPlugin).not.toHaveBeenCalled();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 

@@ -1,12 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/features/cron/cronApi", () => ({
+vi.mock(import("@/features/cron/cronApi"), async (original) => ({
+  ...(await original()),
+  approveCronCommand: vi.fn().mockResolvedValue(undefined),
+  cronCommandApproved: vi.fn().mockResolvedValue(true),
   runCronCommand: vi.fn(),
   cancelCronCommand: vi.fn().mockResolvedValue(true),
 }));
 
+import { approveCronCommand, commandApproval } from "@/features/cron/cronApi";
 import {
   createCronJob,
   stopCronSchedulerForTests,
@@ -39,13 +43,14 @@ function renderWithCron() {
 
 describe("CronJobList in BrigadeWaitIndicator", () => {
   beforeEach(() => {
+    vi.mocked(approveCronCommand).mockClear();
     stopCronSchedulerForTests();
     resetCronStoreForTests();
   });
 
   it("renders scheduled cron jobs in the Jobs timeline with working Pause/Resume, Detail, and Stop controls", async () => {
     const user = userEvent.setup();
-    const job = createCronJob({
+    const job = await createCronJob({
       name: "Session archiver (30 min)",
       ownerSessionId: "owner-1",
       schedule: "*/30 * * * *",
@@ -71,8 +76,12 @@ describe("CronJobList in BrigadeWaitIndicator", () => {
       "paused",
     );
 
-    // Resume -> active again
+    // Resume requires a fresh approval for the same job.
     await user.click(screen.getByTestId("cron-job-toggle-pause"));
+    expect(vi.mocked(approveCronCommand).mock.calls).toEqual([
+      [commandApproval(job), undefined],
+      [commandApproval(job), undefined],
+    ]);
     expect(getCronJob(job.id)?.status).toBe("active");
 
     // Click job title -> opens detail drawer
@@ -89,9 +98,43 @@ describe("CronJobList in BrigadeWaitIndicator", () => {
     expect(screen.queryByTestId("cron-job-row")).toBeNull();
   });
 
+  it("keeps a refused resume paused, shows the reason and allows a retry", async () => {
+    const user = userEvent.setup();
+    const job = await createCronJob({
+      name: "Archive",
+      ownerSessionId: "owner-1",
+      schedule: "30m",
+      mode: "command",
+      command: "pwsh -File archive.ps1",
+    });
+    renderWithCron();
+    const toggle = screen.getByTestId("cron-job-toggle-pause");
+    await user.click(toggle);
+    let refuse!: (reason: string) => void;
+    vi.mocked(approveCronCommand).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    await user.click(toggle);
+    expect(toggle).toBeDisabled();
+    await act(async () => refuse("Approval refused"));
+    expect(toggle).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Approval refused",
+    );
+    expect(getCronJob(job.id)).toMatchObject({
+      status: "paused",
+      nextRunAt: null,
+    });
+    await user.click(toggle);
+    expect(getCronJob(job.id)?.status).toBe("active");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("identifies built-in child chat archiving without a script or agent prompt", async () => {
     const user = userEvent.setup();
-    createCronJob({
+    await createCronJob({
       name: "Cleanup",
       ownerSessionId: "owner-1",
       schedule: "30m",
@@ -113,7 +156,7 @@ describe("CronJobList in BrigadeWaitIndicator", () => {
     const user = userEvent.setup();
     const now = Date.now();
     const minute = 60_000;
-    const job = createCronJob({
+    const job = await createCronJob({
       name: "Archive finished child sessions",
       ownerSessionId: "owner-1",
       schedule: "*/15 * * * *",

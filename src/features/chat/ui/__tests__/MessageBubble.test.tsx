@@ -11,12 +11,10 @@ import { useProviderCatalogStore } from "@/features/providers/stores/providerCat
 import type { Message } from "@/shared/types/messages";
 import type { ProviderCatalogEntry } from "@/shared/types/providers";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { inspectLocalTarget, openLocalFileChecked } from "@/shared/api/system";
 import { ArtifactPolicyProvider } from "@/features/chat/hooks/ArtifactPolicyContext";
 import { ConductorTranscriptProvider } from "@/features/conductor/ConductorTranscriptContext";
 import type { SessionNode } from "@/features/conductor/types";
-const mockPathExists = vi.hoisted(() =>
-  vi.fn<(path: string) => Promise<boolean>>(),
-);
 const mockWriteText = vi.fn().mockResolvedValue(undefined);
 const mockToastError = vi.hoisted(() => vi.fn());
 const mockReveal = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -94,7 +92,8 @@ vi.mock("@/shared/api/system", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/shared/api/system")>();
   return {
     ...actual,
-    pathExists: (path: string) => mockPathExists(path),
+    inspectLocalTarget: vi.fn(),
+    openLocalFileChecked: vi.fn(),
     allowAssetDirectories: vi.fn().mockResolvedValue(undefined),
   };
 });
@@ -220,8 +219,8 @@ describe("MessageBubble", () => {
     useProviderCatalogStore.getState().setEntries(providerCatalogEntries);
     vi.mocked(openPath).mockClear();
     vi.mocked(openUrl).mockClear();
-    mockPathExists.mockReset();
-    mockPathExists.mockResolvedValue(false);
+    vi.mocked(inspectLocalTarget).mockReset();
+    vi.mocked(openLocalFileChecked).mockClear();
     mockWriteText.mockClear();
     mockToastError.mockClear();
     mockReveal.mockClear();
@@ -240,8 +239,7 @@ describe("MessageBubble", () => {
     useProviderCatalogStore.getState().reset();
   });
 
-  it("reveals executable attachments through the shared file policy", async () => {
-    mockPathExists.mockResolvedValue(true);
+  async function clickExecutableAttachment() {
     const message = userMessage("Review this attachment", {
       metadata: {
         attachments: [
@@ -261,8 +259,24 @@ describe("MessageBubble", () => {
           '[data-role="message-attachment-tile"]',
         ) as HTMLElement,
       );
-    expect(mockReveal).toHaveBeenCalledWith("E:/work/tool.cmd");
+    expect(inspectLocalTarget).toHaveBeenCalledExactlyOnceWith(
+      "E:/work/tool.cmd",
+    );
+    expect(openLocalFileChecked).not.toHaveBeenCalled();
     expect(openPath).not.toHaveBeenCalled();
+  }
+
+  it("reveals executable attachments through the shared file policy", async () => {
+    vi.mocked(inspectLocalTarget).mockResolvedValue("file");
+    await clickExecutableAttachment();
+    expect(mockReveal).toHaveBeenCalledExactlyOnceWith("E:/work/tool.cmd");
+  });
+
+  it("neither reveals nor opens an attachment when inspection fails", async () => {
+    vi.mocked(inspectLocalTarget).mockRejectedValue(new Error("Unavailable"));
+    await clickExecutableAttachment();
+    expect(mockToastError).toHaveBeenCalledOnce();
+    expect(mockReveal).not.toHaveBeenCalled();
   });
 
   it("asks before opening an untrusted attachment URL", async () => {

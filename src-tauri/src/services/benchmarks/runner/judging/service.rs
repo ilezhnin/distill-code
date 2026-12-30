@@ -104,6 +104,10 @@ impl BenchmarkService {
                                 attempt = saved;
                             }
                         }
+                        if let Err(held) = self.store.require_unheld(&attempt.id).await {
+                            attempt.reason = Some(held.message);
+                            return attempt;
+                        }
                         let error = diagnostics::record(
                             &self.store,
                             &attempt,
@@ -172,6 +176,8 @@ impl BenchmarkService {
         id: &str,
         cancel_rx: watch::Receiver<bool>,
     ) -> Result<()> {
+        let lock = crate::services::benchmarks::evaluation_lock(id);
+        let guard = lock.lock().await;
         let waiting = self.store.attempt(id).await?;
         if waiting.phase != AWAITING_JUDGES {
             return Ok(());
@@ -209,6 +215,11 @@ impl BenchmarkService {
             self.store.save_attempt(&settled).await?;
             return Ok(());
         }
+        let selector = run.request.uses_selector_panel(&version.manifest);
+        if selector {
+            require_frozen_answer(&self.store, &waiting).await?;
+        }
+        drop(guard);
         let judge_budget = self.judge_budget(run, &version).await;
         let mut attempt = waiting.clone();
         attempt.reason = None;
@@ -221,8 +232,10 @@ impl BenchmarkService {
         }
         // The queue's watchdog marks a waiting answer from its own read of it,
         // under this lock: a verdict saved between the two would be lost.
-        let lock = crate::services::benchmarks::evaluation_lock(id);
         let _guard = lock.lock().await;
+        if selector {
+            require_frozen_answer(&self.store, &judged).await?;
+        }
         // A panel still waiting on busy judges records nothing new.
         if serde_json::to_value(&judged)? != serde_json::to_value(&waiting)? {
             self.store.save_attempt(&judged).await?;
@@ -267,6 +280,9 @@ impl BenchmarkService {
             let Ok(_guard) = lock.try_lock() else {
                 continue;
             };
+            if self.store.evidence_hold(&id).await?.is_some() {
+                continue;
+            }
             let attempt = self.store.attempt(&id).await?;
             let attempt = self.backend.reconcile_judges(&self.store, attempt).await?;
             self.store.save_attempt(&attempt).await?;

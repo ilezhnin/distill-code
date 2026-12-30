@@ -2,7 +2,7 @@ import { z } from "zod/v4";
 
 import { MAX_MONITOR_SILENCE_MINUTES } from "@/features/conductor/monitorJobs";
 import { FLOCKCTL_BOUNDS } from "../helpers";
-import { defineCommand } from "../types";
+import { CommandError, defineCommand } from "../types";
 
 /** The largest value a CLI number flag carries (clap parses them as u32). */
 const U32_MAX = 4_294_967_295;
@@ -143,7 +143,7 @@ Result:
   ended keeps the state it ended in. The first report of a job is refused
   with session_not_found when --session-id names no session.`,
   schema: reportJobSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [
       { getMonitorJobs, recordMonitorJobReport },
       { loadSessionForFlockctl, requireSession },
@@ -157,6 +157,25 @@ Result:
     if (!getMonitorJobs()[args.job_id]) {
       await loadSessionForFlockctl(args.session_id);
       requireSession(args.session_id);
+    }
+    await ctx.recheck?.();
+    const existing = getMonitorJobs()[args.job_id];
+    if (
+      (ctx.principal?.kind === "agent" &&
+        ctx.principal.sessionId !== args.session_id) ||
+      (existing &&
+        (existing.ownerSessionId !== args.session_id ||
+          existing.stateKey !== args.state_key ||
+          existing.monitorPid !== args.monitor_pid ||
+          existing.startedAt !== args.started_at * 1000 ||
+          (existing.producerPid !== undefined &&
+            args.producer_pid !== undefined &&
+            existing.producerPid !== args.producer_pid)))
+    ) {
+      throw new CommandError(
+        "session_not_allowed",
+        "Monitor job identity does not match its registration.",
+      );
     }
     const job = recordMonitorJobReport({
       jobId: args.job_id,

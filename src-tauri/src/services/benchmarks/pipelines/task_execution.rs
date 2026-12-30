@@ -392,7 +392,9 @@ pub struct ArtifactFacts {
     /// Those of the checked paths absent from the final sealed tree.
     pub missing: Vec<String>,
     /// Reported paths that cannot name a file in the copy (URIs, outside paths).
-    pub unchecked: usize,
+    pub excluded: Vec<String>,
+    pub binding_id: String,
+    pub lineage: String,
     /// Files the cumulative patch changes relative to the published snapshot.
     pub changed_files: usize,
     pub after_tree: String,
@@ -400,6 +402,31 @@ pub struct ArtifactFacts {
 
 const MAX_ARTIFACT_FACT_PATHS: usize = 40;
 const ARTIFACT_FACTS_DEADLINE_MS: u64 = 60_000;
+
+fn valid_artifact_batch(paths: &[String]) -> bool {
+    paths.len() <= MAX_ARTIFACT_FACT_PATHS && paths.iter().all(|path| path.len() <= 4096)
+}
+
+fn check_artifact_paths(
+    paths: Vec<String>,
+    files: &BTreeSet<String>,
+) -> (usize, Vec<String>, Vec<String>) {
+    let mut checked = 0;
+    let mut excluded = vec![];
+    let mut missing = vec![];
+    for reported in paths {
+        match repository::workspace_relative(&reported) {
+            Some(path) => {
+                checked += 1;
+                if !files.contains(&path) {
+                    missing.push(reported);
+                }
+            }
+            None => excluded.push(reported),
+        }
+    }
+    (checked, missing, excluded)
+}
 
 impl BenchmarkService {
     /// Checks reported paths against the final tree of this task's sealed
@@ -410,7 +437,7 @@ impl BenchmarkService {
         id: &str,
         paths: Vec<String>,
     ) -> Result<ArtifactFacts> {
-        if paths.len() > MAX_ARTIFACT_FACT_PATHS || paths.iter().any(|path| path.len() > 4096) {
+        if !valid_artifact_batch(&paths) {
             return Err(invalid("Too many or too long artifact paths"));
         }
         let binding = self.store.task_binding(id).await?;
@@ -452,24 +479,14 @@ impl BenchmarkService {
             (now() as u64).saturating_add(ARTIFACT_FACTS_DEADLINE_MS),
         )
         .await?;
-        let mut checked = 0;
-        let mut unchecked = 0;
-        let mut missing = vec![];
-        for reported in paths {
-            match repository::workspace_relative(&reported) {
-                Some(path) => {
-                    checked += 1;
-                    if !files.contains(&path) {
-                        missing.push(reported);
-                    }
-                }
-                None => unchecked += 1,
-            }
-        }
+        let (checked, missing, excluded) = check_artifact_paths(paths, &files);
         Ok(ArtifactFacts {
             checked,
             missing,
-            unchecked,
+            excluded,
+            binding_id: binding.id,
+            // task_binding verified this hash over the task, snapshot and v2 lineage.
+            lineage: binding.context_hash,
             changed_files: result
                 .artifact
                 .patch
@@ -1105,6 +1122,62 @@ impl BenchmarkService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn audit_fe_01_regression() {
+        let paths: Vec<_> = (1..=81).map(|i| format!("src/file{i}.ts")).collect();
+        let mut files: BTreeSet<_> = paths.iter().cloned().collect();
+        files.remove("src/file41.ts");
+        assert!(!valid_artifact_batch(&paths[..41]));
+        assert!(!valid_artifact_batch(&["😀".repeat(1025)]));
+        let mut missing = Vec::new();
+        for batch in paths.chunks(40) {
+            assert!(valid_artifact_batch(batch));
+            let (checked, absent, excluded) = check_artifact_paths(batch.to_vec(), &files);
+            assert_eq!(checked, batch.len());
+            assert!(excluded.is_empty());
+            missing.extend(absent);
+        }
+        assert_eq!(missing, ["src/file41.ts"]);
+    }
+
+    #[test]
+    fn audit_fe_01_control() {
+        let files: BTreeSet<_> = (1..=81).map(|i| format!("src/file{i}.ts")).collect();
+        let paths: Vec<_> = files.iter().map(|p| format!("/workspace/{p}:7")).collect();
+        assert!(valid_artifact_batch(&["😀".repeat(1024)]));
+        for batch in paths.chunks(40) {
+            assert!(valid_artifact_batch(batch));
+            assert_eq!(
+                check_artifact_paths(batch.to_vec(), &files),
+                (batch.len(), vec![], vec![])
+            );
+        }
+    }
+
+    #[test]
+    fn audit_fe_02_sealed_reply_identifies_the_tree_and_exclusions() {
+        let (checked, missing, excluded) = check_artifact_paths(
+            vec!["found.ts".into(), "missing.ts".into(), "../other".into()],
+            &BTreeSet::from(["found.ts".to_string()]),
+        );
+        let facts = ArtifactFacts {
+            checked,
+            missing,
+            excluded,
+            binding_id: "task".into(),
+            lineage: "context".into(),
+            changed_files: 3,
+            after_tree: "tree".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(facts).unwrap(),
+            serde_json::json!({
+                "checked":2,"missing":["missing.ts"],"excluded":["../other"],
+                "bindingId":"task","lineage":"context","changedFiles":3,"afterTree":"tree"
+            })
+        );
+    }
+
     fn row() -> InventoryModel {
         InventoryModel {
             configuration: Configuration {

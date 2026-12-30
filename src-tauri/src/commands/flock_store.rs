@@ -289,6 +289,12 @@ fn write_full_document(
 }
 
 fn write_document_at(target: &Path, contents: &str) -> Result<(), String> {
+    if contents.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(format!(
+            "Cannot write '{}': the document is {} bytes, above the {MAX_DOCUMENT_BYTES} byte limit",
+            target.display(), contents.len()
+        ));
+    }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("Cannot create '{}': {error}", parent.display()))?;
@@ -397,6 +403,42 @@ mod tests {
 
     fn temp() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    fn check_write_boundary(extra: usize) {
+        let dir = temp();
+        let file = dir.path().join("ledger.json");
+        let base = r#"{"sessions":{"a":"\u00e9"}}"#;
+        let patch = r#"{"sessions":{"b":""}}"#;
+        let merged = r#"{"sessions":{"a":"\u00e9","b":""}}"#;
+        let filler = "x".repeat(MAX_DOCUMENT_BYTES as usize + extra - merged.len() - 2);
+        let fill = |s: &str| s.replace("\"\"", &format!("\"{filler}\u{e9}\""));
+        let full = fill(merged);
+        for partial in [false, true] {
+            write_document_at(&file, base).unwrap();
+            let result = if partial {
+                write_usage_patch(&file, &document_digest(base), &fill(patch)).map(|_| ())
+            } else {
+                write_full_document(&file, full.clone(), None)
+            };
+            if extra == 0 {
+                result.unwrap();
+                assert!(read_document_capped(&file).unwrap().unwrap() == full);
+            } else {
+                assert!(result.unwrap_err().contains("limit"));
+                assert_eq!(read_document_capped(&file).unwrap().unwrap(), base);
+            }
+        }
+    }
+
+    #[test]
+    fn audit_native_17_regression() {
+        check_write_boundary(1);
+    }
+
+    #[test]
+    fn audit_native_17_control() {
+        check_write_boundary(0);
     }
 
     #[test]

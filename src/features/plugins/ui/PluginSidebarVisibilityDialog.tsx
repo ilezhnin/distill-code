@@ -132,7 +132,7 @@ function PluginSidebarVisibilityDialog({
       }
       const next = pin.trim();
       if (!remove && (pin || confirm)) {
-        if (Array.from(next).length < 4 || Array.from(next).length > 32)
+        if (Array.from(next).length < 6 || Array.from(next).length > 32)
           return setFailure(t("privacy.length"));
         if (next !== confirm.trim()) return setFailure(t("privacy.mismatch"));
       }

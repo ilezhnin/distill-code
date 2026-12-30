@@ -216,6 +216,9 @@ fn build_js(cmd: &TestCommand, request_id: u64) -> Result<String, String> {
     let inner_js = match cmd.action.as_str() {
         "snapshot" => r#"
             (function() {
+                for (const el of document.querySelectorAll('[data-tid]')) {
+                    el.removeAttribute('data-tid');
+                }
                 const result = [];
                 let eIdx = 0;
                 let tIdx = 0;
@@ -240,7 +243,7 @@ fn build_js(cmd: &TestCommand, request_id: u64) -> Result<String, String> {
                         const indent = '  '.repeat(depth);
                         const tagLower = tag.toLowerCase();
 
-                        if (isInteractive(tag)) {
+                        if (isInteractive(tag) && elVisible(node)) {
                             eIdx++;
                             node.setAttribute('data-tid', 'e' + eIdx);
                             let info = '[e' + eIdx + '] ' + tagLower;
@@ -289,7 +292,12 @@ fn build_js(cmd: &TestCommand, request_id: u64) -> Result<String, String> {
         .to_string(),
         "click" => {
             let sel = cmd.selector.as_deref().unwrap_or("body");
-            with_wait_for(sel, r#"el.click(); return "clicked";"#, timeout_ms)
+            with_wait_for(sel, r#"
+                if (!elVisible(el) || el.matches(':disabled') || el.closest('[inert], [aria-disabled="true"]'))
+                    return "ERROR: element is hidden or disabled: " + sel;
+                el.click();
+                return "clicked";
+            "#, timeout_ms)
         }
         "fill" => {
             let sel = cmd.selector.as_deref().unwrap_or("input");
@@ -372,15 +380,14 @@ fn build_js(cmd: &TestCommand, request_id: u64) -> Result<String, String> {
         }
         "scroll" => {
             let direction = cmd.value.as_deref().unwrap_or("down");
-            match direction {
-                "up" => "window.scrollBy(0, -window.innerHeight); 'scrolled up'".to_string(),
-                "top" => "window.scrollTo(0, 0); 'scrolled to top'".to_string(),
-                "bottom" => {
-                    "window.scrollTo(0, document.body.scrollHeight); 'scrolled to bottom'"
-                        .to_string()
-                }
-                _ => "window.scrollBy(0, window.innerHeight); 'scrolled down'".to_string(),
-            }
+            let (operation, label) = match direction {
+                "up" => ("scrollBy(0, -window.innerHeight)", "up"),
+                "down" => ("scrollBy(0, window.innerHeight)", "down"),
+                "top" => ("scrollTo(0, 0)", "to top"),
+                "bottom" => ("scrollTo(0, document.body.scrollHeight)", "to bottom"),
+                _ => return Err(format!("Unsupported scroll direction: {direction}")),
+            };
+            format!("(window.{operation}, 'scrolled {label}')")
         }
         action => return Err(format!("Unsupported test driver action: {action}")),
     };
@@ -388,12 +395,17 @@ fn build_js(cmd: &TestCommand, request_id: u64) -> Result<String, String> {
     Ok(format!(
         r#"
         (async function() {{
-            try {{
-                const result = await Promise.resolve({inner_js});
-                await window.__TAURI_INTERNALS__.invoke('plugin:app-test-driver|driver_result', {{ requestId: {request_id}, value: String(result) }});
-            }} catch(e) {{
-                await window.__TAURI_INTERNALS__.invoke('plugin:app-test-driver|driver_result', {{ requestId: {request_id}, value: 'ERROR: ' + e.message }});
+            function elVisible(el) {{
+                return el.isConnected && Array.from(el.getClientRects()).some(r => r.width > 0 && r.height > 0)
+                    && el.checkVisibility({{checkOpacity: true, checkVisibilityCSS: true}});
             }}
+            let value;
+            try {{
+                value = String(await Promise.resolve({inner_js}));
+            }} catch(e) {{
+                value = 'ERROR: ' + e.message;
+            }}
+            await window.__TAURI_INTERNALS__.invoke('plugin:app-test-driver|driver_result', {{ requestId: {request_id}, value }});
         }})();
         "#
     ))
@@ -722,6 +734,122 @@ mod tests {
             value: None,
             timeout: None,
         }
+    }
+
+    // Evaluate the actual wrapper, including the callback, in a fresh JS process.
+    fn run_js(script: &str) {
+        let output = std::process::Command::new("node")
+            .args(["-e", script])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn scroll(direction: &str) -> Result<String, String> {
+        let mut cmd = command("test", "scroll");
+        cmd.value = Some(direction.into());
+        build_js(&cmd, 7)
+    }
+
+    #[test]
+    fn audit_native_20_regression() {
+        let mut script = String::from(
+            r#"
+            const assert = require('node:assert/strict');
+            const replies = [];
+            let y = 50;
+            const document = { body: { scrollHeight: 100 } };
+            const window = {
+                innerHeight: 10,
+                scrollBy: (_, dy) => y = Math.min(90, Math.max(0, y + dy)),
+                scrollTo: (_, v) => y = Math.min(90, v),
+                __TAURI_INTERNALS__: { invoke: (_, r) => replies.push(r) }
+            };
+            (async () => {
+        "#,
+        );
+        for (direction, y, message) in [
+            ("down", 60, "down"),
+            ("up", 50, "up"),
+            ("top", 0, "to top"),
+            ("up", 0, "up"),
+            ("bottom", 90, "to bottom"),
+            ("down", 90, "down"),
+        ] {
+            script.push_str(&format!(r#"
+                await {}
+                assert.equal(y, {y});
+                assert.deepEqual(replies.splice(0), [{{requestId: 7, value: "scrolled {message}"}}]);
+            "#,scroll(direction).unwrap()));
+        }
+        script.push_str("})();");
+        run_js(&script);
+    }
+
+    #[test]
+    fn audit_native_20_control() {
+        assert!(scroll("sideways").is_err());
+    }
+
+    fn click_fixture(hide: &str, expected: &str) {
+        let mut click = command("test", "click");
+        click.selector = Some("[data-tid=e1]".into());
+        let snapshot = build_js(&command("test", "snapshot"), 1).unwrap();
+        let click = build_js(&click, 2).unwrap();
+        run_js(&format!(
+            r#"
+            const assert = require('node:assert/strict');
+            const replies = [], clicked = [];
+            const Node = {{ ELEMENT_NODE: 1 }};
+            const window = {{
+                getComputedStyle: el => el,
+                __TAURI_INTERNALS__: {{ invoke: (_, r) => replies.push(r.value) }}
+            }};
+            const element = (tagName, id) => ({{
+                tagName, nodeType: 1, children: [], childNodes: [], isConnected: true,
+                setAttribute(k,v) {{ this[k] = v }}, removeAttribute(k) {{ delete this[k] }},
+                checkVisibility() {{ return this.display !== "none" }},
+                getClientRects() {{ return this.display === 'none' ? [] : [{{width:10,height:10}}] }},
+                matches() {{ return this.disabled }}, closest() {{ return null }},
+                click() {{ clicked.push(id) }}
+            }});
+            const first = element('BUTTON',1), second = element('BUTTON',2);
+            const body = element('BODY',0);
+            body.children = [first,second];
+            const document = {{
+                body, querySelectorAll: () => body.children.filter(el => el['data-tid']),
+                querySelector: () => body.children.find(el => el['data-tid'] === 'e1')
+            }};
+            (async () => {{
+                await {snapshot}
+                assert.equal(first['data-tid'],'e1');
+                first.display = 'none';
+                await {snapshot}
+                assert.equal(first['data-tid'],undefined);
+                assert.equal(second['data-tid'],'e1');
+                {hide}
+                await {click}
+                assert.deepEqual(clicked, {expected});
+                assert.equal(replies.length,3);
+                assert.equal(replies[2].startsWith('ERROR:'), clicked.length === 0);
+            }})();
+        "#
+        ));
+    }
+
+    #[test]
+    fn audit_native_22_regression() {
+        click_fixture("", "[2]");
+    }
+
+    #[test]
+    fn audit_native_22_control() {
+        click_fixture("second.display = 'none';", "[]");
+        click_fixture("second.disabled = true;", "[]");
     }
 
     #[test]

@@ -18,10 +18,14 @@ mod discovery;
 #[cfg(feature = "server")]
 mod server;
 
-pub use discovery::{discovery_file_path, owner_pid_from_discovery_file_name, DISCOVERY_DIR_NAME};
+pub use discovery::{
+    agent_file_path, discovery_file_path, owner_pid_from_discovery_file_name, AGENT_DIR_NAME,
+    DISCOVERY_DIR_NAME,
+};
 
 #[cfg(feature = "server")]
 mod plugin {
+    use crate::bridge::{Authority, Principal};
     use crate::bridge::{Bridge, BridgeError, BridgeRequest, BridgeResult};
     use crate::discovery;
     use crate::server::{
@@ -82,7 +86,8 @@ mod plugin {
         // discovery file describes.
         generation: AtomicU64,
         discovery_base: DiscoveryBase,
-        discovery_file: Mutex<Option<PathBuf>>,
+        discovery_file: Mutex<Vec<PathBuf>>,
+        grants: Mutex<Option<server::GrantStore>>,
     }
 
     impl FlockctlState {
@@ -93,15 +98,55 @@ mod plugin {
                 timeouts: Arc::new(TimeoutStore::new()),
                 generation: AtomicU64::new(0),
                 discovery_base,
-                discovery_file: Mutex::new(None),
+                discovery_file: Mutex::new(Vec::new()),
+                grants: Mutex::new(None),
             }
         }
 
         fn remove_discovery_file(&self) {
-            if let Some(path) = self.discovery_file.lock().unwrap().take() {
+            if let Some(store) = self.grants.lock().unwrap().take() {
+                *store.lock().unwrap() = None;
+            }
+            for path in self.discovery_file.lock().unwrap().drain(..) {
                 discovery::remove_discovery_file(&path);
             }
         }
+    }
+
+    pub fn issue_session_grant<R: Runtime>(
+        app: &AppHandle<R>,
+        session: &str,
+        attachment: &str,
+    ) -> Result<String, String> {
+        let state = app
+            .try_state::<FlockctlState>()
+            .ok_or("Broker unavailable")?;
+        let slot = state.grants.lock().unwrap();
+        let mut store = slot.as_ref().ok_or("Broker stopped")?.lock().unwrap();
+        store
+            .as_mut()
+            .ok_or("Broker stopped")?
+            .issue(session, attachment)
+    }
+
+    pub fn revoke_session_grant<R: Runtime>(app: &AppHandle<R>, session: &str) {
+        if let Some(state) = app.try_state::<FlockctlState>() {
+            if let Some(store) = state.grants.lock().unwrap().as_ref() {
+                if let Some(grants) = store.lock().unwrap().as_mut() {
+                    grants.revoke(session);
+                }
+            }
+        }
+    }
+
+    pub fn checked_request<R: Runtime>(
+        app: &AppHandle<R>,
+        id: &str,
+    ) -> Result<(Principal, String, serde_json::Value), String> {
+        app.try_state::<FlockctlState>()
+            .ok_or("Broker unavailable")?
+            .bridge
+            .checked(id)
     }
 
     /// Dispatch an app command through the same renderer registry that backs
@@ -125,10 +170,7 @@ mod plugin {
             command,
             args,
             timeout_ms: timeout.as_millis() as u64,
-            // App-internal dispatches (deep links) are the operator acting,
-            // not an agent session — anonymous by construction.
-            actor: None,
-            agent: false,
+            authority: Authority::internal(),
         };
         resolve_dispatch_result(state.bridge.dispatch(&app, req, timeout).await)
     }
@@ -169,13 +211,7 @@ mod plugin {
         let pid = std::process::id();
         let path = discovery::discovery_file_path(&base_dir, pid);
         let generation = state.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        // A new token for every start: 244 random bits from the OS, known
-        // to whoever can read the discovery file and to nobody else.
-        let token = format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        );
+        let token = hex::encode(server::random::<32>()?);
         // Each server gets its own semaphore: graceful shutdown lets the
         // previous server's in-flight handlers outlive `stop`, and their
         // permits must release slots on that dead instance, not free up (and
@@ -189,7 +225,8 @@ mod plugin {
             Arc::new(tokio::sync::Semaphore::new(IN_FLIGHT_LIMIT)),
             generation,
             token.clone(),
-        ));
+        )?);
+        let grants = ctx.grants.clone();
         let handle = server::start_server(ctx)
             .await
             .map_err(|err| format!("failed to start flockctl server: {err}"))?;
@@ -197,13 +234,22 @@ mod plugin {
 
         // A failed write means a failed start, for the same reason.
         if let Err(err) = discovery::write_discovery_file(&path, port, pid, generation, &token) {
+            *grants.lock().unwrap() = None;
             handle.shutdown();
             return Err(format!(
                 "failed to write flockctl discovery file {}: {err}",
                 path.display()
             ));
         }
-        *state.discovery_file.lock().unwrap() = Some(path);
+        let agent = discovery::agent_file_path(&base_dir, pid);
+        if let Err(err) = discovery::write_endpoint(&agent, port, pid, generation, None) {
+            *grants.lock().unwrap() = None;
+            handle.shutdown();
+            discovery::remove_discovery_file(&path);
+            return Err(format!("failed to publish agent endpoint: {err}"));
+        }
+        *state.grants.lock().unwrap() = Some(grants);
+        *state.discovery_file.lock().unwrap() = vec![path, agent];
 
         *server_slot = Some(handle);
         log::info!("[flockctl] listening on 127.0.0.1:{port} (generation {generation})");
@@ -333,4 +379,9 @@ mod plugin {
 }
 
 #[cfg(feature = "server")]
-pub use plugin::{dispatch_app_command, init, AppCommandDispatchError};
+pub use bridge::Principal;
+#[cfg(feature = "server")]
+pub use plugin::{
+    checked_request, dispatch_app_command, init, issue_session_grant, revoke_session_grant,
+    AppCommandDispatchError,
+};

@@ -41,13 +41,14 @@ Result:
   {"skill_id": "..."} — the skill is saved as a SKILL.md and auto-loads
   into future sessions.`,
   schema: createSkillSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [{ createSkill }, { resolveSkillPillTone }] = await Promise.all([
       import("@/features/skills/api/skills"),
       import("@/features/skills/lib/resolveSkillPillTone"),
     ]);
     // Same default the skill editor uses when the user picks no color: the
     // deterministic name-hash tone.
+    await ctx.recheck?.();
     const skill = await createSkill(
       args.name,
       args.description,

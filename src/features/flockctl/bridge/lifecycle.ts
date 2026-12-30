@@ -8,11 +8,14 @@ import {
   type BridgeResult,
 } from "@/features/flockctl/bridge/flockctlPlugin";
 import {
-  dispatchCommand,
+  dispatchBrokerCommand,
   TOOL_GROUPS,
 } from "@/features/flockctl/commands/registry";
 import { commandBridgeTimeoutMs } from "@/features/flockctl/commands/timeouts";
-import { toCommandError } from "@/features/flockctl/commands/types";
+import {
+  CommandError,
+  toCommandError,
+} from "@/features/flockctl/commands/types";
 
 /**
  * Module-scoped lifecycle singleton for the flockctl broker.
@@ -162,10 +165,30 @@ export async function handleFlockctlRequest(
     const ctx = {
       deadlineMs: Date.now() + request.timeoutMs,
       viaBroker: true,
-      ...(request.actor ? { actor: request.actor } : {}),
-      ...(request.agent ? { fromAgent: true } : {}),
+      principal: request.principal,
+      requestId: request.id,
+      recheck: async () => {
+        const { invoke } = await import("@tauri-apps/api/core");
+        try {
+          await invoke("flockctl_check_request", {
+            requestId: request.id,
+            command: request.command,
+            args: request.args,
+            principal: request.principal,
+          });
+        } catch {
+          throw new CommandError(
+            "unauthorized",
+            "Request expired or revoked. Refresh this session.",
+          );
+        }
+      },
     };
-    const data = await dispatchCommand(request.command, request.args, ctx);
+    const data = await dispatchBrokerCommand(
+      request.command,
+      request.args,
+      ctx,
+    );
     result = { id: request.id, ok: true, data };
   } catch (error) {
     result = { id: request.id, ok: false, error: toCommandError(error) };

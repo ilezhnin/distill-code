@@ -71,11 +71,11 @@ function parseCronSlashCreate(args: string): {
   );
 }
 
-export function handleCronCommand(
+export async function handleCronCommand(
   sessionId: string,
   args: string,
   metadata?: Partial<MessageMetadata>,
-): void {
+): Promise<void> {
   const trimmed = args.trim();
   const owned = cronJobsForSessions(getCronJobs(), new Set([sessionId])).filter(
     isCronJobVisibleInTray,
@@ -140,7 +140,7 @@ export function handleCronCommand(
           metadata,
         );
       } else if (action === "resume") {
-        resumeCronJob(job.id);
+        await resumeCronJob(job.id);
         automationNotice(
           sessionId,
           `Resumed cron job "${job.name}" (${job.id.slice(0, 8)}).`,
@@ -173,7 +173,7 @@ export function handleCronCommand(
 
   try {
     const parsed = parseCronSlashCreate(trimmed);
-    const created = createCronJob({
+    const created = await createCronJob({
       ownerSessionId: sessionId,
       schedule: parsed.schedule,
       mode: parsed.mode,

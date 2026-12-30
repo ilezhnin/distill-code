@@ -171,6 +171,7 @@ Result:
     });
 
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     const session = requireSession(args.session_id);
     refuseHarnessAgent(session.id, "send to");
     // A queued message held for its provider (a spent allowance, a rate
@@ -267,6 +268,7 @@ Result:
       const project = session.projectId
         ? await findProjectOrThrow(session.projectId)
         : null;
+      await ctx.recheck?.();
       const firstSend = acceptFirstSend(
         args.session_id,
         createDeferredQueuedMessagePayload(sendPayload),
@@ -294,6 +296,7 @@ Result:
         payload: sendPayload,
       };
       try {
+        await ctx.recheck?.();
         await sendPromptToExistingSessionInBackground(
           args.session_id,
           args.prompt,

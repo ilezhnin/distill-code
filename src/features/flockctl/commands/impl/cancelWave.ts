@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const cancelWaveSchema = z
@@ -13,7 +13,6 @@ const cancelWaveSchema = z
       .describe(
         "Id of the wave to cancel (from `flockctl wave list`); an unambiguous prefix is accepted.",
       ),
-    session_token: sessionTokenField("the chat that conducts this wave"),
   })
   .strict();
 
@@ -44,12 +43,7 @@ Result:
   execute: async (args, ctx) => {
     const { cancelWave, requireWaveForChange, waveCommandCaller } =
       await import("../runtime/waves");
-    const wave = await requireWaveForChange(
-      args.wave_id,
-      "cancel",
-      ctx,
-      args.session_token,
-    );
+    const wave = await requireWaveForChange(args.wave_id, "cancel", ctx);
     return {
       ok: true,
       wave_id: wave.waveId,

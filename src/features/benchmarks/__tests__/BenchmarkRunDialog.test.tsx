@@ -749,13 +749,10 @@ async function chooseTestModel(
   user: ReturnType<typeof userEvent.setup>,
   testDefinition = definition,
   otherDefinitions: (typeof definition)[] = [],
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <BenchmarkRunDialog
         definitions={[testDefinition, ...otherDefinitions]}
         selectedVersionIds={[testDefinition, ...otherDefinitions].flatMap(
@@ -850,7 +847,7 @@ it("omits the declared judges option and policy when only a workflow remains", a
   expect(benchmarkApi.startRun).toHaveBeenCalledWith(checked);
 });
 
-it("checks and starts a newly selected model without a separate add step or an arbitrary 20-call ceiling", async () => {
+it("audit_fe_15_control checks and starts a newly selected model without a separate add step or an arbitrary 20-call ceiling", async () => {
   const user = userEvent.setup();
   const workflow = {
     schemaVersion: 1,
@@ -880,23 +877,21 @@ it("checks and starts a newly selected model without a separate add step or an a
   expect(checked.configurations).toHaveLength(1);
   expect(checked.maxExecutions).toBe(27);
   expect(benchmarkApi.startRun).toHaveBeenCalledWith(checked);
-  // A changed setting is checked again on the next start.
-  await user.click(screen.getByRole("checkbox", { name: "Fast mode" }));
-  await user.click(screen.getByRole("button", { name: "Start batch" }));
-  await waitFor(() => expect(benchmarkApi.startRun).toHaveBeenCalledTimes(2));
-  expect(
-    vi.mocked(benchmarkApi.previewRun).mock.calls.at(-1)?.[0].configurations[0]
-      .fastMode,
-  ).toBe(true);
-  await waitFor(() =>
-    expect(benchmarkApi.startRun).toHaveBeenLastCalledWith(
-      vi.mocked(benchmarkApi.previewRun).mock.calls.at(-1)?.[0],
-    ),
-  );
+  expect(screen.queryByRole("checkbox", { name: "Fast mode" })).toBeNull();
+  expect(checked.configurations[0].fastMode).toBe(false);
 });
 
 it("keeps added configurations, deduplicates the current choice and can remove it", async () => {
   const user = userEvent.setup();
+  const [model] = pairedInventory();
+  vi.mocked(benchmarkApi.getInventory).mockResolvedValue([
+    model,
+    {
+      ...model,
+      name: "Other model",
+      configuration: { ...configuration, modelId: "other" },
+    },
+  ]);
   await chooseTestModel(user);
   await user.click(
     screen.getByRole("button", { name: "Add another configuration" }),
@@ -905,7 +900,8 @@ it("keeps added configurations, deduplicates the current choice and can remove i
   await user.click(screen.getByRole("combobox", { name: "Model" }));
   await user.click(screen.getByRole("option", { name: "Test model" }));
   expect(screen.getByText("3 executions")).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: "Fast mode" }));
+  await user.click(screen.getByRole("combobox", { name: "Model" }));
+  await user.click(screen.getByRole("option", { name: "Other model" }));
   expect(screen.getByText("6 executions")).toBeInTheDocument();
   fireEvent.change(
     screen.getByRole("spinbutton", { name: "Maximum executions" }),
@@ -1232,4 +1228,148 @@ it("runs a model without an effort control unset, with no other choice", async (
       }),
     ),
   );
+});
+
+it.each([
+  ["audit_fe_06_regression", false, "new"],
+  ["audit_fe_06_regression", true, "new"],
+  ["audit_fe_06_control", false, "other"],
+  ["audit_fe_06_control", true, "other"],
+] as const)("%s keeps the selected account and model across inventory changes (saved %s, neighbor %s)", async (_, saved, neighbor) => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  const [second] = pairedInventory();
+  const other = {
+    ...second,
+    name: "Other",
+    configuration: { ...configuration, modelId: "other" },
+  };
+  const key = [
+    "benchmarks",
+    "inventory",
+    configuration.providerId,
+    configuration.accountId,
+  ];
+  vi.mocked(benchmarkApi.getInventory).mockResolvedValue([other, second]);
+  await chooseTestModel(user, definition, [], client);
+  if (saved)
+    await user.click(
+      screen.getByRole("button", { name: "Add another configuration" }),
+    );
+  const refreshed = [
+    {
+      ...second,
+      configuration: { ...configuration, inventoryRevision: "fresh" },
+    },
+    {
+      ...other,
+      configuration: { ...other.configuration, modelId: neighbor },
+    },
+  ];
+  vi.mocked(benchmarkApi.getInventory).mockResolvedValue(refreshed);
+  await act(async () => {
+    client.setQueryData(key, refreshed);
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Start batch" })).toBeEnabled(),
+  );
+  await user.click(screen.getByRole("button", { name: "Start batch" }));
+  expect(
+    vi.mocked(benchmarkApi.startRun).mock.calls[0][0].configurations,
+  ).toMatchObject([
+    {
+      modelId: configuration.modelId,
+      effort: "high",
+      accountId: configuration.accountId,
+      inventoryRevision: "fresh",
+    },
+  ]);
+  if (neighbor === "other") return;
+  await act(async () => {
+    client.setQueryData(key, [
+      other,
+      { ...second, configuration: { ...configuration, accountId: "foreign" } },
+    ]);
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Start batch" })).toBeDisabled(),
+  );
+  await act(async () => {
+    client.setQueryData(key, refreshed);
+  });
+  await waitFor(() =>
+    expect(screen.getByText(/Choose again/)).toBeInTheDocument(),
+  );
+  expect(screen.getByRole("button", { name: "Start batch" })).toBeDisabled();
+});
+
+it("audit_fe_14_regression locks the batch and discards a preview for a replaced runtime", async () => {
+  const user = userEvent.setup();
+  const client = new QueryClient();
+  await chooseTestModel(user, definition, [], client);
+  let approve!: () => void;
+  vi.mocked(benchmarkApi.previewRun).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        approve = () =>
+          resolve({
+            valid: true,
+            issues: [],
+            executionCount: 3,
+            estimatedCost: null,
+            costReason: "",
+          });
+      }),
+  );
+  const start = screen.getByRole("button", { name: "Start batch" });
+  await user.click(start);
+  for (const input of screen.getAllByRole("spinbutton"))
+    expect(input).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Add another configuration" }),
+  ).toBeDisabled();
+  await act(async () => {
+    client.setQueryData(
+      [
+        "benchmarks",
+        "inventory",
+        configuration.providerId,
+        configuration.accountId,
+      ],
+      [],
+    );
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull(),
+  );
+  await act(async () => approve());
+  expect(benchmarkApi.startRun).not.toHaveBeenCalled();
+});
+
+it("requires ten executions before checking a sampled rubric", async () => {
+  const user = userEvent.setup();
+  const rubric = structuredClone(definition);
+  rubric.versions[0].manifest.evaluator.kind = "rubric";
+  rubric.versions[0].manifest.environment = { judgeSamples: 3 };
+  await chooseTestModel(user, rubric);
+  const [repetitions, budget] = screen.getAllByRole("spinbutton");
+  fireEvent.change(repetitions, { target: { value: 1 } });
+  expect(screen.getByText("10 executions")).toBeVisible();
+  fireEvent.change(budget, { target: { value: 4 } });
+  const start = screen.getByRole("button", { name: "Start batch" });
+  expect(start).toBeDisabled();
+  expect(benchmarkApi.previewRun).not.toHaveBeenCalled();
+  fireEvent.change(budget, { target: { value: 10 } });
+  vi.mocked(benchmarkApi.previewRun).mockResolvedValueOnce({
+    valid: true,
+    issues: [],
+    executionCount: 10,
+    estimatedCost: null,
+    costReason: "",
+  });
+  await user.click(start);
+  const checked = vi.mocked(benchmarkApi.previewRun).mock.calls[0][0];
+  expect(checked).toMatchObject({ repetitions: 1, maxExecutions: 10 });
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(checked);
 });

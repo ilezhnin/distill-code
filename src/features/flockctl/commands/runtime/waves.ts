@@ -50,7 +50,6 @@ import {
   withWave,
 } from "@/features/conductor/waveStore";
 import { isWaveLive } from "@/features/conductor/waveVerdict";
-import { resetPersonaHandoff } from "@/shared/api/acpPersonaHandoff";
 import {
   protocolBlocks,
   unreadProtocolBlockPlace,
@@ -60,11 +59,7 @@ import { createSystemNotificationMessage } from "@/shared/types/messages";
 
 import { truncate } from "../helpers";
 import { CommandError, type CommandContext } from "../types";
-import {
-  resolveFlockctlCaller,
-  TOKEN_NOT_THIS_APPS,
-  TOKEN_WHERE,
-} from "./spawnGate";
+import { resolveFlockctlCaller } from "./spawnGate";
 
 export const WAVE_SUMMARY_LIMIT = 500;
 export const WAVE_DETAIL_LIMIT = 4_000;
@@ -191,53 +186,28 @@ export type WaveChangeVerb = "cancel" | "steer" | "amend" | "skip" | "restart";
  * Finds the wave a changing command names, and refuses a session that does
  * not conduct it.
  *
- * Until 2026-11-24 these commands read no caller at all. A worker could add
- * to the brief of the step that checks its own work, skip that step, or have
- * a sibling's step run again in a new session, each with one command, and
- * what the app wrote down said only that "an agent" had asked. A wave is its
- * conductor's to change: an agent's call has to prove it comes from that
- * chat, with the token `session create` takes. The operator's own terminal
- * and the app itself carry no agent mark and are read as before.
- *
- * A guardrail, like the spawn gate it borrows the proof from: it stops a
- * confused or prompt-injected executor, not a process that sets out to pass
- * as the conductor.
+ * The live conductor must still own the wave when the request is applied.
  */
 export async function requireWaveForChange(
   waveId: string,
   verb: WaveChangeVerb,
-  ctx: Pick<CommandContext, "actor" | "fromAgent">,
-  sessionToken: string | undefined,
+  ctx: CommandContext,
 ): Promise<WaveState> {
+  await ctx.recheck?.();
   const named = requireWave(waveId);
-  const caller = await resolveFlockctlCaller({
-    actor: ctx.actor,
-    fromAgent: ctx.fromAgent,
-    sessionToken,
-  });
-  if (caller.kind === "bad-token") {
-    throw new CommandError("wave_not_allowed", TOKEN_NOT_THIS_APPS);
-  }
-  if (caller.kind === "unproven") {
-    // The caller may be the conductor with its context compacted away: its
-    // next message carries the context, and so the token, again.
-    resetPersonaHandoff(named.conductorSessionId);
-    throw new CommandError(
-      "wave_not_allowed",
-      `This call comes from an agent's shell and does not prove which session makes it, so \`wave ${verb}\` is refused: only the chat that conducts wave "${named.waveId}" can change it. ${TOKEN_WHERE} If you conduct this wave and no longer have the token, the app sends that context again with the next message your chat receives. Any session may still read waves with \`flockctl wave list\` and \`flockctl wave get\`.`,
-    );
-  }
+  const caller = resolveFlockctlCaller(ctx);
   if (
     caller.kind === "session" &&
-    caller.sessionId !== named.conductorSessionId
+    (caller.sessionId !== named.conductorSessionId ||
+      useConductorGraphStore.getState().getNode(caller.sessionId)?.role !==
+        "conductor")
   ) {
     throw new CommandError(
       "wave_not_allowed",
       `Wave "${named.waveId}" is conducted by session "${named.conductorSessionId}", not by session "${caller.sessionId}" that this call is made for, so \`wave ${verb}\` is refused: only the chat that conducts a wave can change it. Any session may still read waves with \`flockctl wave list\` and \`flockctl wave get\`.`,
     );
   }
-  // The proof is checked across an await: read the wave again, as it is now.
-  return requireWave(named.waveId);
+  return named;
 }
 
 function queuedPosition(wave: WaveState): number | null {
@@ -338,17 +308,8 @@ function postConductorNotice(sessionId: string, text: string): void {
     .addMessage(sessionId, createSystemNotificationMessage(text, "warning"));
 }
 
-/**
- * Who ran a wave command. A call from an agent's shell carries the app's
- * agent-shell mark, or a harness's own actor; one with neither is the
- * operator's terminal. What the command leaves in the wave and in the
- * conductor's chat names the caller it had, so a step an agent skipped
- * or a wave it cancelled is never recorded as the operator's order.
- */
-export function waveCommandCaller(
-  ctx: Pick<CommandContext, "actor" | "fromAgent"> | undefined,
-): WaveCommandCaller {
-  return ctx?.fromAgent || ctx?.actor ? "agent" : "operator";
+export function waveCommandCaller(ctx: CommandContext): WaveCommandCaller {
+  return resolveFlockctlCaller(ctx).kind === "session" ? "agent" : "operator";
 }
 
 /** Cancels a wave: a live one is stopped, a queued one is dropped. */
@@ -500,6 +461,7 @@ export async function restartWaveStep(
   step: number,
   text?: string,
   by: WaveCommandCaller = "operator",
+  ctx?: CommandContext,
 ): Promise<string | null> {
   const target = wave.steps.find((row) => row.stepIndex === step - 1);
   if (!target) {
@@ -530,6 +492,23 @@ export async function restartWaveStep(
       node.status === "waiting")
   ) {
     await stopOrchestratorSession(node.sessionId, STEP_RESTART_STOP_REASON[by]);
+    if (ctx) {
+      const live = await requireWaveForChange(wave.waveId, "restart", ctx);
+      const current = live.steps.find(
+        (row) => row.stepIndex === target.stepIndex,
+      );
+      if (
+        live.phase !== "running" ||
+        !current ||
+        current.sessionId !== target.sessionId ||
+        current.phase !== target.phase
+      ) {
+        throw new CommandError(
+          "wave_step_not_dispatched",
+          "The selected step changed during restart.",
+        );
+      }
+    }
   }
   updateWaveEngineState((state) => {
     const current = state.waves.find((row) => row.waveId === wave.waveId);

@@ -41,7 +41,7 @@ Result:
   {"project_id": "..."} — the project appears immediately in the app's
   project list with both directories attached.`,
   schema: createProjectSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [
       { DEFAULT_PROJECT_COLOR },
       { DEFAULT_PROJECT_ICON },
@@ -56,6 +56,7 @@ Result:
     // UI surfaces only — matching the documented flockctl exclusions in the
     // chat send path (fireChatSendTelemetry in useChatSessionController) and
     // `flockctl agent create` (createAgent.ts).
+    await ctx.recheck?.();
     const project = await useProjectStore
       .getState()
       .addProject(

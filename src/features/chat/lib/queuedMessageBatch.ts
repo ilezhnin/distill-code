@@ -98,16 +98,11 @@ export function collectQueuedMessageBatch(
   if (head?.kind !== "transport-ready" || head.editing) return [];
   if (!isBatchableQueuedMessage(head)) return [head];
   const batch: TransportReadyRecord[] = [head];
-  let length = head.payload.text.length;
-  for (const record of records.slice(1)) {
-    if (
-      batch.length >= MAX_BATCHED_MESSAGES ||
-      !isBatchableQueuedMessage(record)
-    ) {
-      break;
-    }
-    length += record.payload.text.length;
-    if (length > MAX_BATCH_TEXT_LENGTH) break;
+  if (head.payload.text.length > MAX_BATCH_TEXT_LENGTH) return batch;
+  for (const record of records.slice(1, MAX_BATCHED_MESSAGES)) {
+    if (!isBatchableQueuedMessage(record)) break;
+    // A new digit in the total changes every sender heading.
+    if (batchText([...batch, record]).length > MAX_BATCH_TEXT_LENGTH) break;
     batch.push(record);
   }
   return batch;
@@ -128,6 +123,16 @@ function senderOf(record: TransportReadyRecord): string {
   return (
     record.payload.sendOptions?.userMessageMetadata?.distillSenderLabel ?? ""
   );
+}
+
+function batchText(batch: readonly TransportReadyRecord[]): string {
+  return [
+    `${batch.length} messages arrived while you were busy. They follow in the order they were sent.`,
+    ...batch.map(
+      (record, index) =>
+        `--- Message ${index + 1} of ${batch.length}, from ${senderOf(record)} ---\n${record.payload.text.trim()}`,
+    ),
+  ].join("\n\n");
 }
 
 /** The batch's senders in one label, each named once, within the bound. */
@@ -207,15 +212,8 @@ export function queuedMessageBatchSend(
     distillSenderLabel: batchSenderLabel(batch),
     ...(deliveryIds.length > 0 ? { distillDeliveryIds: deliveryIds } : {}),
   };
-  const text = [
-    `${batch.length} messages arrived while you were busy. They follow in the order they were sent.`,
-    ...batch.map(
-      (record, index) =>
-        `--- Message ${index + 1} of ${batch.length}, from ${senderOf(record)} ---\n${record.payload.text.trim()}`,
-    ),
-  ].join("\n\n");
   return {
-    text,
+    text: batchText(batch),
     sendOptions: {
       userMessageMetadata: metadata,
       acpPromptMetadata: { ...metadata },

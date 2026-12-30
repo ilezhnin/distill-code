@@ -3,7 +3,7 @@
 //! There is no file access on the IPC or playback paths.
 
 use super::package::{ApprovedPackage, PackageError};
-use crate::services::windows_names::is_reserved_windows_device_name;
+use super::types::{is_file_slug, is_slug};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,8 +77,8 @@ pub(super) fn load(
     pack_id: &str,
     completion_granted: bool,
 ) -> Result<ValidatedPack> {
-    file_id(contribution_id)?;
-    file_id(pack_id)?;
+    require(is_file_slug(contribution_id))?;
+    require(is_file_slug(pack_id))?;
     let package = ApprovedPackage::open(root, approved_sums)?;
     let prefix = format!("decorations/{contribution_id}");
     let bytes = package.read(&format!("{prefix}/packs/{pack_id}.json"), PACK_LIMIT as u64)?;
@@ -263,19 +263,6 @@ mod raw {
     }
 }
 
-fn slug(s: &str) -> Result<()> {
-    require(
-        (1..=32).contains(&s.len())
-            && s.bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'),
-    )
-}
-
-fn file_id(s: &str) -> Result<()> {
-    slug(s)?;
-    require(!is_reserved_windows_device_name(s))
-}
-
 fn object<'a>(v: &'a Value, allowed: &[&str]) -> Result<&'a serde_json::Map<String, Value>> {
     let map = v.as_object().ok_or(Invalid)?;
     require(map.keys().all(|k| allowed.contains(&k.as_str())))?;
@@ -365,7 +352,7 @@ fn validate<'a>(pack: &'a Value, id: &str, completion_granted: bool) -> Result<R
     for image in array(&pack["images"], 0, 128)? {
         object(image, &["id", "width", "height"])?;
         let name = text(&image["id"])?;
-        file_id(name)?;
+        require(is_file_slug(name))?;
         let w = int(&image["width"], 1, 4096)? as u32;
         let h = int(&image["height"], 1, 4096)? as u32;
         let area = w.checked_mul(h).ok_or(Invalid)?;
@@ -377,10 +364,10 @@ fn validate<'a>(pack: &'a Value, id: &str, completion_granted: bool) -> Result<R
     if !completion.is_null() {
         require(completion_granted)?;
         object(completion, &["id", "cues"])?;
-        slug(text(&completion["id"])?)?;
+        require(is_slug(text(&completion["id"])?))?;
         for cue in array(&completion["cues"], 1, 4)? {
             let name = text(cue)?;
-            file_id(name)?;
+            require(is_file_slug(name))?;
             require(resources.cues.insert(name))?;
         }
     }
@@ -421,7 +408,7 @@ fn validate<'a>(pack: &'a Value, id: &str, completion_granted: bool) -> Result<R
     for scene in array(&pack["scenes"], 0, 8)? {
         object(scene, &["id", "durationMs", "layers"])?;
         let name = text(&scene["id"])?;
-        slug(name)?;
+        require(is_slug(name))?;
         require(scenes.insert(name))?;
         int(&scene["durationMs"], 10000, 60000)?;
         graph.layers(&scene["layers"], None)?;

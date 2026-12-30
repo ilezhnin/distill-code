@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playNotificationSound } from "@/shared/notifications/notificationSounds";
+import { createCompletionAudio } from "./audio";
 import { readDecorationResource } from "./ipc";
 import { getDecorationState, startDecorationSync } from "./store";
 import type { Snapshot } from "./contract";
@@ -10,6 +12,12 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: host.listen }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: host.invoke }));
+
+vi.mock("@/shared/notifications/notificationSounds", () => ({
+  SILENT_NOTIFICATION_SOUND: "silent",
+  getNotificationSoundResource: (sound: string) => sound,
+  playNotificationSound: vi.fn(),
+}));
 
 const key = {
   pluginId: "paper-demo",
@@ -115,6 +123,60 @@ afterEach(() => {
 });
 
 describe("decoration state", () => {
+  it("audit_fe_13_regression silences both channels while a muted selection loads", async () => {
+    const read = deferred();
+    const selected = snapshot();
+    if (selected.active) selected.active.controls.volume = 0;
+    host.invoke
+      .mockResolvedValueOnce(selected)
+      .mockReturnValueOnce(read.promise);
+    const audio = createCompletionAudio();
+    stop = startDecorationSync();
+    try {
+      await settle();
+      const silent = () => {
+        audio.inApp("flock-sounds-4.mp3");
+        expect(audio.desktop("flock-sounds-4.mp3")).toEqual({
+          sound: null,
+          decorationCue: null,
+        });
+        expect(playNotificationSound).not.toHaveBeenCalled();
+        expect(host.invoke).toHaveBeenCalledTimes(2);
+      };
+      expect(getDecorationState().active).toBeNull();
+      silent();
+      read.resolve(pack);
+      await settle();
+      expect(getDecorationState().active?.pack).toEqual(pack);
+      silent();
+    } finally {
+      audio.dispose();
+    }
+  });
+
+  it("audit_fe_13_control drops a pending mute when another selection wins", async () => {
+    const read = deferred();
+    const selected = snapshot();
+    if (selected.active) selected.active.controls.volume = 0;
+    host.invoke
+      .mockResolvedValueOnce(selected)
+      .mockReturnValueOnce(read.promise);
+    stop = startDecorationSync();
+    const audio = createCompletionAudio();
+    const sound = "flock-sounds-4.mp3";
+    try {
+      await settle();
+      emit({ ...snapshot(1), active: null, providers: [] });
+      expect(audio.desktop(sound).sound).toBe(sound);
+      emit(snapshot(2, "32"));
+      read.resolve(pack);
+      await settle();
+      expect(audio.desktop(sound).decorationCue?.key.revision).toBe("32");
+    } finally {
+      audio.dispose();
+    }
+  });
+
   it("listens first, ignores stale reads and shares one listener until final teardown", async () => {
     const read = deferred();
     host.invoke.mockReturnValueOnce(read.promise);

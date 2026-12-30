@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const runCronSchema = z
@@ -11,9 +11,6 @@ const runCronSchema = z
       .min(1)
       .max(FLOCKCTL_BOUNDS.id)
       .describe("Cron job id, unambiguous prefix, or exact name."),
-    session_token: sessionTokenField(
-      "the job's owning session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -33,7 +30,7 @@ export const runCronCommand = defineCommand({
       { assertFlockctlCanControlSession },
       { executeCronJob },
       { isCronJobRunning },
-      { requireCronJob },
+      { requireCronJob, checkCronTarget },
     ] = await Promise.all([
       import("../runtime/spawnGate"),
       import("@/features/cron/cronRuntime"),
@@ -41,12 +38,18 @@ export const runCronCommand = defineCommand({
       import("../runtime/cron"),
     ]);
     const job = await requireCronJob(args.job_id);
+    if (ctx.principal?.kind === "agent" && job.mode === "command") {
+      throw new CommandError(
+        "session_not_allowed",
+        "Only the operator can start or resume shell jobs.",
+      );
+    }
     await assertFlockctlCanControlSession({
       ctx,
-      sessionToken: args.session_token,
       targetSessionId: job.ownerSessionId,
       actionDescription: `trigger cron job "${job.name}"`,
     });
+    checkCronTarget(job, args.job_id);
     if (isCronJobRunning(job)) {
       throw new CommandError(
         "cron_already_running",

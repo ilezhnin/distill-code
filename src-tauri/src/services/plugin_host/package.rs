@@ -68,7 +68,8 @@ fn hash_copy(
     let mut buffer = vec![0_u8; 64 * 1024];
     let mut total = 0_u64;
     loop {
-        let read = reader.read(&mut buffer)?;
+        let room = (limit - total).saturating_add(1).min(buffer.len() as u64) as usize;
+        let read = reader.read(&mut buffer[..room])?;
         if read == 0 {
             return Ok((hex::encode(hasher.finalize()), total));
         }
@@ -83,7 +84,110 @@ fn hash_copy(
     }
 }
 
+/// Stage a local regular file without trusting its initial size.
+pub(super) fn stage_copy(path: &Path, dest: &Path) -> Result<String, PackageError> {
+    let invalid = || PackageError::Invalid("Choose a regular local package up to 512 MiB".into());
+    if !path.is_absolute()
+        || path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .starts_with("\\\\")
+    {
+        return Err(invalid());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return Err(invalid());
+        };
+        let Prefix::Disk(drive) = prefix.kind() else {
+            return Err(invalid());
+        };
+        let root = [drive as u16, 58, 92, 0];
+        // SAFETY: root is a terminated drive root.
+        if !matches!(
+            unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) },
+            2 | 3 | 5 | 6
+        ) {
+            return Err(invalid());
+        }
+    }
+    for parent in path.ancestors().skip(1) {
+        if parent.has_root() {
+            plain_entry(parent)?;
+        }
+    }
+    let info = plain_entry(path)?;
+    if !info.is_file() || info.len() > MAX_PACKAGE_BYTES {
+        return Err(invalid());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let mut input = options.open(path).map_err(|e| io_error("Package", e))?;
+    let meta = input.metadata().map_err(|e| io_error("Package", e))?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Err(invalid());
+        }
+    }
+    if !meta.is_file() || meta.len() > MAX_PACKAGE_BYTES {
+        return Err(invalid());
+    }
+    let mut output = File::create_new(dest).map_err(|e| io_error("Staging", e))?;
+    let copied = hash_copy(&mut input, Some(&mut output), MAX_PACKAGE_BYTES);
+    drop(output);
+    copied.map(|(digest, _)| digest).map_err(|e| {
+        let _ = fs::remove_file(dest);
+        io_error("Package", e)
+    })
+}
+
+#[test]
+fn audit_l_4_control() {
+    let mut bytes = Vec::new();
+    let (digest, length) = hash_copy(&mut &b"abcd"[..], Some(&mut bytes), 4).unwrap();
+    assert_eq!(bytes, b"abcd");
+    assert_eq!(length, 4);
+    assert_eq!(digest, hex::encode(Sha256::digest(b"abcd")));
+}
+
+#[test]
+fn audit_l_4_regression() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("oversize");
+    let dest = root.path().join("staged");
+    File::create(&source)
+        .unwrap()
+        .set_len(MAX_PACKAGE_BYTES + 1)
+        .unwrap();
+    for path in [
+        source.as_path(),
+        Path::new(r"\\server\share\plugin"),
+        Path::new(r"\\.\pipe\plugin"),
+    ] {
+        assert!(matches!(
+            stage_copy(path, &dest),
+            Err(PackageError::Invalid(_))
+        ));
+        assert!(!dest.exists());
+    }
+    let mut bytes = Vec::new();
+    let mut input = &b"abcdef"[..];
+    assert!(hash_copy(&mut input, Some(&mut bytes), 4).is_err());
+    assert!(bytes.len() <= 4);
+    assert_eq!(input, b"f");
+}
+
 /// The SHA-256 of the package file at `path`.
+#[cfg(test)]
 pub fn file_digest(path: &Path) -> Result<String, PackageError> {
     let mut file = File::open(path).map_err(|error| io_error("Package file", error))?;
     hash_copy(&mut file, None, MAX_PACKAGE_BYTES)

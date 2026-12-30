@@ -40,7 +40,7 @@ use super::manifest::{
 use super::package::{ApprovedPackage, MANIFEST};
 use super::permissions::{ActionOn, Authority};
 use super::registry::{self, Action, Asked, Kind, Origin, Record, Registry, RegistryError};
-use super::sidebar_chats::SidebarChats;
+use super::sidebar_chats::{self, SidebarChats};
 use super::sidebar_visibility::{Change, SidebarVisibility, Visibility};
 use super::supervisor::{Backoff, Ended, Failure, Launch, Order, Running, Service};
 use super::types::{safe_line, unique, ApiVersion, PluginId, Refusal};
@@ -50,8 +50,9 @@ use crate::services::agent_host::protocol;
 pub(crate) mod decoration;
 
 /// The host API this app serves.
-const API: [ApiVersion; 6] = [
+const API: [ApiVersion; 7] = [
     ApiVersion(1, 0),
+    ApiVersion(1, 1),
     ApiVersion(1, 2),
     ApiVersion(1, 3),
     ApiVersion(1, 4),
@@ -99,6 +100,7 @@ const READY: &[&str] = &[
     "chat.turns",
     "notify.show",
     "chat.send",
+    "chat.sendGuard",
 ];
 const SETTINGS_FILE: &str = "flock-settings.json";
 /// How long an answer to `command.invoke` may take. A test can wait it out.
@@ -144,8 +146,6 @@ pub type Wait<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What the manager needs to know about chats.
 pub trait Chats: Send + Sync + 'static {
-    fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>>;
-    fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>>;
     /// Whether a plugin may be used in `chat` at this moment, or why not: a
     /// chat that does not exist, a hidden one, a benchmark's and a task's are
     /// refused.
@@ -161,7 +161,7 @@ pub trait Chats: Send + Sync + 'static {
     /// it, or why not.
     fn send(&self, chat: &str, turn: SentTurn) -> Result<(), String>;
     /// Shows `shown` in the app's window. It does not wait.
-    fn show(&self, shown: Shown);
+    fn show(&self, shown: Shown) -> Result<(), String>;
     fn decoration_changed(&self, _state: decoration::DecorationState) {}
 }
 
@@ -184,6 +184,7 @@ impl Ineligible {
 /// A turn that something other than the operator starts in a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentTurn {
+    pub dispatch_id: String,
     pub text: String,
     /// The operator cannot write in the chat while the turn runs.
     pub sealed: bool,
@@ -313,6 +314,7 @@ pub struct PluginContributions {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginInfo {
+    pub activation_id: String,
     pub id: String,
     /// The name its manifest gives for people.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -379,6 +381,9 @@ impl PluginActiveMessageAction {
 #[serde(rename_all = "camelCase")]
 pub struct PluginHostSnapshot {
     pub plugins: Vec<PluginInfo>,
+    pub snapshot_revision: String,
+    pub registry_errors: Vec<Value>,
+    pub context_by_chat: BTreeMap<String, Value>,
     /// Session id to the ids of the plugins switched on for that chat.
     pub chat_enabled: BTreeMap<String, Vec<String>>,
     pub status_pills: Vec<PluginActiveStatusPill>,
@@ -386,6 +391,7 @@ pub struct PluginHostSnapshot {
     /// Session id to the id of the plugin that keeps that chat's history.
     /// Such a chat writes nothing to the operator's memory.
     pub history_authorities: BTreeMap<String, String>,
+    pub sidebar_links: BTreeMap<String, BTreeMap<String, String>>,
     pub sidebar_owned_chats: BTreeMap<String, BTreeSet<String>>,
     pub sidebar_visibility: BTreeMap<String, Visibility>,
 }
@@ -769,6 +775,7 @@ impl Plugin {
     fn info(&self) -> PluginInfo {
         let active = self.record.active.as_ref();
         PluginInfo {
+            activation_id: self.turn.to_string(),
             id: self.id.to_string(),
             name: self.manifest.as_ref().and_then(|known| known.name.clone()),
             description: self
@@ -828,10 +835,16 @@ impl NoticeWindow {
 struct Inner {
     decoration_sequence: std::sync::atomic::AtomicU64,
     decoration_validation: Arc<Mutex<()>>,
+    hold: AtomicBool,
     closing: AtomicBool,
+    shutdown: tokio::sync::Notify,
+    failures: StateLock<BTreeSet<String>>,
+    apply: StateLock<()>,
+    switches: Mutex<()>,
     config: Config,
     /// Held by whatever changes what is installed or running.
     registry: Mutex<Registry>,
+    pool: std::sync::OnceLock<sqlx::SqlitePool>,
     owned: StateLock<SidebarChats>,
     visibility: StateLock<SidebarVisibility>,
     plugins: StateLock<BTreeMap<String, Plugin>>,
@@ -847,6 +860,8 @@ struct Inner {
 #[derive(Clone)]
 pub struct PluginManager {
     inner: Arc<Inner>,
+    #[cfg(test)]
+    install_question_age: Duration,
 }
 
 fn parse(id: &str) -> Result<PluginId, PluginError> {
@@ -1064,7 +1079,10 @@ impl PluginManager {
         registry.clear_staging()?;
         let folder = config.root.join("plugins");
         let mut ids = Vec::new();
-        if folder.is_dir() {
+        if folder
+            .try_exists()
+            .map_err(|e| PluginError::Failed(e.to_string()))?
+        {
             let entries = std::fs::read_dir(&folder)
                 .map_err(|error| PluginError::Failed(format!("{}: {error}", folder.display())))?;
             for entry in entries {
@@ -1078,9 +1096,15 @@ impl PluginManager {
         let inner = Arc::new(Inner {
             decoration_sequence: std::sync::atomic::AtomicU64::new(1),
             decoration_validation: Arc::new(Mutex::new(())),
+            hold: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            shutdown: Default::default(),
+            failures: Default::default(),
+            apply: Default::default(),
+            switches: Default::default(),
             config,
             registry: Mutex::new(registry),
+            pool: Default::default(),
             owned: StateLock::new(SidebarChats::open(&folder).map_err(PluginError::Failed)?),
             visibility: StateLock::new(
                 SidebarVisibility::open(&folder).map_err(PluginError::Failed)?,
@@ -1094,6 +1118,12 @@ impl PluginManager {
             changed,
         });
         // The feed outlives nothing here: it is told through a weak hold.
+        let observer = Arc::downgrade(&inner);
+        inner.context.watch(Box::new(move || {
+            if let Some(inner) = observer.upgrade() {
+                inner.emit();
+            }
+        }));
         let watching: Weak<Inner> = Arc::downgrade(&inner);
         inner.feed.watch(Box::new(move |chat, stopped| {
             if let Some(inner) = watching.upgrade() {
@@ -1105,15 +1135,22 @@ impl PluginManager {
                 PluginError::Failed("The plugin registry is in use before it was opened".into())
             })?;
             for id in ids {
-                inner.load(&mut registry, &id)?;
+                let _ = inner.load(&mut registry, &id);
             }
         }
-        Ok(Self { inner })
+        Ok(Self {
+            inner,
+            #[cfg(test)]
+            install_question_age: Duration::ZERO,
+        })
     }
 
     /// Starts every plugin that is switched on, at app start.
     pub async fn start_all(&self) {
         let registry = self.inner.registry.lock().await;
+        if self.inner.closing.load(Ordering::Acquire) {
+            return;
+        }
         let ids: Vec<PluginId> = self
             .inner
             .plugins()
@@ -1132,6 +1169,7 @@ impl PluginManager {
     /// Stops every backend, at app exit.
     pub async fn shutdown(&self) {
         self.inner.closing.store(true, Ordering::Release);
+        self.inner.shutdown.notify_waiters();
         self.inner.publish_decorations(self.inner.plugins(), false);
         let _registry = self.inner.registry.lock().await;
         let ids: Vec<PluginId> = self
@@ -1158,6 +1196,9 @@ impl PluginManager {
     pub async fn install(&self, file: &Path, confirm: Confirm) -> Result<PluginInfo, PluginError> {
         let inner = &self.inner;
         let mut registry = inner.registry.lock().await;
+        if inner.hold.load(Ordering::Acquire) {
+            return Err(PluginError::Failed("Sidebar recovery required".into()));
+        }
         let host = inner.host();
         let (copy, sha256) = registry.take_copy(file)?;
         let staged = registry.stage(&copy, &sha256, host);
@@ -1187,17 +1228,38 @@ impl PluginManager {
             not_the_approved_package: review.not_the_approved_package,
             discards_data_of: review.discards_data_of.clone(),
         };
-        let asked = registry.ask(
-            Action::Install,
-            Origin::App,
-            &id,
-            QUESTION_LIMIT,
-            Instant::now(),
-        )?;
+        let previous = registry.record(&id)?;
+        let asked_at = Instant::now();
+        #[cfg(test)]
+        let asked_at = asked_at - self.install_question_age;
+        let asked = registry.ask(Action::Install, Origin::App, &id, QUESTION_LIMIT, asked_at)?;
         let consent = match asked {
             Asked::Question(asked) => {
-                let confirmed = confirm(question).await;
-                registry.answer(asked, confirmed, Instant::now())?
+                let deadline = asked.deadline;
+                let closing = inner.shutdown.notified();
+                drop(registry);
+                let confirmed = tokio::select! {
+                    _=closing=>None,
+                    _=tokio::time::sleep_until(deadline.into())=>None,
+                    answer=confirm(question), if !inner.closing.load(Ordering::Acquire)=>Some(answer),
+                    _=std::future::ready(()), if inner.closing.load(Ordering::Acquire)=>None,
+                };
+                registry = inner.registry.lock().await;
+                let now = Instant::now();
+                let answer = registry.answer(asked, confirmed == Some(true), now);
+                if inner.closing.load(Ordering::Acquire) {
+                    return Err(PluginError::Cancelled);
+                }
+                if confirmed.is_none() || now >= deadline {
+                    return Err(PluginError::Refused("confirmation_timeout".into()));
+                }
+                if confirmed == Some(false) {
+                    return Err(PluginError::Cancelled);
+                }
+                if registry.record(&id)? != previous || answer.is_err() {
+                    return Err(PluginError::Refused("review_stale".into()));
+                }
+                answer?
             }
             Asked::Consent(_) => {
                 return Err(PluginError::Failed(
@@ -1211,6 +1273,8 @@ impl PluginManager {
             .folder()
             .ok_or_else(|| PluginError::Failed("The staged package is gone".into()))?
             .to_path_buf();
+        super::package::verify_installed(&folder, &staged.digests.sums)
+            .map_err(|_| PluginError::Refused("review_stale".into()))?;
         let bytes = if decoration::contributes(&staged.manifest) {
             approved_manifest(&folder, &staged.digests.sums).map_err(PluginError::Failed)?
         } else {
@@ -1254,7 +1318,11 @@ impl PluginManager {
         // The data is copied, so the version that runs on it stops first.
         inner.stop(&id).await;
         let installed = registry.install(staged, consent, migrate);
-        let loaded = inner.load(&mut registry, &id);
+        if let Err(error) = inner.load(&mut registry, &id) {
+            drop(registry);
+            inner.emit();
+            return Err(error);
+        }
         if let Some(plugin) = inner.plugins().get_mut(&id.to_string()) {
             plugin.backoff.reset();
         }
@@ -1272,23 +1340,207 @@ impl PluginManager {
         drop(registry);
         inner.emit();
         installed?;
-        loaded?;
         started?;
         inner.info(&id)
+    }
+
+    // Recover before installing the process-wide feed and context callbacks.
+    pub(crate) async fn prepare_store(
+        root: &Path,
+        pool: &sqlx::SqlitePool,
+    ) -> Result<Vec<(String, String, String, String)>, String> {
+        sidebar_chats::recover(pool, &Registry::new(root)).await?;
+        sidebar_chats::links(pool).await
+    }
+
+    pub(crate) fn attach_store(
+        &self,
+        pool: sqlx::SqlitePool,
+        links: Vec<(String, String, String, String)>,
+    ) -> Result<(), String> {
+        self.inner.owned().restore_links(links);
+        self.inner
+            .pool
+            .set(pool)
+            .map_err(|_| "Store already attached".into())
+    }
+
+    pub(crate) async fn sidebar_start(
+        &self,
+        request: sidebar_chats::Request,
+        review: Option<(u64, String)>,
+    ) -> Result<Value, String> {
+        use sidebar_chats::Request::*;
+        let inner = &self.inner;
+        let _registry = inner.registry.lock().await;
+        let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
+        if inner.hold.load(Ordering::Acquire) {
+            return Err("Sidebar recovery required".into());
+        }
+        match request {
+            Begin {
+                plugin_id,
+                view_id,
+                item_id,
+            } => {
+                let turn = inner.activation(&plugin_id)?;
+                if !inner.plugins().get(&plugin_id).is_some_and(|p| {
+                    p.sidebar_views()
+                        .iter()
+                        .any(|v| v["id"] == view_id && v["startChatCommand"].is_string())
+                }) {
+                    return Err("Unknown sidebar view".into());
+                }
+                let claim = inner.owned().claim(&plugin_id, &view_id, &item_id)?;
+                if !inner
+                    .visibility()
+                    .visible(&format!("{plugin_id}/{view_id}"), &item_id)
+                {
+                    return Err("Sidebar item locked".into());
+                }
+                let reviewed = review.is_some();
+                if let Some((activation, chat)) = review {
+                    if activation != turn
+                        || claim.as_ref() != Some(&chat)
+                        || !inner.owned().legacy(&plugin_id, &chat)
+                    {
+                        return Err("review_stale".into());
+                    }
+                }
+                let result = sidebar_chats::begin(
+                    pool,
+                    &plugin_id,
+                    &view_id,
+                    &item_id,
+                    &turn.to_string(),
+                    claim.clone(),
+                    reviewed,
+                )
+                .await;
+                let result = match result {
+                    Err(error)
+                        if !reviewed
+                            && error == "review_required"
+                            && claim
+                                .as_ref()
+                                .is_some_and(|chat| inner.owned().legacy(&plugin_id, chat)) =>
+                    {
+                        let chat = claim.ok_or("review_required")?;
+                        inner
+                            .chats
+                            .eligible(&chat)
+                            .await
+                            .map_err(|_| "review_required")?;
+                        json!({"state":"review","sessionId":chat,"activation":turn})
+                    }
+                    other => other?,
+                };
+                if inner.activation(&plugin_id)? != turn {
+                    return Err("Plugin activation ended".into());
+                }
+                Ok(result)
+            }
+            Created { ticket, session_id } => {
+                let plugin: String =
+                    sqlx::query_scalar("SELECT plugin FROM plugin_links WHERE ticket=?")
+                        .bind(&ticket)
+                        .fetch_one(pool)
+                        .await
+                        .map_err(|_| "Unknown ticket")?;
+                let turn = inner.activation(&plugin)?;
+                sidebar_chats::created(pool, &ticket, Some(&session_id), &turn.to_string()).await
+            }
+            Cancel { ticket } => sidebar_chats::created(pool, &ticket, None, "").await,
+        }
+    }
+
+    pub(crate) async fn bind_item(
+        &self,
+        plugin: &str,
+        action: &str,
+        chat: &str,
+        args: Map<String, Value>,
+        ticket: &str,
+    ) -> Result<Value, String> {
+        let inner = &self.inner;
+        let _registry = inner.registry.lock().await;
+        let _switch = inner.switches.lock().await;
+        let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
+        let turn = inner.activation(plugin)?;
+        let (view,item):(String,String)=sqlx::query_as("SELECT view,item FROM plugin_links WHERE plugin=? AND ticket=? AND session=? AND verified=0 AND activation=? AND expires>=unixepoch()")
+            .bind(plugin).bind(ticket).bind(chat).bind(turn.to_string()).fetch_one(pool).await.map_err(|_|"Invalid sidebar ticket")?;
+        if !inner
+            .visibility()
+            .visible(&format!("{plugin}/{view}"), &item)
+        {
+            return Err("Sidebar item locked".into());
+        }
+        if !inner.plugins().get(plugin).is_some_and(|p| {
+            p.sidebar_views().iter().any(|v| {
+                v["id"] == view
+                    && v["startChatCommand"] == action
+                    && args.len() == 2
+                    && args.get("bindChat") == Some(&Value::Bool(true))
+                    && args
+                        .get(v["itemArg"].as_str().unwrap_or("id"))
+                        .and_then(Value::as_str)
+                        == Some(&item)
+            })
+        }) {
+            return Err("Invalid sidebar start".into());
+        }
+        let authority = inner
+            .authority(&parse(plugin).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let grant = authority.lock().await.grant(chat).ok_or("Chat disabled")?;
+        let result = self
+            .invoke_with(plugin, action, chat, None, Some(args), None, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        if result.get("ok") == Some(&Value::Bool(false)) || result == false {
+            return Err("Binding refused".into());
+        }
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| e.to_string())?;
+        let changed=sqlx::query("UPDATE plugin_links SET verified=1 WHERE plugin=? AND ticket=? AND session=? AND activation=? AND expires>=unixepoch() AND verified=0 AND EXISTS(SELECT 1 FROM plugin_eligible_chats s WHERE s.id=plugin_links.session AND plugin_links.selection=s.selection)")
+            .bind(plugin).bind(ticket).bind(chat).bind(turn.to_string()).execute(&mut *tx).await.map_err(|e|e.to_string())?;
+        let held = authority.lock().await;
+        if changed.rows_affected() != 1
+            || held.grant(chat) != Some(grant)
+            || inner.activation(plugin)? != turn
+        {
+            return Err("Binding expired".into());
+        }
+        tx.commit().await.map_err(|e| e.to_string())?;
+        drop(held);
+        let links = sidebar_chats::links(pool).await?;
+        inner.owned().restore_links(links);
+        inner.emit();
+        Ok(result)
     }
 
     pub async fn restore_chat(&self, plugin: &str, chat: &str) -> Result<bool, String> {
         let inner = &self.inner;
         let _registry = inner.registry.lock().await;
-        if !inner
-            .snapshot()
+        let snapshot = inner.snapshot();
+        if snapshot.sidebar_links.iter().any(|(key, items)| {
+            items
+                .iter()
+                .any(|(item, id)| id == chat && !inner.visibility().visible(key, item))
+        }) {
+            return Err("Sidebar item locked".into());
+        }
+        if !snapshot
             .sidebar_owned_chats
             .get(plugin)
             .is_some_and(|ids| ids.contains(chat))
         {
             return Err("This chat does not belong to the active sidebar".into());
         }
-        inner.chats.restore_chat(chat).await
+        let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
+        sidebar_chats::restore(pool, plugin, chat).await
     }
 
     pub(crate) async fn change_visibility(
@@ -1307,13 +1559,14 @@ impl PluginManager {
         let key = format!("{plugin}/{view}");
         // Keep snapshots responsive while the worker verifies the PIN.
         let mut next = inner.visibility().clone();
-        let saved = tokio::task::spawn_blocking(move || {
-            next.change(key, change)?;
-            Ok::<_, String>(next)
+        let (saved, result) = tokio::task::spawn_blocking(move || {
+            let result = next.change(key, change);
+            (next, result)
         })
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?;
         *inner.visibility() = saved;
+        result?;
         drop(registry);
         inner.emit();
         Ok(())
@@ -1331,20 +1584,11 @@ impl PluginManager {
         };
         let consent = inner.consent(&mut registry, action, &id)?;
         inner.stop(&id).await;
-        if let Err(error) = inner.archive_sidebar(&id, !enabled).await {
-            inner.reload(&mut registry, &id).await?;
-            inner.emit();
-            return Err(error);
-        }
-        let changed = if enabled {
-            registry.enable(&id, consent)
-        } else {
-            registry.disable(&id, consent)
-        };
+        let changed = inner.transition(&mut registry, &id, action, consent).await;
         let done = inner.reload(&mut registry, &id).await;
         drop(registry);
         inner.emit();
-        changed.map_err(|error| inner.named(&id, error))?;
+        changed?;
         done?;
         inner.info(&id)
     }
@@ -1372,15 +1616,16 @@ impl PluginManager {
         let mut registry = inner.registry.lock().await;
         let consent = inner.consent(&mut registry, Action::Uninstall, &id)?;
         inner.stop(&id).await;
-        if let Err(error) = inner.archive_sidebar(&id, true).await {
-            inner.reload(&mut registry, &id).await?;
+        if let Err(error) = inner
+            .transition(&mut registry, &id, Action::Uninstall, consent)
+            .await
+        {
+            let result = inner.reload(&mut registry, &id).await;
             inner.emit();
+            result?;
             return Err(error);
         }
-        registry
-            .uninstall(&id, consent)
-            .map_err(|error| inner.named(&id, error))?;
-        let forgotten = inner.owned().forget(&id.to_string());
+        inner.owned().forget(&id.to_string());
         let removed = inner.plugins().remove(&id.to_string());
         if let Some(authority) = removed.and_then(|plugin| plugin.authority) {
             authority.lock().await.forget_chats();
@@ -1397,7 +1642,6 @@ impl PluginManager {
         };
         drop(registry);
         inner.emit();
-        forgotten.map_err(PluginError::Failed)?;
         cleared
     }
 
@@ -1407,7 +1651,14 @@ impl PluginManager {
         let id = parse(id)?;
         let inner = &self.inner;
         let mut registry = inner.registry.lock().await;
-        inner.info(&id)?;
+        if !inner
+            .failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&id.to_string())
+        {
+            inner.info(&id)?;
+        }
         inner.stop(&id).await;
         let done = inner.reload(&mut registry, &id).await;
         drop(registry);
@@ -1418,17 +1669,31 @@ impl PluginManager {
 
     /// Switches the plugin on or off for one chat, and tells its backend
     /// through the plugin's own switch: `command.invoke` with `on`.
+    #[cfg(test)]
     pub async fn set_chat_enabled(
         &self,
         id: &str,
         chat: &str,
         enabled: bool,
     ) -> Result<(), PluginError> {
+        let activation = self.get(id)?.activation_id;
+        self.change_chat_enabled(id, chat, enabled, &activation)
+            .await
+    }
+
+    pub(crate) async fn change_chat_enabled(
+        &self,
+        id: &str,
+        chat: &str,
+        enabled: bool,
+        activation: &str,
+    ) -> Result<(), PluginError> {
         let id = parse(id)?;
         let inner = &self.inner;
         let key = id.to_string();
         let authority = inner.authority(&id)?;
-        let (toggle, running, was_on) = {
+        let _switch = inner.switches.lock().await;
+        let (toggle, running, was_on, turn) = {
             let plugins = inner.plugins();
             let plugin = plugins
                 .get(&key)
@@ -1437,8 +1702,20 @@ impl PluginManager {
                 plugin.toggle(),
                 plugin.backend.is_some(),
                 plugin.chats.contains(chat),
+                plugin.turn,
             )
         };
+        let current = |plugin: &Plugin| {
+            plugin.turn == turn
+                && plugin
+                    .authority
+                    .as_ref()
+                    .is_some_and(|a| Arc::ptr_eq(a, &authority))
+        };
+        let stale = || PluginError::Refused("Plugin activation changed".into());
+        if turn.to_string() != activation {
+            return Err(stale());
+        }
         // A backend that does not run is told when it starts.
         let toggle = toggle.filter(|_| running);
         if enabled {
@@ -1447,42 +1724,71 @@ impl PluginManager {
                 .eligible(chat)
                 .await
                 .map_err(|no| PluginError::Refused(no.reason()))?;
-            {
-                let mut authority = authority.lock().await;
-                let mut plugins = inner.plugins();
+            let grant = {
+                let mut held = authority.lock().await;
+                let plugins = inner.plugins();
                 let plugin = plugins
-                    .get_mut(&key)
+                    .get(&key)
                     .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
-                authority.enable_chat(chat);
-                if inner.is_stopped(chat) {
-                    authority.operator_stopped(chat);
+                if !current(plugin) {
+                    return Err(stale());
                 }
-                plugin.chats.insert(chat.to_string());
-            }
+                held.enable_chat(chat);
+                if inner.is_stopped(chat) {
+                    held.operator_stopped(chat);
+                } else {
+                    held.operator_resumed(chat);
+                }
+                held.grant(chat)
+            };
             let told = match &toggle {
                 Some(toggle) => {
                     inner
-                        .invoke(&id, TOGGLE, toggle, chat, switched(true))
+                        .invoke(&id, turn, TOGGLE, toggle, chat, switched(true))
                         .await
                 }
                 None => Ok(Value::Null),
             };
             if let Err(error) = told {
                 // The backend did not take the chat, so it is not left on.
-                inner.revoke(&id, &authority, chat).await;
+                if !was_on {
+                    inner.revoke(&id, &authority, chat, turn, grant).await;
+                }
                 inner.emit();
                 return Err(error);
             }
+            let mut held = authority.lock().await;
+            let mut plugins = inner.plugins();
+            let plugin = plugins
+                .get_mut(&key)
+                .filter(|p| current(p))
+                .ok_or_else(stale)?;
+            if held.grant(chat) != grant {
+                return Err(stale());
+            }
+            if inner.is_stopped(chat) {
+                held.operator_stopped(chat);
+            } else {
+                held.operator_resumed(chat);
+            }
+            plugin.chats.insert(chat.to_string());
         } else {
+            let grant = authority.lock().await.grant(chat);
             if was_on {
                 // The chat is still on while its feed ends and the backend
                 // hears of the switch: after that the backend gets nothing
                 // that names the chat but `chat.revoked`.
-                inner.feed.end(&key, chat);
-                inner.context.release(&key, chat);
+                {
+                    let plugins = inner.plugins();
+                    if !plugins.get(&key).is_some_and(current) {
+                        return Err(stale());
+                    }
+                    inner.feed.end(&key, chat);
+                    inner.context.release(&key, chat);
+                }
                 if let Some(toggle) = &toggle {
                     let told = inner
-                        .invoke(&id, TOGGLE, toggle, chat, switched(false))
+                        .invoke(&id, turn, TOGGLE, toggle, chat, switched(false))
                         .await;
                     if let Err(error) = told {
                         log::warn!(
@@ -1491,7 +1797,10 @@ impl PluginManager {
                     }
                 }
             }
-            inner.revoke(&id, &authority, chat).await;
+            inner.revoke(&id, &authority, chat, turn, grant).await;
+        }
+        if !inner.plugins().get(&key).is_some_and(current) {
+            return Err(stale());
         }
         inner.emit();
         Ok(())
@@ -1537,12 +1846,16 @@ impl PluginManager {
         let id = parse(id)?;
         let key = id.to_string();
         let inner = &self.inner;
-        let invoked = inner
-            .plugins()
-            .get(&key)
-            .ok_or_else(|| PluginError::NotInstalled(key.clone()))?
-            .invoked(action)
-            .ok_or_else(|| PluginError::Refused(format!("{id} has no action {action:?} here")))?;
+        let (turn, invoked) = {
+            let plugins = inner.plugins();
+            let plugin = plugins
+                .get(&key)
+                .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
+            let action = plugin.invoked(action).ok_or_else(|| {
+                PluginError::Refused(format!("{id} has no action {action:?} here"))
+            })?;
+            (plugin.turn, action)
+        };
         let target = match message {
             _ if invoked.kind != MESSAGE_ACTION => None,
             Some(message) if (1..=MAX_MESSAGE_ID_CHARS).contains(&message.chars().count()) => {
@@ -1555,7 +1868,7 @@ impl PluginManager {
             _ => return refuse("A message action names the message it is used on"),
         };
         if !chat.is_empty() {
-            inner.usable(&id, chat).await?;
+            inner.usable(&id, chat, turn).await?;
         } else if invoked.kind != COMMAND {
             return Err(not_allowed(Refusal::ChatNotEnabled));
         }
@@ -1592,16 +1905,13 @@ impl PluginManager {
             params.insert("args".into(), Value::Object(args));
         }
         let Some(target) = target else {
-            let turn = inner.plugins().get(&key).map(|p| p.turn);
-            let result = inner
-                .invoke(&id, invoked.kind, action, chat, params)
+            let mut result = inner
+                .invoke(&id, turn, invoked.kind, action, chat, params)
                 .await?;
-            if invoked.kind == COMMAND
-                && inner
-                    .record_sidebar(&key, turn, action, chat, &result)
-                    .map_err(PluginError::Failed)?
-            {
-                inner.emit();
+            if invoked.kind == COMMAND && inner.pool.get().is_some() {
+                inner
+                    .record_sidebar(&key, turn, action, &mut result)
+                    .map_err(PluginError::Failed)?;
             }
             return Ok(result);
         };
@@ -1633,7 +1943,7 @@ impl PluginManager {
             params.insert("generation".into(), run.into());
         }
         let answered = inner
-            .invoke(&id, MESSAGE_ACTION, action, chat, params)
+            .invoke(&id, turn, MESSAGE_ACTION, action, chat, params)
             .await;
         // A start that was refused does not run, and an accepted stop ended
         // the run, whether or not the plugin says so as well.
@@ -1699,7 +2009,7 @@ impl PluginManager {
         }
         let registry = match &leave {
             Leave::NotNeeded => inner.registry.lock().await,
-            // An install holds it for as long as its question is open.
+            // Do not keep an old approval past its deadline.
             Leave::Default | Leave::Yes(_) => {
                 tokio::time::timeout_at(deadline, inner.registry.lock())
                     .await
@@ -1782,64 +2092,85 @@ impl Inner {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn archive_sidebar(&self, id: &PluginId, archived: bool) -> Result<(), PluginError> {
+    async fn transition(
+        &self,
+        registry: &mut Registry,
+        id: &PluginId,
+        action: Action,
+        consent: registry::Consent,
+    ) -> Result<(), PluginError> {
         let key = id.to_string();
-        let ids = self.owned().get(&key);
-        for chat in ids {
-            if archived {
-                self.chats
-                    .set_archived(&chat, true)
-                    .await
-                    .map_err(PluginError::Failed)?;
-            } else {
-                self.chats
-                    .restore_chat(&chat)
-                    .await
-                    .map_err(PluginError::Failed)?;
+        if let Some(pool) = self.pool.get() {
+            let old = registry
+                .record(id)?
+                .ok_or_else(|| PluginError::NotInstalled(key.clone()))?;
+            let op = match action {
+                Action::Enable => "enable",
+                Action::Disable => "disable",
+                _ => "uninstall",
+            };
+            sidebar_chats::transition(pool, &key, op, &old.generation, &consent.generation)
+                .await
+                .map_err(PluginError::Failed)?;
+        }
+        let result = match action {
+            Action::Enable => registry.enable(id, consent),
+            Action::Disable => registry.disable(id, consent),
+            _ => registry.uninstall(id, consent),
+        };
+        if let Some(pool) = self.pool.get() {
+            if let Err(error) = sidebar_chats::recover(pool, registry).await {
+                self.hold.store(true, Ordering::Release);
+                return Err(PluginError::Failed(error));
             }
         }
-        if archived {
+        result.map_err(|e| self.named(id, e))?;
+        if action != Action::Enable {
             self.visibility().lock_plugin(&key);
         }
         Ok(())
     }
 
+    fn activation(&self, key: &str) -> Result<u64, String> {
+        self.plugins()
+            .get(key)
+            .filter(|p| {
+                p.backend
+                    .as_ref()
+                    .is_some_and(|b| b.alive.load(Ordering::Acquire))
+            })
+            .map(|p| p.turn)
+            .ok_or("Plugin activation ended".into())
+    }
+
     fn record_sidebar(
         &self,
         key: &str,
-        turn: Option<u64>,
+        turn: u64,
         action: &str,
-        chat: &str,
-        result: &Value,
-    ) -> Result<bool, String> {
+        result: &mut Value,
+    ) -> Result<(), String> {
         let plugins = self.plugins();
-        let Some(plugin) = plugins
+        let plugin = plugins
             .get(key)
-            .filter(|p| Some(p.turn) == turn && p.backend.is_some())
-        else {
-            return Ok(false);
-        };
-        let views = plugin.sidebar_views();
-        if !chat.is_empty() && views.iter().any(|v| v["startChatCommand"] == action) {
-            return self.owned().bind(key, chat);
-        }
-        let lists: Vec<_> = views
+            .filter(|p| {
+                p.turn == turn
+                    && p.backend
+                        .as_ref()
+                        .is_some_and(|b| b.alive.load(Ordering::Acquire))
+            })
+            .ok_or("Plugin activation ended")?;
+        for view in plugin
+            .sidebar_views()
             .iter()
-            .filter(|v| v["startChatCommand"].is_string())
-            .filter_map(|v| v["listCommand"].as_str())
-            .collect();
-        if lists.contains(&action) {
-            if let Some(items) = result.as_array().or_else(|| result["items"].as_array()) {
-                let bound = self
-                    .context
-                    .authorities()
-                    .into_iter()
-                    .filter_map(|(id, owner)| (owner == key).then_some(id))
-                    .collect();
-                return self.owned().listed(key, &lists, action, items, bound);
-            }
+            .filter(|v| v["listCommand"] == action)
+        {
+            let Some(view_id) = view["id"].as_str() else {
+                return Err("Invalid sidebar view".into());
+            };
+            self.owned().list(key, view_id, result)?;
         }
-        Ok(false)
+        Ok(())
     }
 
     fn plugins(&self) -> MutexGuard<'_, BTreeMap<String, Plugin>> {
@@ -1870,6 +2201,15 @@ impl Inner {
     fn snapshot(&self) -> PluginHostSnapshot {
         let plugins = self.plugins();
         let mut snapshot = PluginHostSnapshot {
+            snapshot_revision: unique().to_string(),
+            registry_errors: self
+                .failures
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+                .map(|id| json!({"pluginId":id,"code":"registry_unavailable","retryable":true}))
+                .collect(),
+            context_by_chat: self.context.summary(),
             history_authorities: self.context.authorities(),
             sidebar_visibility: self.visibility().snapshot(),
             ..Default::default()
@@ -1878,15 +2218,9 @@ impl Inner {
             let info = plugin.info();
             if info.status == PluginStatus::Enabled && !info.contributions.sidebar_views.is_empty()
             {
-                let mut chats = self.owned().get(id);
-                chats.extend(
-                    snapshot
-                        .history_authorities
-                        .iter()
-                        .filter(|(_, owner)| *owner == id)
-                        .map(|(chat, _)| chat.clone()),
-                );
+                let chats = self.owned().get(id);
                 snapshot.sidebar_owned_chats.insert(id.clone(), chats);
+                self.owned().publish(id, &mut snapshot.sidebar_links);
             }
             snapshot.plugins.push(info);
             for chat in &plugin.chats {
@@ -1922,18 +2256,8 @@ impl Inner {
     ) -> Result<Value, Value> {
         let answer = match method {
             "context.bind" => {
-                let plugins = self.plugins();
                 self.context.bind(plugin, chat).map_err(failed)?;
-                if plugins.get(plugin).is_some_and(|p| {
-                    p.sidebar_views()
-                        .iter()
-                        .any(|v| v["startChatCommand"].is_string())
-                }) {
-                    if let Err(error) = self.owned().bind(plugin, chat) {
-                        self.context.release(plugin, chat);
-                        return Err(failed(error));
-                    }
-                }
+                self.context.select(chat, account.cloned(), false);
                 let mut answer = json!({ "bound": true });
                 if let Some(account) = account {
                     answer["provider"] = json!(account.provider);
@@ -1956,7 +2280,8 @@ impl Inner {
                     answer["currentProvider"] = json!(account.provider);
                     answer["currentAccount"] = json!(account.account);
                 }
-                return Ok(answer);
+                self.context.select(chat, account.cloned(), false);
+                answer
             }
         };
         self.emit();
@@ -1970,6 +2295,8 @@ impl Inner {
     /// the agent host marks it where it starts, and the feed tells nothing.
     /// Called from the agent host's taps, which do not wait.
     fn operator_turn(self: &Arc<Self>, chat: &str, stopped: bool) {
+        self.context.invalidate(chat);
+        self.emit();
         let authorities: Vec<Arc<Mutex<Authority>>> = self
             .plugins()
             .values()
@@ -2044,24 +2371,26 @@ impl Inner {
         };
         let revision = self
             .drafts
-            .write(chat, capture, revision)
+            .deliver(chat, capture, revision, |revision| {
+                let (chat, capture, text) =
+                    (chat.to_string(), capture.to_string(), text.to_string());
+                self.chats.show(if submit {
+                    Shown::Submit {
+                        chat,
+                        capture,
+                        text,
+                        revision,
+                    }
+                } else {
+                    Shown::Draft {
+                        chat,
+                        capture,
+                        text,
+                        revision,
+                    }
+                })
+            })
             .map_err(|refusal| refused(refusal.text()))?;
-        let (chat, capture, text) = (chat.to_string(), capture.to_string(), text.to_string());
-        self.chats.show(if submit {
-            Shown::Submit {
-                chat,
-                capture,
-                text,
-                revision,
-            }
-        } else {
-            Shown::Draft {
-                chat,
-                capture,
-                text,
-                revision,
-            }
-        });
         Ok(json!({ "revision": revision }))
     }
 
@@ -2101,24 +2430,33 @@ impl Inner {
             .plugins()
             .get(&plugin.to_string())
             .and_then(|known| known.manifest.as_ref()?.name.clone());
-        self.chats.show(Shown::Notice {
-            plugin: plugin.to_string(),
-            name,
-            title,
-            text,
-            tone,
-            chat: params
-                .get("chat")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-        });
+        self.chats
+            .show(Shown::Notice {
+                plugin: plugin.to_string(),
+                name,
+                title,
+                text,
+                tone,
+                chat: params
+                    .get("chat")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            })
+            .map_err(failed)?;
         Ok(json!({ "shown": true }))
     }
 
     /// Carries out `chat.send`: hands the app a turn of the plugin's own to
     /// start in `chat`. Not after the operator's Stop: a turn accepted here
     /// that the operator stops the chat before is refused where it starts.
-    fn send_turn(&self, chat: &str, params: &Map<String, Value>) -> Result<Value, Value> {
+    fn send_turn(
+        &self,
+        plugin: &str,
+        chat: &str,
+        params: &Map<String, Value>,
+        permit: super::permissions::DispatchPermit,
+        account: Option<&TurnAccount>,
+    ) -> Result<oneshot::Receiver<Result<Value, Value>>, Value> {
         if self.is_stopped(chat) {
             return Err(refused(Refusal::Stopped.text()));
         }
@@ -2131,15 +2469,45 @@ impl Inner {
             Some(Value::Bool(flag)) => Ok(*flag),
             Some(_) => Err(invalid(format!("{name} is true or false"))),
         };
+        let guard = if let Some(raw) = params.get("guard") {
+            let g: super::types::ChatSendGuard =
+                serde_json::from_value(raw.clone()).map_err(|_| invalid("Invalid send guard"))?;
+            if g.version != 1
+                || [&g.revision, &g.account, &g.provider, &g.attempt_id]
+                    .iter()
+                    .any(|s| s.trim().is_empty())
+            {
+                return Err(invalid("Invalid send guard"));
+            }
+            Some(g)
+        } else {
+            None
+        };
+        let sealed = flag("sealed")?;
+        let ephemeral = flag("ephemeral")?;
+        let call = permit.call;
+        let deadline = permit.deadline;
+        let (dispatch_id, answer) = self
+            .context
+            .reserve(plugin, chat, text, permit, guard, account)?;
         let turn = SentTurn {
+            dispatch_id,
             text: text.to_string(),
-            sealed: flag("sealed")?,
-            ephemeral: flag("ephemeral")?,
+            sealed,
+            ephemeral,
         };
         // The app marks the turn as a plugin's own. Where it starts, the
         // agent host asks once more whether the operator stopped the chat.
-        self.chats.send(chat, turn).map_err(failed)?;
-        Ok(json!({ "accepted": true }))
+        if let Err(error) = self.chats.send(chat, turn) {
+            self.context.cancel(call);
+            return Err(failed(error));
+        }
+        let packs = self.context.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep_until(deadline.into()).await;
+            packs.cancel(call);
+        });
+        Ok(answer)
     }
 
     fn info(&self, id: &PluginId) -> Result<PluginInfo, PluginError> {
@@ -2212,6 +2580,9 @@ impl Inner {
         action: Action,
         id: &PluginId,
     ) -> Result<registry::Consent, PluginError> {
+        if self.hold.load(Ordering::Acquire) {
+            return Err(PluginError::Failed("Sidebar recovery required".into()));
+        }
         match registry.ask(action, Origin::App, id, QUESTION_LIMIT, Instant::now())? {
             Asked::Consent(consent) => Ok(consent),
             Asked::Question(_) => Err(PluginError::Failed(format!(
@@ -2223,10 +2594,29 @@ impl Inner {
     /// Reads the plugin's record and package anew and holds its state to
     /// them. A plugin without an installed version is no longer listed.
     fn load(&self, registry: &mut Registry, id: &PluginId) -> Result<(), PluginError> {
+        let result = self.read_entry(registry, id);
+        if result.is_err() {
+            self.plugins().remove(&id.to_string());
+            self.failures
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id.to_string());
+        } else {
+            self.failures
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id.to_string());
+        }
+        result
+    }
+
+    fn read_entry(&self, registry: &mut Registry, id: &PluginId) -> Result<(), PluginError> {
         let key = id.to_string();
-        let installed = registry
-            .record(id)?
-            .is_some_and(|record| record.active.is_some());
+        let record = registry.record(id)?;
+        let installed = record.as_ref().is_some_and(|r| r.active.is_some());
+        if let Some(record) = record.filter(|_| !installed) {
+            registry.cleanup(id, &record);
+        }
         if !installed {
             self.plugins().remove(&key);
             return Ok(());
@@ -2235,6 +2625,19 @@ impl Inner {
         let Some(active) = record.active.clone() else {
             return Err(PluginError::NotInstalled(key));
         };
+        if !record
+            .data
+            .current
+            .as_ref()
+            .is_some_and(|g| g.version == active.version && g.schema == active.data_schema)
+            || !registry
+                .current_data(id, &record)
+                .is_some_and(|path| path.is_dir())
+        {
+            return Err(PluginError::Failed(
+                "Plugin program and data do not match".into(),
+            ));
+        }
         let mut status = if record.enabled {
             PluginStatus::Enabled
         } else {
@@ -2263,6 +2666,11 @@ impl Inner {
                     .map_err(|error| error.to_string())
             });
             match read {
+                Ok(read) if read.data_schema != active.data_schema => {
+                    return Err(PluginError::Failed(
+                        "Plugin schema does not match its data".into(),
+                    ))
+                }
                 Ok(read) => manifest = Some(Arc::new(read)),
                 Err(reason) => {
                     status = PluginStatus::Incompatible;
@@ -2329,6 +2737,9 @@ impl Inner {
         registry: &mut Registry,
         id: &PluginId,
     ) -> Result<(), PluginError> {
+        if self.hold.load(Ordering::Acquire) {
+            return Err(PluginError::Failed("Sidebar recovery required".into()));
+        }
         self.load(registry, id)?;
         self.start(registry, id).await
     }
@@ -2485,12 +2896,16 @@ impl Inner {
     async fn stop(&self, id: &PluginId) {
         let key = id.to_string();
         let backend = {
+            let _apply = self.apply.lock().unwrap_or_else(PoisonError::into_inner);
             let mut plugins = self.plugins();
             let Some(plugin) = plugins.get_mut(&key) else {
                 return;
             };
             // Whatever task still serves or waits to restart it is told
             // that the plugin is no longer its own.
+            self.context.forget(&key);
+            self.feed.forget(&key);
+            self.owned().reset(&key);
             plugin.turn = unique();
             plugin.clear_shown();
             let backend = plugin.backend.take();
@@ -2499,8 +2914,6 @@ impl Inner {
             }
             backend
         };
-        self.feed.forget(&key);
-        self.context.forget(&key);
         let Some(backend) = backend else {
             return;
         };
@@ -2526,6 +2939,8 @@ impl Inner {
                     return;
                 };
                 plugin.backend = None;
+                self.feed.forget(&key);
+                self.context.forget(&key);
                 plugin.clear_shown();
                 plugin.status = PluginStatus::Crashed;
                 let wait = plugin.backoff.crashed(Instant::now());
@@ -2537,8 +2952,6 @@ impl Inner {
                 });
                 wait
             };
-            self.feed.forget(&key);
-            self.context.forget(&key);
             log::warn!("[plugin-host] {id} crashed: {reason}");
             self.emit();
             let Some(wait) = wait else {
@@ -2551,26 +2964,20 @@ impl Inner {
                 let Some(plugin) = plugins.get(&key).filter(|p| p.turn == turn) else {
                     return;
                 };
-                plugin
-                    .manifest
-                    .as_deref()
-                    .filter(|m| decoration::contributes(m))
-                    .map(|_| plugin.record.clone())
+                plugin.record.clone()
             };
-            if let Some(approval) = approval {
-                if !registry.verify(&id).is_ok_and(|record| record == approval) {
-                    if let Some(plugin) = self.plugins().get_mut(&key) {
-                        plugin.status = PluginStatus::Tampered;
-                        plugin.detail = Some(
-                            "The decoration could not be verified after exit. Reinstall the plugin.".into()
-                        );
-                        plugin.manifest = None;
-                        plugin.authority = None;
-                    }
-                    drop(registry);
-                    self.emit();
-                    return;
+            if !registry.verify(&id).is_ok_and(|record| record == approval) {
+                if let Some(plugin) = self.plugins().get_mut(&key) {
+                    plugin.status = PluginStatus::Tampered;
+                    plugin.detail = Some(
+                        "The plugin could not be verified after exit. Reinstall the plugin.".into(),
+                    );
+                    plugin.manifest = None;
+                    plugin.authority = None;
                 }
+                drop(registry);
+                self.emit();
+                return;
             }
             let started = self.start(&registry, &id).await;
             drop(registry);
@@ -2585,25 +2992,41 @@ impl Inner {
     /// Asks whether plugins may be used in `chat` at this moment. A chat that
     /// is not one for plugins, or no longer, takes with it every right this
     /// plugin had there. A store that cannot tell takes none.
-    async fn usable(&self, id: &PluginId, chat: &str) -> Result<(), PluginError> {
+    async fn usable(&self, id: &PluginId, chat: &str, turn: u64) -> Result<(), PluginError> {
+        let original = self.authority(id)?;
+        let grant = original.lock().await.grant(chat);
         let Err(no) = self.chats.eligible(chat).await else {
             return Ok(());
         };
         if matches!(no, Ineligible::Chat(_)) {
-            if let Ok(authority) = self.authority(id) {
-                self.revoke(id, &authority, chat).await;
-                self.emit();
-            }
+            self.revoke(id, &original, chat, turn, grant).await;
+            self.emit();
         }
         Err(PluginError::Refused(no.reason()))
     }
 
     /// Switches the plugin off for `chat` and tells its backend so.
-    async fn revoke(&self, id: &PluginId, authority: &Mutex<Authority>, chat: &str) {
+    async fn revoke(
+        &self,
+        id: &PluginId,
+        authority: &Mutex<Authority>,
+        chat: &str,
+        turn: u64,
+        grant: Option<u64>,
+    ) {
         let key = id.to_string();
-        let mut authority = authority.lock().await;
+        let mut held = authority.lock().await;
         let mut plugins = self.plugins();
-        authority.disable_chat(chat);
+        if held.grant(chat) != grant
+            || !plugins
+                .get(&key)
+                .filter(|p| p.turn == turn)
+                .and_then(|p| p.authority.as_deref())
+                .is_some_and(|a| std::ptr::eq(a, authority))
+        {
+            return;
+        }
+        held.disable_chat(chat);
         self.feed.unsubscribe(&key, chat);
         self.context.release(&key, chat);
         let Some(plugin) = plugins.get_mut(&key) else {
@@ -2630,6 +3053,7 @@ impl Inner {
     async fn invoke(
         &self,
         id: &PluginId,
+        turn: u64,
         kind: &str,
         command: &str,
         chat: &str,
@@ -2638,7 +3062,9 @@ impl Inner {
         let orders = self
             .plugins()
             .get(&id.to_string())
+            .filter(|p| p.turn == turn)
             .and_then(|plugin| plugin.backend.as_ref())
+            .filter(|b| b.alive.load(Ordering::Acquire))
             .map(|backend| backend.orders.clone())
             .ok_or_else(|| PluginError::Refused(format!("{id} is not running")))?;
         let (answer, answered) = oneshot::channel();
@@ -2851,9 +3277,54 @@ struct Served {
     orders: mpsc::UnboundedSender<Order>,
 }
 
+impl Served {
+    fn live(&self) -> Result<MutexGuard<'_, ()>, Value> {
+        let apply = self
+            .inner
+            .apply
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !self
+            .inner
+            .plugins()
+            .get(&self.plugin.to_string())
+            .and_then(|p| p.backend.as_ref())
+            .is_some_and(|b| b.orders.same_channel(&self.orders) && b.alive.load(Ordering::Acquire))
+        {
+            return Err(failed("Plugin activation ended"));
+        }
+        Ok(apply)
+    }
+    fn account(&self, prepared: &Value) -> Result<Option<TurnAccount>, Value> {
+        if prepared["selection"] != self.inner.context.selection() {
+            return Err(super::context::rejected("guard_stale"));
+        }
+        serde_json::from_value(prepared["account"].clone())
+            .map_err(|_| failed("Account unavailable"))
+    }
+}
+
 impl Service for Served {
     fn ended(&self) {
-        self.inner.publish_decorations(self.inner.plugins(), false);
+        let _apply = self
+            .inner
+            .apply
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let key = self.plugin.to_string();
+        let plugins = self.inner.plugins();
+        if !plugins
+            .get(&key)
+            .and_then(|p| p.backend.as_ref())
+            .is_some_and(|b| b.orders.same_channel(&self.orders))
+        {
+            return;
+        }
+        self.inner.context.forget(&key);
+        self.inner.feed.forget(&key);
+        self.inner.owned().reset(&key);
+        self.inner.publish_decorations(plugins, false);
+        self.inner.emit();
     }
 
     fn prepare(
@@ -2861,20 +3332,37 @@ impl Service for Served {
         method: &'static str,
         params: &Map<String, Value>,
     ) -> Wait<Result<Value, Value>> {
-        if matches!(method, "context.bind" | "context.set") {
+        if matches!(method, "context.bind" | "context.set" | "chat.sendGuard")
+            || (method == "chat.send" && params.contains_key("guard"))
+        {
             // The account the chat's turns run on, for the answer.
             let inner = self.inner.clone();
             let chat = params.get("chat").and_then(Value::as_str).map(String::from);
             return Box::pin(async move {
                 let chat = chat.ok_or_else(|| invalid("The call names no chat"))?;
+                let selection = inner.context.selection();
+                inner
+                    .chats
+                    .eligible(&chat)
+                    .await
+                    .map_err(|_| failed("Chat unavailable"))?;
                 let account = inner.chats.account(&chat).await.map_err(failed)?;
-                serde_json::to_value(account).map_err(|error| failed(error.to_string()))
+                Ok(json!({"account":account,"selection":selection}))
             });
         }
         if !matches!(method, "chat.readTurn" | "chat.readMessage" | "chat.turns") {
             return Box::pin(std::future::ready(Ok(Value::Null)));
         }
         let (inner, plugin) = (self.inner.clone(), self.plugin.clone());
+        let turn = inner
+            .plugins()
+            .get(&plugin.to_string())
+            .filter(|p| {
+                p.backend
+                    .as_ref()
+                    .is_some_and(|b| b.orders.same_channel(&self.orders))
+            })
+            .map(|p| p.turn);
         let params = params.clone();
         Box::pin(async move {
             // The authority admitted the call, so it names a chat.
@@ -2884,7 +3372,13 @@ impl Service for Served {
                 .ok_or_else(|| invalid("The call names no chat"))?;
             if method == "chat.readMessage" {
                 // The chat may have become another's since the click.
-                let usable = inner.usable(&plugin, chat).await;
+                let usable = inner
+                    .usable(
+                        &plugin,
+                        chat,
+                        turn.ok_or_else(|| failed("Plugin activation ended"))?,
+                    )
+                    .await;
                 usable.map_err(|error| failed(error.to_string()))?;
             }
             if method == "chat.turns" {
@@ -2926,8 +3420,39 @@ impl Service for Served {
         })
     }
 
+    fn cancelled(&self, call: u64) {
+        self.inner.context.cancel(call);
+    }
+    fn dispatch_guarded(
+        &self,
+        authority: &Authority,
+        call: u64,
+        deadline: Instant,
+        params: &Map<String, Value>,
+        prepared: &Value,
+    ) -> Result<oneshot::Receiver<Result<Value, Value>>, Value> {
+        let _apply = self.live()?;
+        let account = self.account(prepared)?;
+        let chat = params
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("Missing chat"))?;
+        let permit = authority
+            .dispatch_permit(chat, call, deadline)
+            .ok_or_else(|| super::context::rejected("guard_stale"))?;
+        self.inner.send_turn(
+            &self.plugin.to_string(),
+            chat,
+            params,
+            permit,
+            account.as_ref(),
+        )
+    }
+
     fn answered(&self, authority: &Authority) {
-        self.inner.show_told(&self.plugin, authority);
+        if let Ok(_apply) = self.live() {
+            self.inner.show_told(&self.plugin, authority);
+        }
     }
 
     fn apply(
@@ -2943,6 +3468,7 @@ impl Service for Served {
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("The call names no chat"))
         };
+        let _apply = self.live()?;
         let plugin = self.plugin.to_string();
         match method {
             "chat.subscribe" => {
@@ -2960,11 +3486,33 @@ impl Service for Served {
                 self.inner.dictate(method, chat()?, &params)
             }
             "notify.show" => self.inner.notify(&self.plugin, &params),
-            "chat.send" => self.inner.send_turn(chat()?, &params),
+            "chat.sendGuard" => {
+                let account = self
+                    .account(&prepared)?
+                    .ok_or_else(|| super::context::rejected("guard_stale"))?;
+                if self.inner.is_stopped(chat()?) {
+                    return Err(super::context::rejected("guard_stale"));
+                }
+                self.inner.context.probe(&plugin, chat()?, &account)
+            }
+            "chat.send" if params.contains_key("guard") => Ok(prepared),
+            "chat.send" => {
+                let permit = authority
+                    .dispatch_permit(chat()?, unique(), Instant::now() + Duration::from_secs(60))
+                    .ok_or_else(|| failed("Chat disabled"))?;
+                drop(
+                    self.inner
+                        .send_turn(&plugin, chat()?, &params, permit, None)?,
+                );
+                Ok(json!({"accepted":true}))
+            }
             "ui.setState" => self.inner.set_state(&self.plugin, authority, &params),
             "context.bind" | "context.release" | "context.set" => {
-                let account: Option<TurnAccount> =
-                    serde_json::from_value(prepared).map_err(|error| failed(error.to_string()))?;
+                let account = if method == "context.release" {
+                    None
+                } else {
+                    self.account(&prepared)?
+                };
                 self.inner
                     .keep_history(method, &plugin, chat()?, &params, account.as_ref())
             }
@@ -3023,6 +3571,7 @@ lines.on('line', async (line) => {
   if (method === 'initialize') seen.hello = params;
   if (method === 'migrate') {
     fs.writeFileSync(path.join(seen.hello.dataDir, 'migrated.txt'), params.from + '->' + params.to);
+    if (VERSION === '2.0.0-refuse') return refusal(id, 'Migration refused');
     return answer(id, null);
   }
   if (method === 'deactivate') {
@@ -3033,6 +3582,7 @@ lines.on('line', async (line) => {
   if (!['seen', 'release'].includes(params.command)) seen.invoked.push(params);
   switch (params.command) {
     case 'switch':
+      if (params.chat === 'reject-toggle') return refusal(id, 'Switch refused');
       seen.order.push('switch:' + params.on);
       return answer(id, null);
     case 'read': {
@@ -3342,6 +3892,7 @@ for await (const line of createInterface({input:process.stdin})) {
     struct TestChats {
         archived: StateLock<BTreeMap<String, bool>>,
         shown: StateLock<Vec<Shown>>,
+        reject_show: AtomicBool,
         sent: StateLock<Vec<(String, SentTurn)>>,
         /// The account of each chat that has a known one.
         accounts: StateLock<std::collections::HashMap<String, TurnAccount>>,
@@ -3349,27 +3900,12 @@ for await (const line of createInterface({input:process.stdin})) {
         closed: StateLock<std::collections::HashMap<String, Ineligible>>,
         /// Every chat [`Chats::eligible`] was asked about.
         asked: StateLock<Vec<String>>,
+        pending_eligibility: StateLock<Option<Wait<Result<(), Ineligible>>>>,
         /// Every chat whose text was loaded.
         loaded: StateLock<Vec<String>>,
     }
 
     impl Chats for TestChats {
-        fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>> {
-            if let Some(value) = self.archived.lock().unwrap().get_mut(chat) {
-                *value = archived;
-            }
-            Box::pin(async { Ok(()) })
-        }
-        fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>> {
-            let found = self
-                .archived
-                .lock()
-                .unwrap()
-                .get_mut(chat)
-                .map(|v| *v = false)
-                .is_some();
-            Box::pin(async move { Ok(found) })
-        }
         fn account(&self, chat: &str) -> Wait<Result<Option<TurnAccount>, String>> {
             let account = self.accounts.lock().unwrap().get(chat).cloned();
             Box::pin(std::future::ready(Ok(account)))
@@ -3383,12 +3919,19 @@ for await (const line of createInterface({input:process.stdin})) {
             Ok(())
         }
 
-        fn show(&self, shown: Shown) {
+        fn show(&self, shown: Shown) -> Result<(), String> {
+            if self.reject_show.load(Ordering::Acquire) {
+                return Err("window closed".into());
+            }
             self.shown.lock().unwrap().push(shown);
+            Ok(())
         }
 
         fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>> {
             self.asked.lock().unwrap().push(chat.to_string());
+            if let Some(pending) = self.pending_eligibility.lock().unwrap().take() {
+                return pending;
+            }
             let benchmark = || Ineligible::Chat("A benchmark's chat has no plugins".into());
             let closed = self.closed.lock().unwrap().get(chat).cloned();
             let refused = closed.or_else(|| (chat == "benchmark").then(benchmark));
@@ -3480,6 +4023,191 @@ for await (const line of createInterface({input:process.stdin})) {
             .unwrap()
     }
 
+    #[tokio::test]
+    async fn audit_native_03_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let inner = &host.manager.inner;
+        let before = process(&host);
+        let old = data_of(&host).await;
+        host.manager
+            .set_setting("echo", "voice", json!("sol"))
+            .await
+            .unwrap();
+        let settings = stored(&old);
+        let file = package(host.root.path(), "2.0.0", 1);
+        let path = host.root.path().join("plugins/echo/registry.json");
+        let mut registry = inner.registry.lock().await;
+        let digest = super::super::package::file_digest(&file).unwrap();
+        let staged = registry.stage(&file, &digest, inner.host()).unwrap();
+        let consent = registry::tests::yes(&mut registry, Action::Install);
+        inner.stop(&echo()).await;
+        let committed = registry
+            .install(staged, consent, |_, _, _| panic!("same schema"))
+            .unwrap();
+        let fresh = registry.current_data(&echo(), &committed).unwrap();
+        assert_ne!(fresh, old);
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        assert!(inner.reload(&mut registry, &echo()).await.is_err());
+        drop(registry);
+        assert!(!before.alive.load(Ordering::Acquire));
+        assert!(host.manager.get("echo").is_err());
+        assert_eq!(
+            host.manager.snapshot().registry_errors[0]["pluginId"],
+            "echo"
+        );
+        assert!(host
+            .manager
+            .set_setting("echo", "voice", json!("aria"))
+            .await
+            .is_err());
+        assert_eq!(stored(&old), settings);
+        std::fs::write(&path, bytes).unwrap();
+        host.manager.restart("echo").await.unwrap();
+        host.manager
+            .set_chat_enabled("echo", "c1", true)
+            .await
+            .unwrap();
+        let reply = seen(&host).await;
+        assert_eq!(reply["version"], "2.0.0");
+        assert_eq!(reply["hello"]["dataDir"], fresh.to_string_lossy().as_ref());
+        assert!(host.manager.snapshot().registry_errors.is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn audit_native_03_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let before = process(&host);
+        let old = data_of(&host).await;
+        let file = package(host.root.path(), "2.0.0-refuse", 2);
+        assert!(host.manager.install(&file, answer(true)).await.is_err());
+        assert_eq!(
+            host.manager.get("echo").unwrap().status,
+            PluginStatus::MigrationFailed
+        );
+        assert_ne!(process(&host).id, before.id);
+        assert_eq!(seen(&host).await["version"], "1.0.0");
+        assert_eq!(data_of(&host).await, old);
+        assert!(!old.join("migrated.txt").exists());
+        host.manager.shutdown().await;
+    }
+
+    fn deny_delete(path: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(path)
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn audit_native_05_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let manager = &host.manager;
+        let obsolete = host.root.path().join("plugins/echo/obsolete.tmp");
+        std::fs::write(&obsolete, b"obsolete").unwrap();
+        let held = deny_delete(&obsolete);
+        let file = package(host.root.path(), "2.0.0", 1);
+        manager.install(&file, answer(true)).await.unwrap();
+        assert!(obsolete.exists());
+        assert_eq!(seen(&host).await["version"], "2.0.0");
+        let registry = Registry::new(host.root.path());
+        let record = registry.record(&echo()).unwrap().unwrap();
+        assert_eq!(
+            record.active.unwrap().version,
+            manager.get("echo").unwrap().version
+        );
+        manager.inner.owned().restore_links(vec![(
+            "echo".into(),
+            "c1".into(),
+            "shelf".into(),
+            "item".into(),
+        )]);
+        manager.uninstall("echo").await.unwrap();
+        assert!(obsolete.exists());
+        assert!(manager.snapshot().plugins.is_empty());
+        let removed = registry.record(&echo()).unwrap().unwrap();
+        assert!(removed.active.is_none());
+        drop(held);
+        registry.cleanup(&echo(), &removed);
+        assert!(!obsolete.exists());
+        assert_eq!(registry.record(&echo()).unwrap(), Some(removed));
+        manager.install(&file, answer(true)).await.unwrap();
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        assert!(manager.snapshot().sidebar_owned_chats["echo"].is_empty());
+        manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_05_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let registry = Registry::new(host.root.path());
+        let before = registry.record(&echo()).unwrap();
+        let held = deny_delete(&host.root.path().join("plugins/echo/registry.json"));
+        assert!(host.manager.uninstall("echo").await.is_err());
+        assert_eq!(registry.record(&echo()).unwrap(), before);
+        assert_eq!(seen(&host).await["version"], "1.0.0");
+        drop(held);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_15_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let other = package_with(host.root.path(), "1.0.0", 1, |m| m["id"] = json!("other"));
+        host.manager.install(&other, answer(true)).await.unwrap();
+        let healthy = process(&host);
+        let path = host.root.path().join("plugins/other/registry.json");
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"malformed").unwrap();
+        assert!(host.manager.restart("other").await.is_err());
+        let snapshot = host.manager.snapshot();
+        assert_eq!(snapshot.plugins.len(), 1);
+        assert_eq!(
+            snapshot.registry_errors,
+            [json!({"pluginId":"other","code":"registry_unavailable","retryable":true})]
+        );
+        assert_eq!(seen(&host).await["version"], "1.0.0");
+        std::fs::write(&path, saved).unwrap();
+        assert_eq!(
+            host.manager.restart("other").await.unwrap().status,
+            PluginStatus::Enabled
+        );
+        assert!(host.manager.snapshot().registry_errors.is_empty());
+        assert_eq!(process(&host).id, healthy.id);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_15_control() {
+        let host = hosted(|_| {}, &[]).await;
+        let other = package_with(host.root.path(), "1.0.0", 1, |m| m["id"] = json!("other"));
+        host.manager.install(&other, answer(true)).await.unwrap();
+        host.manager
+            .set_setting("echo", "voice", json!("sol"))
+            .await
+            .unwrap();
+        let ids = || {
+            host.manager
+                .inner
+                .plugins()
+                .values()
+                .map(|p| p.backend.as_ref().unwrap().id)
+                .collect::<Vec<_>>()
+        };
+        let started = ids();
+        assert_eq!(started.len(), 2);
+        host.manager.start_all().await;
+        assert_eq!(ids(), started);
+        assert_eq!(
+            host.manager.get("echo").unwrap().settings_values["voice"],
+            "sol"
+        );
+        host.manager.shutdown().await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_plugin_is_installed_served_upgraded_rolled_back_and_uninstalled() {
         let host = host();
@@ -3517,7 +4245,15 @@ for await (const line of createInterface({input:process.stdin})) {
                 "notify"
             ]
         );
-        assert_eq!(manager.snapshot(), PluginHostSnapshot::default());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.snapshot_revision.parse::<u64>().is_ok());
+        assert_eq!(
+            snapshot,
+            PluginHostSnapshot {
+                snapshot_revision: snapshot.snapshot_revision.clone(),
+                ..Default::default()
+            }
+        );
         assert!(!host.root.path().join("plugins/echo").exists());
         assert_eq!(host.changes.load(Ordering::SeqCst), 0);
 
@@ -3881,7 +4617,15 @@ for await (const line of createInterface({input:process.stdin})) {
         // An uninstall removes the program, the chat switches and the cache,
         // and keeps the data.
         manager.uninstall("echo").await.unwrap();
-        assert_eq!(manager.snapshot(), PluginHostSnapshot::default());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.snapshot_revision.parse::<u64>().is_ok());
+        assert_eq!(
+            snapshot,
+            PluginHostSnapshot {
+                snapshot_revision: snapshot.snapshot_revision.clone(),
+                ..Default::default()
+            }
+        );
         assert_eq!(
             manager.get("echo"),
             Err(PluginError::NotInstalled("echo".into()))
@@ -3905,6 +4649,179 @@ for await (const line of createInterface({input:process.stdin})) {
         assert_eq!(info.settings_values["voice"], "sol");
         assert!(manager.snapshot().chat_enabled.is_empty());
         manager.shutdown().await;
+    }
+
+    fn serving(host: &Host) -> Served {
+        Served {
+            inner: host.manager.inner.clone(),
+            plugin: echo(),
+            orders: process(host).orders,
+        }
+    }
+
+    #[tokio::test]
+    async fn audit_native_04_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let service = serving(&host);
+        let authority = service.inner.authority(&echo()).unwrap();
+        let permit = authority
+            .lock()
+            .await
+            .dispatch_permit("c1", unique(), Instant::now() + STEP)
+            .unwrap();
+        let params = json!({"chat":"c1"}).as_object().unwrap().clone();
+        let bind = service.prepare("context.bind", &params).await.unwrap();
+        let subscribe = service.prepare("chat.subscribe", &params).await.unwrap();
+        host.manager.set_enabled("echo", false).await.unwrap();
+        assert!(permit.epoch.upgrade().is_none());
+        {
+            let held = authority.lock().await;
+            for (method, prepared) in [("context.bind", bind), ("chat.subscribe", subscribe)] {
+                let error = service
+                    .apply(&held, method, params.clone(), prepared)
+                    .unwrap_err();
+                assert_eq!(error["message"], "Plugin activation ended");
+            }
+        }
+        host.feed.turn_started("c1", "new");
+        assert_eq!(host.feed.outcome("c1", "new"), None);
+        let snapshot = host.manager.snapshot();
+        assert!(snapshot.context_by_chat.is_empty());
+        assert!(snapshot.history_authorities.is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_04_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let old = serving(&host);
+        host.manager.restart("echo").await.unwrap();
+        assert_eq!(
+            called(&host, "context.bind", json!({})).await["bound"],
+            true
+        );
+        assert_eq!(
+            called(&host, "chat.subscribe", json!({})).await["subscribed"],
+            true
+        );
+        old.ended();
+        assert_eq!(host.manager.snapshot().history_authorities["c1"], "echo");
+        host.feed.turn_started("c1", "new");
+        assert_eq!(host.feed.outcome("c1", "new"), Some(None));
+        assert_eq!(seen(&host).await["events"].as_array().unwrap().len(), 1);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_07_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        host.feed.turn_stopping("c1", "stopped");
+        host.manager
+            .set_chat_enabled("echo", "c1", false)
+            .await
+            .unwrap();
+        host.feed.turn_started("c1", "operator");
+        host.manager
+            .set_chat_enabled("echo", "c1", true)
+            .await
+            .unwrap();
+        assert_eq!(
+            called(&host, "chat.send", json!({"text":"hello"})).await,
+            json!({"accepted":true})
+        );
+        assert_eq!(host.chats.sent.lock().unwrap().len(), 1);
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_07_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        host.feed.turn_stopping("c1", "stopped");
+        for own_turn in [false, true] {
+            host.manager
+                .set_chat_enabled("echo", "c1", false)
+                .await
+                .unwrap();
+            if own_turn {
+                host.feed.own_turn_started("c1", "plugin");
+            }
+            host.manager
+                .set_chat_enabled("echo", "c1", true)
+                .await
+                .unwrap();
+            let denied = called(&host, "chat.send", json!({"text":"hello"})).await;
+            assert_eq!(denied["error"]["code"], "stopped");
+        }
+        assert!(host.chats.sent.lock().unwrap().is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_08_regression() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let old = process(&host);
+        let authority = host.manager.inner.authority(&echo()).unwrap();
+        let grant = authority.lock().await.grant("c1");
+        let (started, waiting) = oneshot::channel();
+        let (resume, paused) = oneshot::channel();
+        *host.chats.pending_eligibility.lock().unwrap() = Some(Box::pin(async move {
+            started.send(()).unwrap();
+            paused.await.unwrap();
+            Ok(())
+        }));
+        let manager = host.manager.clone();
+        let enable =
+            tokio::spawn(async move { manager.set_chat_enabled("echo", "new", true).await });
+        tokio::time::timeout(STEP, waiting).await.unwrap().unwrap();
+        host.manager.restart("echo").await.unwrap();
+        resume.send(()).unwrap();
+        assert_eq!(
+            enable.await.unwrap(),
+            Err(PluginError::Refused("Plugin activation changed".into()))
+        );
+        let replacement = host.manager.inner.authority(&echo()).unwrap();
+        let current = replacement.lock().await.grant("c1");
+        assert!(current.is_some());
+        assert!(host
+            .manager
+            .change_chat_enabled("echo", "c1", false, &old.turn.to_string())
+            .await
+            .is_err());
+        host.manager
+            .inner
+            .revoke(&echo(), &authority, "c1", old.turn, grant)
+            .await;
+        assert_eq!(replacement.lock().await.grant("c1"), current);
+        assert!(!replacement.lock().await.chat_enabled("new"));
+        let snapshot = host.manager.snapshot();
+        assert_eq!(snapshot.chat_enabled["c1"], ["echo"]);
+        assert!(!snapshot.chat_enabled.contains_key("new"));
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_08_control() {
+        let host = hosted(|_| {}, &[]).await;
+        let authority = host.manager.inner.authority(&echo()).unwrap();
+        host.manager
+            .set_chat_enabled("echo", "c1", true)
+            .await
+            .unwrap();
+        assert!(authority.lock().await.chat_enabled("c1"));
+        assert!(host
+            .manager
+            .set_chat_enabled("echo", "reject-toggle", true)
+            .await
+            .is_err());
+        assert!(!authority.lock().await.chat_enabled("reject-toggle"));
+        assert_eq!(host.manager.snapshot().chat_enabled["c1"], ["echo"]);
+        host.manager
+            .set_chat_enabled("echo", "c1", false)
+            .await
+            .unwrap();
+        assert!(!authority.lock().await.chat_enabled("c1"));
+        assert!(host.manager.snapshot().chat_enabled.is_empty());
+        host.manager.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -3987,8 +4904,182 @@ for await (const line of createInterface({input:process.stdin})) {
             .unwrap()
     }
 
+    #[tokio::test]
+    async fn audit_m_1_control() {
+        use sidebar_chats::Request;
+        let host = hosted(|_| {}, &[]).await;
+        let manager = &host.manager;
+        let db = sidebar_chats::tests::fixture().await;
+        manager.attach_store(db.clone(), vec![]).unwrap();
+        manager
+            .inner
+            .record_sidebar(
+                "echo",
+                process(&host).turn,
+                "seen",
+                &mut json!([{"id":"item"}]),
+            )
+            .unwrap();
+        let begin = || Request::Begin {
+            plugin_id: "echo".into(),
+            view_id: "shelf".into(),
+            item_id: "item".into(),
+        };
+        let receipt = manager.sidebar_start(begin(), None).await.unwrap();
+        assert_eq!(receipt["state"], "create");
+        let ticket = receipt["ticket"].as_str().unwrap().to_owned();
+        sqlx::query("INSERT INTO sessions(id) VALUES('fresh')")
+            .execute(&db)
+            .await
+            .unwrap();
+        manager
+            .sidebar_start(
+                Request::Created {
+                    ticket: ticket.clone(),
+                    session_id: "fresh".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(manager.snapshot().sidebar_owned_chats["echo"].is_empty());
+        manager
+            .set_chat_enabled("echo", "fresh", true)
+            .await
+            .unwrap();
+        let args = json!({"name":"item","bindChat":true});
+        manager
+            .bind_item(
+                "echo",
+                "args",
+                "fresh",
+                args.as_object().unwrap().clone(),
+                &ticket,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            manager.snapshot().sidebar_links["echo/shelf"]["item"],
+            "fresh"
+        );
+        assert_eq!(
+            manager.sidebar_start(begin(), None).await.unwrap(),
+            json!({"state":"bound","sessionId":"fresh"})
+        );
+        assert_eq!(sidebar_chats::links(&db).await.unwrap().len(), 1);
+        manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_m_2_regression() {
+        for api in ["^1.5", "^1.6"] {
+            let host = hosted(
+                |manifest| {
+                    manifest["hostApi"] = json!(api);
+                    manifest["contributes"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("chat.status");
+                },
+                &["c1"],
+            )
+            .await;
+            let account = TurnAccount::resolve("grok-acp", None, &[]);
+            host.chats
+                .accounts
+                .lock()
+                .unwrap()
+                .insert("c1".into(), account.clone());
+            assert_eq!(
+                called(&host, "context.bind", json!({})).await["bound"],
+                true
+            );
+            let pack = json!({"blocks":[{"text":"α🦊","allowedAccounts":["grok:default"]},{"text":"other","allowedAccounts":["claude:other"]}]});
+            assert_eq!(called(&host, "context.set", pack).await["stored"], true);
+            let snapshot = host.manager.snapshot();
+            assert!(snapshot.status_pills.is_empty());
+            let summary = &snapshot.context_by_chat["c1"];
+            assert_eq!(summary["pluginId"], "echo");
+            assert_eq!(summary["state"], "active");
+            assert_eq!(summary["includedBlocks"], 1);
+            assert_eq!(summary["includedChars"], 2);
+            assert_eq!(summary["withheld"], true);
+            let context = &host.manager.inner.context;
+            let prompt = context.prompt_block("c1", Some(&account)).unwrap();
+            assert_eq!(prompt["annotations"]["audience"], json!(["assistant"]));
+            assert_eq!(
+                prompt["text"]
+                    .as_str()
+                    .unwrap()
+                    .split_once("\n\n")
+                    .unwrap()
+                    .1,
+                "α🦊"
+            );
+            context.select("c1", None, true);
+            assert_eq!(
+                host.manager.snapshot().context_by_chat["c1"]["state"],
+                "withheld"
+            );
+            assert!(context.prompt_block("c1", None).is_none());
+            assert_eq!(
+                called(&host, "context.release", json!({})).await["bound"],
+                false
+            );
+            assert!(host.manager.snapshot().context_by_chat.is_empty());
+            host.manager.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn audit_m_2_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        assert_eq!(
+            called(&host, "context.bind", json!({})).await["bound"],
+            true
+        );
+        let snapshot = host.manager.snapshot();
+        assert_eq!(snapshot.context_by_chat["c1"]["state"], "empty");
+        assert_eq!(snapshot.context_by_chat["c1"]["includedChars"], 0);
+        assert!(host
+            .manager
+            .inner
+            .context
+            .prompt_block("c1", None)
+            .is_none());
+        let denied = called(&host, "chat.readTurn", json!({"chat":"off","turn":"r1"})).await;
+        assert!(denied["error"].is_object(), "{denied}");
+        assert!(host.chats.loaded.lock().unwrap().is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn audit_native_12_regression() {
+        let host = host();
+        host.drafts.operator_changed("c1", "main", "v1");
+        let mut revision = host.drafts.write("c1", "capture", None).unwrap();
+        for method in ["chat.setDraft", "chat.submitAsOperator"] {
+            let params = json!({"capture":"capture","text":"hello","revision":revision});
+            let send = || {
+                host.manager
+                    .inner
+                    .dictate(method, "c1", params.as_object().unwrap())
+            };
+            host.chats.reject_show.store(true, Ordering::Release);
+            assert_eq!(send().unwrap_err()["data"]["code"], "delivery_failed");
+            host.chats.reject_show.store(false, Ordering::Release);
+            assert_eq!(send().unwrap()["revision"], revision + 1);
+            assert_eq!(send().unwrap_err()["data"]["code"], "stale_draft");
+            revision += 1;
+        }
+        assert!(matches!(
+            &host.chats.shown.lock().unwrap()[..],
+            [Shown::Draft { .. }, Shown::Submit { .. }]
+        ));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn first_snapshot_after_restart_has_ownership_but_no_reveal_or_verifier() {
+    async fn audit_m_1_generic_commands_give_no_ownership_or_reveal() {
         use super::super::sidebar_visibility::PinAction;
         let host = hosted(|_| {}, &["c1"]).await;
         let manager = &host.manager;
@@ -4002,7 +5093,7 @@ for await (const line of createInterface({input:process.stdin})) {
                 "shelf",
                 Change::Update {
                     hidden_ids: vec!["item".into()],
-                    pin_action: PinAction::Set("1234".into()),
+                    pin_action: PinAction::Set("123456".into()),
                     current_pin: None,
                     reveal: true,
                 },
@@ -4011,6 +5102,9 @@ for await (const line of createInterface({input:process.stdin})) {
             .unwrap();
         assert!(manager.snapshot().sidebar_visibility["echo/shelf"].revealed);
         manager.shutdown().await;
+        let bad = host.root.path().join("plugins").join("corrupt");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("registry.json"), "private malformed record").unwrap();
         let config = Config {
             root: host.root.path().to_path_buf(),
             app: Version::new(1, 0, 0),
@@ -4028,7 +5122,11 @@ for await (const line of createInterface({input:process.stdin})) {
         )
         .unwrap();
         let wire = serde_json::to_value(reopened.snapshot()).unwrap();
-        assert_eq!(wire["sidebarOwnedChats"]["echo"], json!(["c1"]));
+        assert_eq!(
+            wire["registryErrors"],
+            json!([{"pluginId":"corrupt","code":"registry_unavailable","retryable":true}])
+        );
+        assert_eq!(wire["sidebarOwnedChats"]["echo"], json!([]));
         assert_eq!(
             wire["sidebarVisibility"]["echo/shelf"],
             json!({"hasPin":true,"hiddenIds":["item"],"revealed":false})
@@ -4036,7 +5134,7 @@ for await (const line of createInterface({input:process.stdin})) {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn sidebar_chats_follow_the_plugin_and_restore_only_existing_rows() {
+    async fn audit_m_1_context_does_not_authorize_restore_or_archive() {
         let host = hosted(|_| {}, &["c1", "gone"]).await;
         let manager = &host.manager;
         for chat in ["c1", "gone"] {
@@ -4050,15 +5148,12 @@ for await (const line of createInterface({input:process.stdin})) {
             .lock()
             .unwrap()
             .insert("c1".into(), true);
-        assert!(manager.restore_chat("echo", "c1").await.unwrap());
-        assert!(!host.chats.archived.lock().unwrap()["c1"]);
-        assert!(!manager.restore_chat("echo", "gone").await.unwrap());
+        assert!(manager.restore_chat("echo", "c1").await.is_err());
+        assert!(manager.restore_chat("echo", "gone").await.is_err());
         manager.set_enabled("echo", false).await.unwrap();
-        assert!(manager.snapshot().sidebar_owned_chats.is_empty());
-        assert!(host.chats.archived.lock().unwrap()["c1"]);
         manager.set_enabled("echo", true).await.unwrap();
-        assert!(!host.chats.archived.lock().unwrap()["c1"]);
-        assert!(manager.snapshot().sidebar_owned_chats["echo"].contains("c1"));
+        assert!(host.chats.archived.lock().unwrap()["c1"]);
+        assert!(manager.snapshot().sidebar_owned_chats["echo"].is_empty());
         manager.uninstall("echo").await.unwrap();
         assert!(host.chats.archived.lock().unwrap()["c1"]);
         assert!(manager.inner.owned().get("echo").is_empty());
@@ -4570,17 +5665,25 @@ for await (const line of createInterface({input:process.stdin})) {
         let params = json!({ "text": "Good morning" });
         let params = params.as_object().unwrap();
 
+        let rights = Arc::new(1);
+        let permit = || super::super::permissions::DispatchPermit {
+            call: unique(),
+            deadline: Instant::now() + Duration::from_secs(60),
+            epoch: Arc::downgrade(&rights),
+            grant: Arc::downgrade(&rights),
+        };
         // The plugin's turn is on its way to the window when Stop is pressed.
-        assert_eq!(
-            inner.send_turn("c1", params),
-            Ok(json!({ "accepted": true }))
-        );
+        assert!(inner
+            .send_turn("echo", "c1", params, permit(), None)
+            .is_ok());
         host.feed.turn_stopping("c1", "r1");
         assert!(inner.is_stopped("c1"));
         // It starts: the Stop stands, and the plugin starts nothing new.
         host.feed.own_turn_started("c1", "p1");
         assert!(inner.is_stopped("c1"));
-        let refused = inner.send_turn("c1", params).unwrap_err();
+        let refused = inner
+            .send_turn("echo", "c1", params, permit(), None)
+            .unwrap_err();
         assert_eq!(refused["data"]["code"], "stopped", "{refused}");
         // The operator's turn ends the Stop, whatever the plugin asked for.
         host.feed.turn_started("c1", "r2");
@@ -4588,7 +5691,9 @@ for await (const line of createInterface({input:process.stdin})) {
 
         // A turn the app did not take changes nothing about the next Stop.
         let sealed = json!({ "text": "x", "sealed": true });
-        assert!(inner.send_turn("c1", sealed.as_object().unwrap()).is_err());
+        assert!(inner
+            .send_turn("echo", "c1", sealed.as_object().unwrap(), permit(), None)
+            .is_err());
         host.feed.turn_stopping("c1", "r2");
         host.feed.turn_started("c1", "r3");
         assert!(!inner.is_stopped("c1"));
@@ -4636,7 +5741,7 @@ for await (const line of createInterface({input:process.stdin})) {
     }
 
     #[test]
-    fn every_minor_of_host_api_1_agrees_on_the_newest_this_app_serves() {
+    fn audit_native_10_regression() {
         let app = Version::new(1, 0, 0);
         let host = super::super::manifest::Host {
             app: &app,
@@ -4656,13 +5761,35 @@ for await (const line of createInterface({input:process.stdin})) {
             ("~1.3", ApiVersion(1, 3)),
             ("~1.2", ApiVersion(1, 2)),
             ("~1.0", ApiVersion(1, 0)),
+            ("~1.1", ApiVersion(1, 1)),
+            ("=1.1.0", ApiVersion(1, 1)),
         ] {
             let manifest = json!({
                 "id": "echo", "version": "1.0.0", "hostApi": wanted, "minApp": "1.0.0",
                 "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
+                "permissions": if agreed == ApiVersion(1, 1) { vec!["chat.input"] } else { vec![] },
             });
             let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
             assert_eq!(read.api, agreed, "{wanted}");
+            if agreed == ApiVersion(1, 1) {
+                use super::super::permissions::Direction;
+                let mut authority = Authority::new(&read, &read.permissions);
+                let pipe = authority.attach();
+                authority.serve(&pipe).unwrap();
+                authority.enable_chat("c1");
+                let params = json!({"chat":"c1"});
+                for method in ["chat.setDraft", "chat.submitAsOperator"] {
+                    let admission = authority
+                        .admit(
+                            &pipe,
+                            Direction::ToHost,
+                            method,
+                            params.as_object().unwrap(),
+                        )
+                        .unwrap();
+                    authority.confirm(&admission).unwrap();
+                }
+            }
             // Only one that takes nothing older is asked about its settings.
             let asked = read.oldest_api.includes(CHECKS_SINCE);
             assert_eq!(
@@ -5258,7 +6385,12 @@ for await (const line of createInterface({input:process.stdin})) {
         let service = Served {
             inner: inner.clone(),
             plugin: id.clone(),
-            orders: mpsc::unbounded_channel().0,
+            orders: inner.plugins()["echo"]
+                .backend
+                .as_ref()
+                .unwrap()
+                .orders
+                .clone(),
         };
         let own = |message: &str| {
             json!({ "contribution": "run", "chat": "c1", "message": message, "active": true })
@@ -5292,7 +6424,9 @@ for await (const line of createInterface({input:process.stdin})) {
                 .apply(&held, "ui.setState", own("m2"), Value::Null)
                 .unwrap();
         }
-        inner.revoke(&id, &authority, "c1").await;
+        let turn = inner.plugins()[&id.to_string()].turn;
+        let grant = authority.lock().await.grant("c1");
+        inner.revoke(&id, &authority, "c1", turn, grant).await;
         service.answered(&*authority.lock().await);
         assert_eq!(shown(), 0);
         // Nor is one a click on the same message replaced.
@@ -5620,7 +6754,15 @@ for await (const line of createInterface({input:process.stdin})) {
                 panic!("{named}: it was installed");
             };
             assert!(error.to_string().contains(named), "{named}: {error}");
-            assert_eq!(host.manager.snapshot(), PluginHostSnapshot::default());
+            let snapshot = host.manager.snapshot();
+            assert!(snapshot.snapshot_revision.parse::<u64>().is_ok());
+            assert_eq!(
+                snapshot,
+                PluginHostSnapshot {
+                    snapshot_revision: snapshot.snapshot_revision.clone(),
+                    ..Default::default()
+                }
+            );
             assert!(!host.root.path().join("plugins/echo").exists(), "{named}");
 
             // Pinned to a version that has none of them, the package loads.
@@ -5975,11 +7117,24 @@ const run = (id, program) => {
       case 'take': take(1 + JSON.stringify(
         { jsonrpc: '2.0', method: '$/cancel', params: { id: Math.max(...checks) } }).length); break;
       case 'exit': process.exit(1); break;
-      // Its pipe ends with it, and its job does not.
+      case 'final':
+        send({ id, result: "last" });
+        process.exit(0);
+        break;
+      case 'orphan':
       case 'leave': {
-        const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],
-          { detached: true, stdio: 'ignore' });
-        note({ method: 'left', pid: child.pid });
+        const inherit = verb === 'orphan';
+        const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'],
+          { detached: true, stdio: inherit ? ['ignore', 'inherit', 'ignore'] : 'ignore' });
+        // Acknowledge the call or take the first byte of the blocked notice.
+        if (inherit) send({ id, result: "ready" });
+        else {
+          note({ method: 'spawned' });
+          take(1);
+        }
+        note({ method: 'waiting', pid: child.pid });
+        const until = Date.now() + 20000;
+        while (!fs.existsSync(path.join(data, 'release')) && Date.now() < until) sleep(5);
         process.exit(1);
       }
       default: send({ id, result: null });
@@ -6647,35 +7802,99 @@ for (;;) {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn audit_native_14_regression() {
+        let host = checking("^1.4").await;
+        let data = data_of(&host).await;
+        let before = process(&host);
+        // Keep the replacement from starting until we observe the crash.
+        let registry = host.manager.inner.registry.lock().await;
+        assert_eq!(does(&host, "orphan").await.unwrap().unwrap(), "ready");
+        let waiting = taken(&data, "waiting", 1).await;
+        let child = waiting[0]["pid"].as_u64().unwrap() as ProcessId;
+        assert!(process_is_alive(child));
+        // No open call can wake the server. The silent writer lives for 60 s.
+        let start = Instant::now();
+        std::fs::write(data.join("release"), b"").unwrap();
+        tokio::time::timeout(Duration::from_secs(8), cleared(&host))
+            .await
+            .expect("exit drain waited for the inherited writer");
+        assert!(start.elapsed() >= super::super::supervisor::EXIT_DRAIN);
+        assert!(!before.alive.load(Ordering::Acquire));
+        assert_eq!(
+            host.manager.get("echo").unwrap().status,
+            PluginStatus::Crashed
+        );
+        drop(registry);
+        restarted(&host, &before).await;
+        assert!(!process_is_alive(child));
+        host.manager.shutdown().await;
+        let snapshots = host.sent.lock().unwrap();
+        assert_eq!(
+            snapshots
+                .iter()
+                .flat_map(|s| &s.plugins)
+                .filter(|p| p.status == PluginStatus::Crashed)
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn audit_native_14_control() {
+        let host = checking("^1.4").await;
+        let before = process(&host);
+        let data = data_of(&host).await;
+        assert_eq!(does(&host, "final").await.unwrap().unwrap(), "last");
+        restarted(&host, &before).await;
+        assert_eq!(lines_of(&data, "command.invoke").len(), 1);
+        let replacement = process(&host);
+        host.manager.shutdown().await;
+        assert!(!replacement.alive.load(Ordering::Acquire));
+        assert!(host.manager.inner.plugins()["echo"].backend.is_none());
+        assert_eq!(lines_of(&data, "deactivate").len(), 1);
+        assert_eq!(lines_of(&data, "initialize").len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_broken_pipe_is_ended_before_the_authority_is_free() {
         let host = checking("^1.4").await;
         let data = data_of(&host).await;
         let before = stored(&data);
         let process = process(&host);
         let authority = host.manager.inner.authority(&echo()).unwrap();
-        let start = Instant::now();
-        // The process goes and leaves another one behind in its job. The
-        // line that is written at that moment finds nobody at the pipe.
-        let program = format!("mute; at {}; leave", clock() + 600);
-        let check = setting(&host, "engine", program);
-        taken(&data, "settings.check", 2).await;
+        // Start the write before taking the authority. Only release the child
+        // once the write is blocked, regardless of how long spawning it took.
+        let manager = host.manager.clone();
+        let check = tokio::spawn(async move {
+            manager
+                .try_setting(
+                    &echo(),
+                    "engine",
+                    &json!("leave"),
+                    tokio::time::Instant::now() + STEP,
+                )
+                .await
+        });
+        taken(&data, "spawned", 1).await;
         assert!(process.orders.send(notice(LONG)).is_ok());
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        let waiting = taken(&data, "waiting", 1).await;
+        let left = waiting[0]["pid"].as_u64().unwrap() as ProcessId;
         let held = authority.lock().await;
-
-        let left = taken(&data, "left", 1).await;
-        let left = left[0]["pid"].as_u64().unwrap() as ProcessId;
-        on_time(ended(&process, start).await, Duration::from_millis(600));
-        while process_is_alive(left) {
-            assert!(
-                start.elapsed() < CHECK_LIMIT + WITHDRAW_CUTOFF,
-                "the job was not ended while the authority was held"
-            );
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-
-        let (refused, _) = check.await.unwrap();
-        assert_eq!(refused, refusal(STOPPED));
+        assert!(process.alive.load(Ordering::Acquire));
+        assert!(process_is_alive(left));
+        std::fs::write(data.join("release"), b"").unwrap();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            ended(&process, Instant::now()).await;
+            while process_is_alive(left) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the job was not ended while the authority was held");
+        assert_eq!(
+            check.await.unwrap(),
+            Err(PluginError::Refused(STOPPED.into()))
+        );
         assert_eq!(stored(&data), before);
         drop(held);
         restarted(&host, &process).await;
@@ -6866,8 +8085,126 @@ for (;;) {
         host.manager.shutdown().await;
     }
 
+    #[tokio::test]
+    async fn audit_native_11_regression() {
+        let host = host();
+        let start = Instant::now();
+        let mut registry = host.manager.inner.registry.lock().await;
+        let Asked::Question(question) = registry
+            .ask(Action::Install, Origin::App, &echo(), QUESTION_LIMIT, start)
+            .unwrap()
+        else {
+            panic!("install did not ask");
+        };
+        let deadline = start + Duration::from_secs(600);
+        assert_eq!(question.deadline, deadline);
+        assert!(registry.answer(question, true, deadline).is_err());
+        drop(registry);
+        let mut manager = host.manager.clone();
+        // Leave the last second to the manager's real timer and keep the reply pending.
+        manager.install_question_age = Duration::from_secs(599);
+        let (install, answer) = unanswered_install(&host, manager).await;
+        let staging = host.root.path().join("plugins/.staging");
+        assert_ne!(std::fs::read_dir(&staging).unwrap().count(), 0);
+        let while_open = Instant::now();
+        let result = tokio::time::timeout(STEP, install).await.unwrap().unwrap();
+        assert_eq!(result, refusal("confirmation_timeout"));
+        assert_eq!(std::fs::read_dir(staging).unwrap().count(), 0);
+        assert!(answer.send(true).is_err());
+        assert!(host.manager.snapshot().plugins.is_empty());
+
+        // At the earlier instant a leaked question would still block the next one.
+        let mut registry = host.manager.inner.registry.lock().await;
+        let Asked::Question(next) = registry
+            .ask(
+                Action::Install,
+                Origin::App,
+                &echo(),
+                QUESTION_LIMIT,
+                while_open,
+            )
+            .unwrap()
+        else {
+            panic!("install did not ask");
+        };
+        assert!(registry.answer(next, false, Instant::now()).is_err());
+        drop(registry);
+        tokio::time::timeout(STEP, host.manager.shutdown())
+            .await
+            .unwrap();
+    }
+
+    async fn unanswered_install(
+        host: &Host,
+        manager: PluginManager,
+    ) -> (
+        tokio::task::JoinHandle<Result<PluginInfo, PluginError>>,
+        oneshot::Sender<bool>,
+    ) {
+        let file = package(host.root.path(), "1.0.0", 1);
+        let (show, shown) = oneshot::channel();
+        let (answer, answered) = oneshot::channel();
+        let install = tokio::spawn(async move {
+            manager
+                .install(
+                    &file,
+                    Box::new(move |_| {
+                        Box::pin(async move {
+                            show.send(()).unwrap();
+                            answered.await.unwrap()
+                        })
+                    }),
+                )
+                .await
+        });
+        shown.await.unwrap();
+        (install, answer)
+    }
+
+    #[tokio::test]
+    async fn shutdown_cancels_an_unanswered_install() {
+        let host = host();
+        let (install, answer) = unanswered_install(&host, host.manager.clone()).await;
+        tokio::time::timeout(STEP, host.manager.shutdown())
+            .await
+            .unwrap();
+        assert_eq!(install.await.unwrap(), Err(PluginError::Cancelled));
+        assert!(answer.send(true).is_err());
+        assert!(host.manager.snapshot().plugins.is_empty());
+        assert_eq!(
+            std::fs::read_dir(host.root.path().join("plugins/.staging"))
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn audit_native_11_control() {
+        let host = hosted(|_| {}, &["c1"]).await;
+        let manager = host.manager.clone();
+        let file = package(host.root.path(), "2.0.0", 1);
+        let confirm: Confirm = Box::new(move |_| {
+            Box::pin(async move {
+                manager.set_enabled("echo", false).await.unwrap();
+                true
+            })
+        });
+        assert_eq!(
+            host.manager.install(&file, confirm).await,
+            refusal("review_stale")
+        );
+        assert_eq!(host.manager.get("echo").unwrap().version, "1.0.0");
+        host.manager.set_enabled("echo", true).await.unwrap();
+        let installed = host.manager.install(&file, answer(true)).await.unwrap();
+        assert_eq!(installed.version, "2.0.0");
+        assert_eq!(installed.previous_version.as_deref(), Some("1.0.0"));
+        assert_eq!(seen(&host).await["version"], "2.0.0");
+        host.manager.shutdown().await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_open_install_question_refuses_a_setting_that_had_its_yes() {
+    async fn audit_native_11_an_open_install_question_releases_the_registry() {
         let host = checking("^1.4").await;
         let data = data_of(&host).await;
         let before = stored(&data);
@@ -6884,15 +8221,13 @@ for (;;) {
         });
         shown.await.unwrap();
 
-        let (refused, after) = setting(&host, "engine", "yes").await.unwrap();
-
-        assert_eq!(refused, refusal(ANOTHER_CHANGE));
-        on_time(after, CHECK_LIMIT);
+        let (saved, _) = setting(&host, "engine", "yes").await.unwrap();
+        saved.unwrap();
         let check = lines_of(&data, "settings.check").pop().unwrap();
         assert_eq!(check["value"], "yes");
         answers.send(false).unwrap();
         assert_eq!(install.await.unwrap(), Err(PluginError::Cancelled));
-        assert_eq!(stored(&data), before);
+        assert_ne!(stored(&data), before);
         host.manager.shutdown().await;
     }
 }

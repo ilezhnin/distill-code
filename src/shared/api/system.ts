@@ -115,6 +115,28 @@ export async function pathExists(path: string): Promise<boolean> {
   return invoke("path_exists", { path });
 }
 
+export function localArtifactExists(path: string): Promise<boolean> {
+  return invoke("path_exists", { path, localOnly: true });
+}
+
+export function inspectLocalTarget(
+  path: string,
+): Promise<"file" | "directory"> {
+  return invoke("open_local_file_checked", {
+    request: { action: "inspect", path },
+  });
+}
+
+export function openLocalFileChecked(path: string): Promise<void> {
+  return invoke("open_local_file_checked", {
+    request: { action: "open", path },
+  });
+}
+
+export function openAppFolder(action: "downloads" | "logs"): Promise<void> {
+  return invoke("open_local_file_checked", { request: { action } });
+}
+
 const assetDirectoryRequests = new Map<string, Promise<void>>();
 
 /**

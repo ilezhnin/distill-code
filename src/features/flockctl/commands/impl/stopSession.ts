@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const singleLine = (what: string) =>
@@ -29,7 +29,6 @@ const stopSessionSchema = z
       .max(120)
       .optional()
       .describe("Optional visible name of who stopped it (1-120 chars)."),
-    session_token: sessionTokenField("the chat that started this session"),
   })
   .strict();
 
@@ -79,13 +78,7 @@ Result:
       { stopOrchestratorSession },
       { useChatStore },
       { isSessionRunning },
-      {
-        isInSessionTree,
-        resolveFlockctlCaller,
-        TOKEN_NOT_THIS_APPS,
-        TOKEN_WHERE,
-      },
-      { resetPersonaHandoff },
+      { isInSessionTree, resolveFlockctlCaller },
       { refuseHarnessAgent },
     ] = await Promise.all([
       import("@/features/conductor/conductorGraphStore"),
@@ -94,10 +87,10 @@ Result:
       import("@/features/chat/stores/chatStore"),
       import("@/features/chat/lib/sessionActivity"),
       import("../runtime/spawnGate"),
-      import("@/shared/api/acpPersonaHandoff"),
       import("../runtime/sessions"),
     ]);
     refuseHarnessAgent(args.session_id, "stop");
+    await ctx.recheck?.();
     const node = useConductorGraphStore.getState().getNode(args.session_id);
     if (!node?.parentSessionId) {
       throw new CommandError(
@@ -105,28 +98,7 @@ Result:
         `Session "${args.session_id}" was not started under another chat; flockctl only stops sessions a chat started. Ask the user to stop it in the app.`,
       );
     }
-    // Same rule as starting one: a session may only act on the sessions it
-    // started. The rule used to read the harness's own actor alone, which
-    // the built-in host never sends, so from that host it applied to nobody
-    // and any agent could stop any chat's child. An agent's call now proves
-    // its session with the token `session create` takes.
-    const caller = await resolveFlockctlCaller({
-      actor: ctx.actor,
-      fromAgent: ctx.fromAgent,
-      sessionToken: args.session_token,
-    });
-    if (caller.kind === "bad-token") {
-      throw new CommandError("spawn_not_allowed", TOKEN_NOT_THIS_APPS);
-    }
-    if (caller.kind === "unproven") {
-      // The starting chat may be the caller with its context compacted
-      // away: its next message carries the context, and the token, again.
-      resetPersonaHandoff(node.parentSessionId);
-      throw new CommandError(
-        "spawn_not_allowed",
-        `This call comes from an agent's shell and does not prove which session makes it, so it is not read as the operator's: a session can only stop the sessions it started. ${TOKEN_WHERE} If you started session "${args.session_id}" and no longer have the token, the app sends that context again with the next message your chat receives.`,
-      );
-    }
+    const caller = resolveFlockctlCaller(ctx);
     // What a session starts through a script hangs where the work is, under
     // one of its own executors, so "started" reaches down its tree.
     if (

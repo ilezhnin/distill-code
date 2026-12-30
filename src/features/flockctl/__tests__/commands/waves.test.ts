@@ -6,7 +6,6 @@ import {
 } from "@/features/flockctl/bridge/appNavigationController";
 import { dispatchCommand } from "@/features/flockctl/commands/registry";
 import { CommandError } from "@/features/flockctl/commands/types";
-import { sessionTokenFor } from "@/features/flockctl/sessionToken";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
@@ -32,7 +31,7 @@ const runWaveEngineTick = vi.hoisted(() => vi.fn());
 vi.mock("@/features/conductor/waveRunner", () => ({ runWaveEngineTick }));
 
 const CONDUCTOR = "conductor-1";
-const ctx = {};
+const ctx = { principal: { kind: "operator" as const } };
 
 function conductorNode(): SessionNode {
   return {
@@ -556,7 +555,9 @@ describe("wave commands", () => {
             block.type === "systemNotification" ? [block.text] : [],
           ),
       );
-    const fromAgent = { fromAgent: true };
+    const fromAgent = {
+      principal: { kind: "agent" as const, sessionId: CONDUCTOR },
+    };
     const { live } = seed();
     useChatStore.setState({ messagesBySession: {} });
 
@@ -568,7 +569,6 @@ describe("wave commands", () => {
         action: "skip",
         wave_id: live.waveId,
         step: 2,
-        session_token: await sessionTokenFor(CONDUCTOR),
       },
       fromAgent,
     );
@@ -584,7 +584,7 @@ describe("wave commands", () => {
       "waves",
       { action: "cancel", wave_id: live.waveId },
       // A harness that exports its own actor is an agent just the same.
-      { actor: CONDUCTOR },
+      fromAgent,
     );
     expect(stopOrchestratorSession).toHaveBeenCalledWith(
       `${live.waveId}-child-0`,
@@ -635,38 +635,33 @@ describe("wave commands", () => {
     const executor = `${live.waveId}-child-0`;
     useChatStore.setState({ messagesBySession: {} });
     const before = getWaveEngineState();
-    const callers: Array<
-      [Record<string, unknown>, Record<string, unknown>, string]
-    > = [
-      // An executor's shell: the agent mark, and nothing that proves a
-      // session. The worker that amended the step checking its own work.
-      [{}, { fromAgent: true }, "--session-token"],
-      // The executor's own token proves the executor, not the conductor.
-      [
-        { session_token: await sessionTokenFor(executor) },
-        { fromAgent: true },
-        `conducted by session "${CONDUCTOR}"`,
-      ],
-      // Shaped like the conductor's token, with a digest nobody signed.
-      [
-        { session_token: `${CONDUCTOR}.${"0".repeat(16)}` },
-        { fromAgent: true },
-        "not a token this app gave",
-      ],
-      // A harness that names the executor itself.
-      [{}, { actor: executor }, `conducted by session "${CONDUCTOR}"`],
-    ];
-    for (const [proof, caller, said] of callers) {
-      const error = await expectCommandError(
+    for (const caller of [
+      { fromAgent: true },
+      { actor: executor },
+      { principal: { kind: "agent" as const, sessionId: executor } },
+    ]) {
+      await expectCommandError(
         dispatchCommand(
           "waves",
-          { action, wave_id: live.waveId, ...extra, ...proof },
+          { action, wave_id: live.waveId, ...extra },
           caller,
         ),
-        "wave_not_allowed",
+        caller.principal ? "wave_not_allowed" : "unauthorized",
       );
-      expect(error.message).toContain(said);
     }
+    await expectCommandError(
+      dispatchCommand(
+        "waves",
+        {
+          action,
+          wave_id: live.waveId,
+          ...extra,
+          session_token: "old.0123456789abcdef",
+        },
+        ctx,
+      ),
+      "invalid_args",
+    );
     // Nothing was changed, stopped, started, sent or said.
     expect(getWaveEngineState()).toEqual(before);
     expect(stopOrchestratorSession).not.toHaveBeenCalled();
@@ -681,8 +676,9 @@ describe("wave commands", () => {
   it("lets the conductor change its own wave from its shell, proven with its token", async () => {
     const { live } = seed();
     const executor = `${live.waveId}-child-0`;
-    const conductor = { fromAgent: true };
-    const proof = { session_token: await sessionTokenFor(CONDUCTOR) };
+    const conductor = {
+      principal: { kind: "agent" as const, sessionId: CONDUCTOR },
+    };
     const wave = () =>
       getWaveEngineState().waves.find((row) => row.waveId === live.waveId);
 
@@ -693,7 +689,6 @@ describe("wave commands", () => {
         wave_id: live.waveId,
         step: 2,
         text: "Also check the lock.",
-        ...proof,
       },
       conductor,
     );
@@ -701,7 +696,7 @@ describe("wave commands", () => {
 
     const restarted = await dispatchCommand(
       "waves",
-      { action: "restart", wave_id: live.waveId, step: 1, ...proof },
+      { action: "restart", wave_id: live.waveId, step: 1 },
       conductor,
     );
     expect(restarted).toMatchObject({ ok: true, stopped_session_id: executor });
@@ -722,7 +717,7 @@ describe("wave commands", () => {
     await expect(
       dispatchCommand(
         "waves",
-        { action: "steer", wave_id: live.waveId, prompt: "Pause.", ...proof },
+        { action: "steer", wave_id: live.waveId, prompt: "Pause." },
         conductor,
       ),
     ).resolves.toEqual({ wave_id: live.waveId, deliveries: [] });
@@ -730,14 +725,14 @@ describe("wave commands", () => {
     await expect(
       dispatchCommand(
         "waves",
-        { action: "cancel", wave_id: live.waveId, ...proof },
+        { action: "cancel", wave_id: live.waveId },
         conductor,
       ),
     ).resolves.toMatchObject({ outcome: "stopped" });
     expect(wave()?.phase).toBe("needsOperator");
   });
 
-  it("sends the conductor its context again when an unproven call names its wave", async () => {
+  it("preserves the conductor context when an unproven call names its wave", async () => {
     __resetAllPersonaHandoffs();
     const { live } = seed();
     const delivered = () =>
@@ -751,14 +746,16 @@ describe("wave commands", () => {
         { action: "skip", wave_id: live.waveId, step: 2 },
         { fromAgent: true },
       ),
-      "wave_not_allowed",
+      "unauthorized",
     );
-    expect(delivered()).not.toBeNull();
+    expect(delivered()).toBeNull();
   });
 
   it("leaves reading waves open to every agent", async () => {
     const { live } = seed();
-    const agent = { fromAgent: true };
+    const agent = {
+      principal: { kind: "agent" as const, sessionId: "reader" },
+    };
     const listed = (await dispatchCommand(
       "waves",
       { action: "list" },

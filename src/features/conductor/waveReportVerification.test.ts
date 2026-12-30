@@ -18,6 +18,16 @@ function report(overrides: Partial<StructuredReport> = {}): StructuredReport {
 }
 
 describe("verifyWaveStepReport", () => {
+  it("refuses whitespace from restored verifiers but accepts command labels", () => {
+    const check = (label: string) =>
+      verifyWaveStepReport(
+        report({ artifacts: [{ label, path: " ", url: " " }] }),
+        { role: "qa" },
+      ).ok;
+    expect(check("  ")).toBe(false);
+    expect(check("pnpm test")).toBe(true);
+  });
+
   it("refuses a wordless success on any stage", () => {
     const check = verifyWaveStepReport(report({ summary: "   " }), {
       role: "scout",

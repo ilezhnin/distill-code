@@ -1994,6 +1994,8 @@ mod tests {
             let output = std::process::Command::new(&git)
                 .args(args)
                 .current_dir(&repo)
+                // The positive control must let status refresh the index.
+                .env_remove("GIT_OPTIONAL_LOCKS")
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .output()

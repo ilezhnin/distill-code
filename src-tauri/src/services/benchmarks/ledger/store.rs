@@ -21,12 +21,22 @@ pub struct Store {
     /// The app has begun to close (see `app_stops`).
     closing: Arc<std::sync::atomic::AtomicBool>,
 }
+type PlanSlot = Arc<tokio::sync::Mutex<Option<PlanTotal>>>;
+
+struct PlanTotal {
+    request_hash: String,
+    catalog_revision: i64,
+    executions: usize,
+}
 /// Parsed copies of what is read most and changes least: published versions
 /// by id and drafts by definition. A version's columns and a draft's revision
 /// are read from the database every time, and a change in any of them parses
 /// it again; a manifest itself never changes under its content hash.
 #[derive(Default)]
 struct Parsed {
+    plan_totals: Mutex<HashMap<String, PlanSlot>>,
+    #[cfg(test)]
+    version_metadata_reads: std::sync::atomic::AtomicUsize,
     versions: Mutex<HashMap<String, Arc<BenchmarkVersion>>>,
     drafts: Mutex<HashMap<String, (i64, Arc<BenchmarkDraft>)>>,
 }
@@ -90,6 +100,23 @@ impl Store {
                 name TEXT PRIMARY KEY,
                 data_json TEXT NOT NULL
              )",
+            // A constant-size read detects version replacement across every
+            // connection without scanning all manifests on each admission.
+            "CREATE TABLE IF NOT EXISTS benchmark_catalog_revision (
+                id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL
+             )",
+            "INSERT OR IGNORE INTO benchmark_catalog_revision VALUES(1,0)",
+            "CREATE TRIGGER IF NOT EXISTS benchmark_catalog_update AFTER UPDATE ON benchmark_versions
+             BEGIN UPDATE benchmark_catalog_revision SET revision=revision+1; END",
+            "CREATE TRIGGER IF NOT EXISTS benchmark_catalog_delete AFTER DELETE ON benchmark_versions
+             BEGIN UPDATE benchmark_catalog_revision SET revision=revision+1; END",
+            "CREATE TRIGGER IF NOT EXISTS benchmark_catalog_insert AFTER INSERT ON benchmark_versions
+             BEGIN UPDATE benchmark_catalog_revision SET revision=revision+1; END",
+            "CREATE TABLE IF NOT EXISTS attempt_evidence_holds (
+                attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind IN ('seal','review')),
+                evidence_hash TEXT
+             )",
             "CREATE TABLE IF NOT EXISTS app_stopped_runs (
                 run_id TEXT PRIMARY KEY,
                 taken_up_at INTEGER
@@ -110,8 +137,71 @@ impl Store {
             reports: Arc::default(),
             closing: Arc::default(),
         };
+        store.import_legacy_holds().await?;
         store.reclassify_legacy_work_classes().await?;
         Ok(store)
+    }
+    #[cfg(test)]
+    pub(in crate::services::benchmarks) fn version_metadata_reads(&self) -> usize {
+        self.parsed
+            .version_metadata_reads
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    async fn catalog_revision(&self) -> Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT revision FROM benchmark_catalog_revision WHERE id=1")
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    /// Cache only the immutable matrix cost. Dispatch still checks the current
+    /// budget, time window, policy, account, quota and individual reservation.
+    pub(in crate::services) async fn planned_executions(
+        &self,
+        request: &RunRequest,
+    ) -> Result<usize> {
+        let request_hash =
+            crate::services::benchmarks::fixtures::hash(&serde_json::to_vec(request)?);
+        // Concurrent admissions for the same plan share one read. A large
+        // cold plan never blocks an unrelated run's live checks.
+        let slot = self
+            .parsed
+            .plan_totals
+            .lock()
+            .unwrap()
+            .entry(request.request_key.clone())
+            .or_default()
+            .clone();
+        let mut cached = slot.lock().await;
+        let catalog_revision = self.catalog_revision().await?;
+        if let Some(plan) = cached.as_ref() {
+            if plan.request_hash == request_hash && plan.catalog_revision == catalog_revision {
+                return Ok(plan.executions);
+            }
+        }
+        *cached = None;
+        let mut versions = Vec::with_capacity(request.version_ids.len());
+        for id in &request.version_ids {
+            versions.push(self.version_shared(id).await?);
+        }
+        let executions = crate::services::benchmarks::checked_owed_executions(
+            versions.iter().map(Arc::as_ref),
+            request,
+        )? as usize;
+        if self.catalog_revision().await? != catalog_revision {
+            return Err(BenchmarkError::new(
+                "revision_conflict",
+                "The test catalog changed during admission",
+            ));
+        }
+        *cached = Some(PlanTotal {
+            request_hash,
+            catalog_revision,
+            executions,
+        });
+        Ok(executions)
     }
     /// Moves every case of a class retired on October 5, 2026 to its class of
     /// today, once. A class is metadata about a case, not a change to its
@@ -222,6 +312,7 @@ mod workflow_activity_tests;
 
 mod app_stops;
 mod attempts;
+pub(in crate::services::benchmarks) use attempts::EvidenceHold;
 mod definitions;
 mod designs;
 // Maintenance is only invoked offline, never by the running app.

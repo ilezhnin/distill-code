@@ -4,15 +4,6 @@ import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useConductorGraphStore } from "@/features/conductor/conductorGraphStore";
 import type { SessionNode } from "@/features/conductor/types";
 import { parseHarnessAgent } from "@/shared/api/harnessAgents";
-import {
-  __resetAllPersonaHandoffs,
-  claimPersonaHandoff,
-} from "@/shared/api/acpPersonaHandoff";
-
-import {
-  __resetSessionTokenKeyForTests,
-  sessionTokenFor,
-} from "../../sessionToken";
 import type { CommandContext } from "../types";
 import { flockctlStopReason, stopSessionCommand } from "./stopSession";
 
@@ -38,7 +29,9 @@ const child = (patch: Partial<SessionNode> = {}): SessionNode => ({
 const run = (args: Record<string, unknown>, caller?: string | CommandContext) =>
   stopSessionCommand.execute(
     stopSessionCommand.schema.parse(args),
-    typeof caller === "string" ? { actor: caller } : (caller ?? {}),
+    typeof caller === "string"
+      ? { principal: { kind: "agent", sessionId: caller } }
+      : (caller ?? { principal: { kind: "operator" } }),
   );
 
 /** A call from an agent's shell on the built-in host: the mark, no actor. */
@@ -48,8 +41,13 @@ describe("flockctl session stop", () => {
   beforeEach(() => {
     stop.mockClear();
     useConductorGraphStore.setState({ nodesById: {}, reportsByRunId: {} });
-    __resetSessionTokenKeyForTests();
-    __resetAllPersonaHandoffs();
+    useConductorGraphStore.getState().registerNode(
+      child({
+        sessionId: "parent-1",
+        role: "conductor",
+        parentSessionId: null,
+      }),
+    );
   });
 
   it("stops a working child and says who stopped it and why", async () => {
@@ -138,43 +136,14 @@ describe("flockctl session stop", () => {
     ).resolves.toMatchObject({ outcome: "stopped" });
   });
 
-  // The built-in host sends no actor, only the mark of an agent's shell.
-  // The rule above then applied to nobody, and any agent stopped any child.
-  it("refuses an agent's call that does not prove which session makes it", async () => {
+  it("rejects missing authority and stopping oneself", async () => {
     useConductorGraphStore.getState().registerNode(child());
     await expect(run({ session_id: "child-1" }, AGENT)).rejects.toMatchObject({
-      code: "spawn_not_allowed",
-      message: expect.stringContaining("--session-token"),
+      code: "unauthorized",
     });
-    expect(stop).not.toHaveBeenCalled();
-  });
-
-  it("stops a child for the chat that started it, proven with that chat's token", async () => {
-    useConductorGraphStore.getState().registerNode(child());
     await expect(
-      run(
-        {
-          session_id: "child-1",
-          session_token: await sessionTokenFor("parent-1"),
-        },
-        AGENT,
-      ),
-    ).resolves.toMatchObject({ outcome: "stopped" });
-    expect(stop).toHaveBeenCalledWith("child-1", "Stopped through flockctl");
-  });
-
-  it("refuses another chat's token, and a token this app did not make", async () => {
-    useConductorGraphStore.getState().registerNode(child());
-    for (const session_token of [
-      await sessionTokenFor("someone-else"),
-      // The child stopping itself is not its starter either.
-      await sessionTokenFor("child-1"),
-      `parent-1.${"0".repeat(16)}`,
-    ]) {
-      await expect(
-        run({ session_id: "child-1", session_token }, AGENT),
-      ).rejects.toMatchObject({ code: "spawn_not_allowed" });
-    }
+      run({ session_id: "child-1" }, "child-1"),
+    ).rejects.toMatchObject({ code: "spawn_not_allowed" });
     expect(stop).not.toHaveBeenCalled();
   });
 
@@ -196,9 +165,8 @@ describe("flockctl session stop", () => {
       run(
         {
           session_id: "reader-1",
-          session_token: await sessionTokenFor("executor-2"),
         },
-        AGENT,
+        "executor-2",
       ),
     ).rejects.toMatchObject({ code: "spawn_not_allowed" });
     expect(stop).not.toHaveBeenCalled();
@@ -206,24 +174,11 @@ describe("flockctl session stop", () => {
       run(
         {
           session_id: "reader-1",
-          session_token: await sessionTokenFor("parent-1"),
         },
-        AGENT,
+        "parent-1",
       ),
     ).resolves.toMatchObject({ outcome: "stopped" });
     expect(stop).toHaveBeenCalledWith("reader-1", "Stopped through flockctl");
-  });
-
-  it("sends the starting chat its context again when an unproven call names its child", async () => {
-    useConductorGraphStore.getState().registerNode(child());
-    const delivered = () =>
-      claimPersonaHandoff("parent-1", "claude-acp", "persona", "app");
-    expect(delivered()).not.toBeNull();
-    expect(delivered()).toBeNull();
-    await expect(run({ session_id: "child-1" }, AGENT)).rejects.toMatchObject({
-      code: "spawn_not_allowed",
-    });
-    expect(delivered()).not.toBeNull();
   });
 
   it("states the stop without a reason", () => {

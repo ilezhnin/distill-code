@@ -50,6 +50,7 @@ export const PREFERENCE_KEYS = [
   "terminal-fallback-cwd",
   "providerConnections:v1",
   "chat-workspace-metadata",
+  "sidebar-disclosures",
 ] as const;
 
 function legacyKey(name: string): string {
@@ -76,6 +77,7 @@ let initializing: Promise<void> | undefined;
 let writes: Promise<void> = Promise.resolve();
 const pending = new Map<string, unknown>();
 let refreshing: Promise<void> | undefined;
+let trailing = false;
 let revision = 0;
 
 function decode(raw: string): unknown {
@@ -153,20 +155,29 @@ export async function initializeRootSettings(): Promise<void> {
 
 export async function refreshRootSettings(): Promise<void> {
   if (!isDesktopRuntime()) return;
-  await initializeRootSettings();
-  refreshing ??= (async () => {
-    await writes;
-    const startedAtRevision = revision;
-    const loaded = await readGlobalSettings();
-    // A write accepted during the read may already have left `pending`.
-    // Keep the newer in-memory snapshot and let the next refresh read it.
-    if (revision !== startedAtRevision) return;
-    for (const [name, value] of pending) {
-      if (value === null) delete loaded[name];
-      else loaded[name] = value;
-    }
-    settings = loaded;
-    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+  if (!ready) await initializeRootSettings();
+  if (refreshing) {
+    trailing = true;
+    return refreshing;
+  }
+  refreshing = (async () => {
+    do {
+      trailing = false;
+      await writes;
+      const startedAtRevision = revision;
+      const loaded = await readGlobalSettings();
+      if (revision !== startedAtRevision) {
+        trailing = true;
+        continue;
+      }
+      if (trailing) continue;
+      for (const [name, value] of pending) {
+        if (value === null) delete loaded[name];
+        else loaded[name] = value;
+      }
+      settings = loaded;
+      window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    } while (trailing);
   })().finally(() => {
     refreshing = undefined;
   });
@@ -259,4 +270,53 @@ export async function readEffectiveSettings(
     await readProjectDocument(projectRoot, "settings.json"),
   );
   return { ...global, ...project };
+}
+
+const DISCLOSURES = "sidebar-disclosures";
+function disclosures(): Record<string, boolean> {
+  const raw = getPreferenceStorage()?.getItem(legacyKey(DISCLOSURES));
+  if (!raw) return {};
+  const map: unknown = JSON.parse(raw);
+  if (
+    !map ||
+    typeof map !== "object" ||
+    Array.isArray(map) ||
+    Object.values(map).some((v) => typeof v !== "boolean")
+  )
+    throw new Error("Invalid sidebar disclosures");
+  return map as Record<string, boolean>;
+}
+export function sidebarExpanded(key: string) {
+  return disclosures()[key] ?? true;
+}
+export function saveSidebarDisclosure(
+  key: string,
+  value?: boolean,
+): Promise<void> {
+  const oldKey = `flock:sidebar:preview-expanded:${key}`;
+  const legacy = window.localStorage.getItem(oldKey);
+  if (value === undefined && legacy !== "true" && legacy !== "false")
+    return Promise.resolve();
+  const save = async () => {
+    const map = disclosures();
+    if (value === undefined && Object.hasOwn(map, key)) return;
+    const next = { ...map, [key]: value ?? legacy === "true" };
+    if (isDesktopRuntime()) {
+      if (!ready) throw new Error("Flock settings have not loaded yet");
+      await updateSettings({ [DISCLOSURES]: next });
+      ++revision;
+      settings[DISCLOSURES] = next;
+    } else
+      window.localStorage.setItem(legacyKey(DISCLOSURES), JSON.stringify(next));
+    if (legacy !== null && window.localStorage.getItem(oldKey) === legacy)
+      window.localStorage.removeItem(oldKey);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: legacyKey(DISCLOSURES) }),
+    );
+  };
+  if (!isDesktopRuntime()) return save();
+  const attempt = writes.catch(() => {}).then(save);
+  // Report this failure to its caller without blocking unrelated refreshes.
+  writes = attempt.catch(() => {});
+  return attempt;
 }

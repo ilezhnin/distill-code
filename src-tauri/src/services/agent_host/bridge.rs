@@ -446,14 +446,6 @@ impl OpenTurn {
         }
     }
 
-    /// Moves the hold to the next turn the same owner runs (a steered one).
-    pub fn reopen(&mut self, run_id: &str) {
-        let mut ledger = turn_ledger();
-        ledger.remove(&self.run_id);
-        ledger.insert(run_id.to_string(), TurnPhase::Preparing);
-        self.run_id = run_id.to_string();
-    }
-
     /// Whether a live turn owns `run_id`.
     pub fn is_open(run_id: &str) -> bool {
         turn_ledger().contains_key(run_id)
@@ -840,20 +832,29 @@ pub(super) fn apply_env(
         &env.prepend_dirs,
     );
     for (key, value) in &env.shell_env {
-        if env_key::matches(key, "PATH") {
+        if env_key::matches(key, "PATH") || super::harness_env::broker_variable(key) {
             continue;
         }
         command.env(key, value);
     }
     command.env("PATH", extended_path);
     for (key, value) in &env.extra_env {
-        command.env(key, value);
+        if !super::harness_env::broker_variable(key)
+            || matches!(
+                key.as_str(),
+                "FLOCKCTL_LOCK" | "DISTILLCTL_LOCK" | "FLOCK_AGENT_SHELL"
+            )
+        {
+            command.env(key, value);
+        }
     }
     for key in spec.env_remove {
         command.env_remove(key);
     }
     for (key, value) in spec.env {
-        command.env(key, value);
+        if !super::harness_env::broker_variable(key) {
+            command.env(key, value);
+        }
     }
     // `RUST_LOG` configures Flock's own log. Handed down, it turns a
     // Rust-built bridge (grok) into an INFO firehose whose stderr lands in
@@ -2444,16 +2445,6 @@ pub(super) mod tests {
         );
         assert!(bridge.abandon_turn("h2-written-before-stop"));
         assert!(!prompt_withheld(&prompt.await.unwrap().unwrap()));
-    }
-
-    #[test]
-    fn a_steered_turn_takes_over_its_owners_hold() {
-        let mut turn = OpenTurn::open("h1-first-run");
-        turn.reopen("h1-steered-run");
-        assert!(!OpenTurn::is_open("h1-first-run"));
-        assert!(OpenTurn::is_open("h1-steered-run"));
-        drop(turn);
-        assert!(!OpenTurn::is_open("h1-steered-run"));
     }
 
     // 2026-11-25 hunt, D-2: what an agent still said about a turn the host had

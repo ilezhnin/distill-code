@@ -1,5 +1,4 @@
-import { appLogDir } from "@tauri-apps/api/path";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { openAppFolder } from "@/shared/api/system";
 import { ClipboardCopy, FolderOpen, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -35,7 +34,7 @@ export function StartupDiagnosticView({
 
   async function handleOpenLogsFolder() {
     try {
-      await openPath(await appLogDir());
+      await openAppFolder("logs");
     } catch {
       toast.error(t("startup.error.openLogsFailed"));
     }

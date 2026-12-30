@@ -1,3 +1,5 @@
+import { currentSidebarPrivacy } from "@/features/plugins/lib/sidebarPrivacy";
+import { usePluginStore } from "@/features/plugins/stores/pluginStore";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import {
@@ -241,6 +243,10 @@ export function useCompletionNotifications(
               prev === "thinking")
           ) {
             pendingSessions.delete(sessionId);
+            const visible = () =>
+              usePluginStore.getState().loadState === "ready" &&
+              !currentSidebarPrivacy().hidden.has(sessionId);
+            if (!visible()) continue;
 
             const chatStoreState = useChatStore.getState();
             const isViewingThisSession = isSessionActivelyViewed(
@@ -264,14 +270,14 @@ export function useCompletionNotifications(
             const body = getNotificationBody(outcome, title);
 
             if (!windowFocusedRef.current) {
-              if (!prefs.desktop) continue;
+              if (!prefs.desktop || !visible()) continue;
               void showDesktopCompletionNotification({
                 body,
                 sessionId,
                 ...audio.desktop(prefs.desktopSound),
               });
             } else {
-              if (!prefs.inApp) continue;
+              if (!prefs.inApp || !visible()) continue;
               audio.inApp(prefs.inAppSound);
               const shouldShowChangeSound = shouldShowAssistiveMoment(
                 ASSISTIVE_UX_RULES.notificationsChangeSound.id,
@@ -284,7 +290,9 @@ export function useCompletionNotifications(
               showCompletionNotificationToast({
                 title: body,
                 outcome,
-                onView: () => navigateRef.current(sessionId),
+                onView: () => {
+                  if (visible()) navigateRef.current(sessionId);
+                },
                 onChangeSound: shouldShowChangeSound
                   ? () => {
                       recordAssistiveMomentAccepted(

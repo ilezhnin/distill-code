@@ -27,6 +27,22 @@ pub fn is_slug(text: &str) -> bool {
             .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
+pub(super) fn is_file_slug(text: &str) -> bool {
+    is_slug(text) && !is_reserved_windows_device_name(text)
+}
+
+#[cfg(test)]
+pub(super) const SLUG_CASES: &[(&str, bool, bool)] = &[
+    ("", false, false),
+    ("a", true, true),
+    ("a-123456789012345678901234567890", true, true),
+    ("a-1234567890123456789012345678901", false, false),
+    ("a/b", false, false),
+    ("Upper", false, false),
+    ("con", true, false),
+    ("com1", true, false),
+];
+
 /// `text` as one line of at most `limit` characters, for a place that shows
 /// what a plugin wrote: control characters and runs of blanks become one
 /// space, and with `paths` whatever reads as a file path becomes `[path]`.
@@ -82,6 +98,36 @@ fn is_path(word: &str) -> bool {
         || word.to_ascii_lowercase().starts_with("file:")
 }
 
+/// Only objects are accepted on the wire. The manager checks the negotiated
+/// version and rejects empty identities before reserving the turn.
+#[derive(Debug, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ChatSendGuard {
+    pub version: u8,
+    pub revision: String,
+    pub provider: String,
+    pub account: String,
+    pub attempt_id: String,
+}
+
+impl<'de> Deserialize<'de> for ChatSendGuard {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Guard;
+        impl<'de> Visitor<'de> for Guard {
+            type Value = ChatSendGuard;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a chat send guard object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, members: A) -> Result<Self::Value, A::Error> {
+                ChatSendGuard::deserialize(MapAccessDeserializer::new(members))
+            }
+        }
+        deserializer.deserialize_map(Guard)
+    }
+}
+
 /// A plugin's id: a slug that Windows can also store as a file name, because
 /// the plugin's folders and files are named after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +135,7 @@ pub struct PluginId(String);
 
 impl PluginId {
     pub fn parse(text: &str) -> Option<Self> {
-        (is_slug(text) && !is_reserved_windows_device_name(text)).then(|| Self(text.to_string()))
+        is_file_slug(text).then(|| Self(text.to_string()))
     }
 }
 
@@ -301,6 +347,26 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn send_guard_requires_exact_object_members() {
+        let mut value =
+            json!({"version":1,"revision":"r","provider":"p","account":"a","attemptId":"t"});
+        let guard: ChatSendGuard = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(guard.attempt_id, "t");
+        for field in ["revision", "account", "provider", "attemptId", "version"] {
+            let mut missing = value.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<ChatSendGuard>(missing).is_err());
+        }
+        value["extra"] = json!(true);
+        assert!(serde_json::from_value::<ChatSendGuard>(value).is_err());
+        assert!(serde_json::from_value::<ChatSendGuard>(json!([1, "r", "p", "a", "t"])).is_err());
+        assert!(serde_json::from_str::<ChatSendGuard>(
+            r#"{"version":1,"revision":"r","provider":"p","account":"a","attempt_id":"t"}"#
+        )
+        .is_err());
+    }
 
     #[test]
     fn each_refusal_has_a_code_of_its_own() {

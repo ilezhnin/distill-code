@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import { pluginDisplayName } from "../stores/pluginStore";
 import { Badge } from "@/shared/ui/badge";
 import { isPluginActiveInChat, usePluginStore } from "../stores/pluginStore";
 import { ContributionIcon } from "./contributionIcon";
@@ -16,7 +18,10 @@ export function PluginStatusPills({ sessionId }: PluginStatusPillsProps) {
   const chatEnabled = usePluginStore((state) => state.chatEnabled);
   const statusPills = usePluginStore((state) => state.statusPills);
 
-  return statusPills
+  const { t } = useTranslation("plugins");
+  const context = usePluginStore((state) => state.contextByChat[sessionId]);
+  const owner = plugins.find((p) => p.id === context?.pluginId);
+  const pills = statusPills
     .filter((pill) => pill.sessionId === sessionId)
     .flatMap((pill) => {
       const plugin = plugins.find((known) => known.id === pill.pluginId);
@@ -43,4 +48,25 @@ export function PluginStatusPills({ sessionId }: PluginStatusPillsProps) {
         </Badge>,
       ];
     });
+  return (
+    <>
+      {context && owner ? (
+        <Badge
+          data-slot="plugin-context"
+          variant="secondary"
+          title={t("permissions.chatHistory.detail")}
+        >
+          {t(`context.${context.state}`, {
+            name: pluginDisplayName(owner),
+            blocks: context.includedBlocks,
+            chars: context.includedChars,
+          })}
+          {context.state === "active" && context.withheld
+            ? t("context.partial")
+            : null}
+        </Badge>
+      ) : null}
+      {pills}
+    </>
+  );
 }

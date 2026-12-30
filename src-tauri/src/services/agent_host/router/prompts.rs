@@ -3,7 +3,7 @@ use super::*;
 use crate::services::agent_host::transcript_import::{
     carried_text, single_line, ESCAPED_LINES_NOTE,
 };
-use crate::services::plugin_host::context::TurnAccount;
+use crate::services::plugin_host::context::{self, TurnAccount};
 
 impl Inner {
     /// The text of a prompt block the user can see: a text block addressed to
@@ -301,13 +301,78 @@ impl Inner {
         TurnAccount::resolve(harness_id, Some(id), &names)
     }
 
-    /// Takes the mark of a turn a plugin asked for (`chat.send`) out of a
-    /// prompt's `_meta`, so it never reaches the bridge or the stored
-    /// transcript. Whether the prompt carried it.
-    pub(super) fn take_plugin_turn(meta: &mut Value) -> bool {
-        meta.as_object_mut()
-            .and_then(|meta| meta.remove("flockPluginTurn"))
-            .is_some_and(|mark| mark == true)
+    pub(super) async fn refresh_plugin_account(&self, chat: &str, harness: &str, id: Option<&str>) {
+        context::account_changed(chat, Some(self.turn_account(harness, id).await));
+    }
+
+    pub(super) fn plugin_refused(code: &str) -> Value {
+        protocol::error_with_data(
+            -32000,
+            "Plugin turn was not started",
+            json!({"code":code,"notStarted":true,"dispatchStarted":false}),
+        )
+    }
+
+    pub(super) fn has_plugin_marker(params: &Value) -> bool {
+        params.pointer("/_meta/flockPluginTurn").is_some()
+            || params.pointer("/_meta/flockPluginDispatchId").is_some()
+    }
+
+    /// Both markers belong to the window-to-host hop only. Never interpret
+    /// a malformed or delayed plugin event as a new operator prompt.
+    pub(super) fn take_plugin_turn(meta: &mut Value) -> Result<Option<String>, Value> {
+        let Some(fields) = meta.as_object_mut() else {
+            return Ok(None);
+        };
+        match (
+            fields.remove("flockPluginTurn"),
+            fields.remove("flockPluginDispatchId"),
+        ) {
+            (None, None) => Ok(None),
+            (Some(Value::Bool(true)), Some(Value::String(id)))
+                if uuid::Uuid::parse_str(&id).is_ok() =>
+            {
+                Ok(Some(id))
+            }
+            _ => Err(Self::plugin_refused("guard_stale")),
+        }
+    }
+
+    /// ACP may prepend the window's assistant-only persona handoff. The
+    /// sole operator-visible block must exactly match the registered text.
+    pub(super) fn plugin_text(prompt: &Value) -> Result<&str, Value> {
+        let stale = || Self::plugin_refused("guard_stale");
+        let blocks = prompt.as_array().ok_or_else(stale)?;
+        let block = match blocks.as_slice() {
+            [text] => text,
+            [preamble, text]
+                if preamble["type"] == "text"
+                    && preamble["text"].is_string()
+                    && preamble["annotations"]["audience"] == json!(["assistant"]) =>
+            {
+                text
+            }
+            _ => return Err(stale()),
+        };
+        Self::user_visible_text(block)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(stale)
+    }
+
+    /// V9 grants travel in assistant preambles. Do not copy them to the
+    /// transcript, including when an operator pasted the invocation.
+    fn redact_session_grants(text: &mut String) {
+        let mut end = 0;
+        while let Some(index) = text[end..].find("v9.") {
+            let start = end + index;
+            let token = text.as_bytes().get(start..start + 100);
+            if token.is_some_and(|s| {
+                s[35] == b'.' && s[3..35].iter().chain(&s[36..]).all(u8::is_ascii_hexdigit)
+            }) {
+                text.replace_range(start..start + 100, "[session grant]");
+            }
+            end = start + 3;
+        }
     }
 
     /// The transcript a session owes the agent it moved to, when it owes one.
@@ -329,14 +394,28 @@ impl Inner {
             return Ok(None);
         }
         self.drain_bridge_events().await?;
-        let events = self
-            .store
+        // The store rejects a corrupt selection atomically. Only a
+        // successful empty read can retire an otherwise empty handoff.
+        Self::read_carryover(&self.store, session_id).await
+    }
+
+    pub(super) async fn read_carryover(
+        store: &SessionStore,
+        session_id: &str,
+    ) -> Result<Option<Value>, Value> {
+        let events = store
             .list_carryover_events(session_id)
             .await
-            .map_err(protocol::internal)?;
+            .map_err(|error| {
+                protocol::error_with_data(
+                    protocol::INTERNAL_ERROR,
+                    error,
+                    json!({"dispatchStarted":false,"promptNotAccepted":true}),
+                )
+            })?;
         let block = Self::carryover_block(&events);
         if block.is_none() {
-            self.store
+            store
                 .clear_carryover(session_id)
                 .await
                 .map_err(protocol::internal)?;
@@ -378,30 +457,16 @@ impl Inner {
         })))
     }
 
-    /// Persist a user turn's prompt blocks. A steered turn (one the agent
-    /// picks up after the turn it was steered into) is marked `steer` and
-    /// echoed live once: the renderer already shows the message and needs
-    /// the echo as the boundary between the previous reply and this one.
-    ///
-    /// Returns what it takes to undo these writes, for the case where the
-    /// bridge rejects the prompt outright.
-    ///
-    /// The rows are written straight to the store, past the event loop that
-    /// commits what the bridge streams, so every caller drains that loop first
-    /// or the previous reply's tail could be committed after them. The drain
-    /// happens before the turn is claimed rather than in here: once it is,
-    /// anything still queued would be stamped as this turn's. `start_turn`
-    /// drains before its claim, and `run_prompt` before a turn it ran ends,
-    /// which is what precedes each steered turn's claim.
+    /// Persist the prompt once, after the caller drains earlier bridge
+    /// events. Keep the undo record until provider acceptance is known.
     pub(super) async fn record_user_prompt(
         &self,
         session_id: &str,
         prompt: &Value,
         meta: &Value,
         ids: &TurnIds,
-        steer: bool,
     ) -> Result<Option<RecordedPrompt>, Value> {
-        let events = Self::user_prompt_events(session_id, prompt, meta, ids, &now_iso(), steer);
+        let events = Self::user_prompt_events(session_id, prompt, meta, ids, &now_iso());
         let undo = self
             .store
             .touch_undo(session_id)
@@ -412,16 +477,9 @@ impl Inner {
             .append_events(session_id, &events)
             .await
             .map_err(protocol::internal)?;
-        if steer {
-            if let Some(mut echo) = events.into_iter().next() {
-                echo["update"]["messageId"] = json!(ids.message_id);
-                if let Some(id) = event_ids.first() {
-                    Self::stamp_event_id(&mut echo, *id);
-                }
-                self.notify_frontend("session/update", echo);
-            }
-        }
-        let snippet = message_snippet(&Self::prompt_text(prompt));
+        let mut text = Self::prompt_text(prompt);
+        Self::redact_session_grants(&mut text);
+        let snippet = message_snippet(&text);
         let _ = self.store.touch(session_id, 1, snippet.as_deref()).await;
         if snippet.is_none() {
             let _ = self.store.touch(session_id, 0, None).await;
@@ -509,7 +567,6 @@ impl Inner {
         meta: &Value,
         ids: &TurnIds,
         created: &str,
-        steer: bool,
     ) -> Vec<Value> {
         let mut distill =
             json!({ "messageId": ids.message_id, "runId": ids.run_id, "created": created });
@@ -524,9 +581,6 @@ impl Inner {
         if meta.get("nativeSteering") == Some(&Value::Bool(true)) {
             distill["delivery"] = json!("steer_unconfirmed");
         }
-        if steer {
-            distill["steer"] = json!(true);
-        }
         let mut update_meta = meta.as_object().cloned().unwrap_or_default();
         update_meta.insert("distill".to_string(), distill);
         prompt
@@ -535,14 +589,19 @@ impl Inner {
                 blocks
                     .iter()
                     .map(|block| {
-                        json!({
+                        let mut event = json!({
                             "sessionId": session_id,
                             "update": {
                                 "sessionUpdate": "user_message_chunk",
                                 "content": block,
-                                "_meta": Value::Object(update_meta.clone()),
+                                "_meta": update_meta,
                             }
-                        })
+                        });
+                        if let Some(Value::String(text)) = event.pointer_mut("/update/content/text")
+                        {
+                            Self::redact_session_grants(text);
+                        }
+                        event
                     })
                     .collect()
             })
@@ -551,9 +610,15 @@ impl Inner {
 
     pub(super) async fn prompt(self: &Arc<Self>, mut params: Value) -> Result<Value, Value> {
         let ids = TurnIds::for_prompt(&mut params);
+        if Self::has_plugin_marker(&params) {
+            // No quota fallback or automatic retry of a one-shot dispatch.
+            return self.start_turn_with_admission(params, ids, None).await;
+        }
         let mut attempted = std::collections::HashSet::new();
         loop {
-            let result = self.start_turn(params.clone(), ids.clone(), false).await;
+            let result = self
+                .start_turn_with_admission(params.clone(), ids.clone(), None)
+                .await;
             let Err(error) = &result else {
                 return result;
             };
@@ -756,7 +821,6 @@ impl Inner {
                     && !runtime.loading
                     && runtime.run.is_none()
                     && !runtime.background.is_busy()
-                    && runtime.steer_queue.is_empty()
             });
             if idle {
                 sessions.remove(session_id)

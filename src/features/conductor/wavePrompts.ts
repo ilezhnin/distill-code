@@ -38,13 +38,16 @@ import {
   type RoadmapBody,
 } from "./flockRoadmap";
 import type { WaveResumeContext } from "./waveResume";
-import { wrapOrchestratorTaskPrompt } from "./orchestratorReport";
+import {
+  displayPrefix,
+  wrapOrchestratorTaskPrompt,
+} from "./orchestratorReport";
 import {
   roleDisplayName,
   roleStage,
   workerRoleIdsForStage,
 } from "./roleLayers";
-import type { StructuredReport } from "./types";
+import type { StructuredReport, WaveArtifactFacts } from "./types";
 
 /** A finished earlier step of the same wave, as handed to an `"all"` step. */
 export interface CompletedWaveStepReport {
@@ -325,7 +328,7 @@ function boundedReportPayloads(
       summary:
         typeof rest.summary === "string" &&
         rest.summary.length > ABRIDGED_SUMMARY_CHARS
-          ? `${rest.summary.slice(0, ABRIDGED_SUMMARY_CHARS - 1)}…`
+          ? `${displayPrefix(rest.summary, ABRIDGED_SUMMARY_CHARS - 1)}…`
           : rest.summary,
     }));
   }
@@ -721,33 +724,35 @@ export function buildWaveGitDeltaLine(facts: WaveGitDeltaFacts): string {
   return `${now}, against ${facts.admissionDirty} when the wave was admitted (${change}). Weigh the workers' claims against this: reported work that changed no files, or changed files nobody reported, are both worth questioning before you accept.`;
 }
 
-/**
- * The second line of a digest no model authored (E3b).
- *
- * The reports name the files they produced; this line is the app saying
- * whether those files are on disk. It matters most when it is boring — a
- * verifier that inspected nothing and invented three plausible paths clears
- * the E2 evidence gate exactly as well as one that did the work, and this is
- * the only thing in the loop that can tell them apart.
- *
- * States what was checked even when everything was found, because "checked 6,
- * all there" is evidence and silence is not.
- */
-export function buildWaveArtifactLine(facts: {
-  checked: number;
-  missing: readonly string[];
-  source?: "native";
-}): string {
-  const head = `APP MEASUREMENT — this line is written by the app, not by any worker: of the ${facts.checked} file path${facts.checked === 1 ? "" : "s"} the reports named`;
+/** Only complete coverage justifies an unqualified success line. */
+export function buildWaveArtifactLine(facts: WaveArtifactFacts): string {
+  const { checked, missing, unknown = [], excluded = [] } = facts;
   const where =
     facts.source === "native"
       ? "in the final sealed repository artifact of this wave"
       : "on disk";
-  if (facts.missing.length === 0) {
-    return `${head}, every one exists ${where}.`;
+  const head =
+    "APP MEASUREMENT — this line is written by the app, not by any worker:";
+  if (checked > 0 && !missing.length && !unknown.length && !excluded.length) {
+    return `${head} All ${checked} reported paths exist ${where}.`;
   }
-  const named = facts.missing.map((path) => `"${path}"`).join(", ");
-  return `${head}, ${facts.missing.length} do${facts.missing.length === 1 ? "es" : ""} not exist ${where}: ${named}. A report naming a file that is not there did not produce it, whatever the summary says. Do not accept on that report's evidence.`;
+  const parts = [
+    head,
+    `Checked ${checked} paths ${where}. Present ${checked - missing.length}, missing ${missing.length}, unknown ${unknown.length}, excluded ${excluded.length}.`,
+  ];
+  if (missing.length)
+    parts.push(
+      `Missing: ${missing.map((path) => JSON.stringify(path)).join(", ")}. Do not accept.`,
+    );
+  if (unknown.length)
+    parts.push(
+      `Unverified: ${unknown.map((path) => JSON.stringify(path)).join(", ")}. Defer acceptance. Retry the digest when the host is available or correct overlong paths.`,
+    );
+  if (excluded.length)
+    parts.push(
+      `Outside the check: ${excluded.map((path) => JSON.stringify(path)).join(", ")}.`,
+    );
+  return parts.join(" ");
 }
 
 /**

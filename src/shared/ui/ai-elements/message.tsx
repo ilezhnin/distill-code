@@ -1,3 +1,4 @@
+import { openDownloadsFolder } from "@/shared/ui/openDownloadsFolder";
 import { Button } from "@/shared/ui/button";
 import { reportRendererError } from "@/app/lib/rendererDiagnostics";
 import {
@@ -153,14 +154,6 @@ export function detectStreamdownMermaidDownloadFormat(
   if (/\bmmd\b/.test(label)) return "mmd";
 
   return null;
-}
-
-async function openDownloadsFolder() {
-  const [{ downloadDir }, { openPath }] = await Promise.all([
-    import("@tauri-apps/api/path"),
-    import("@tauri-apps/plugin-opener"),
-  ]);
-  await openPath(await downloadDir());
 }
 
 /**

@@ -1,13 +1,39 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import type { CronJob } from "./cronTypes";
+import { DEFAULT_CRON_TIMEOUT_SECONDS } from "./cronTypes";
+
+export function commandApproval(
+  job: Pick<
+    CronJob,
+    "id" | "ownerSessionId" | "command" | "cwd" | "timeoutSeconds"
+  >,
+) {
+  return {
+    jobId: job.id,
+    ownerSessionId: job.ownerSessionId,
+    command: job.command ?? "",
+    cwd: job.cwd,
+    timeoutSeconds: job.timeoutSeconds ?? DEFAULT_CRON_TIMEOUT_SECONDS,
+  };
+}
+
+export function approveCronCommand(
+  approval: ReturnType<typeof commandApproval>,
+  requestId?: string,
+) {
+  return invoke<void>("cron_approve_command", { approval, requestId });
+}
+
+export function cronCommandApproved(job: CronJob) {
+  return invoke<boolean>("cron_command_approved", {
+    approval: commandApproval(job),
+  });
+}
+
 export interface CronCommandRunRequest {
   runId: string;
-  jobId: string;
-  command: string;
-  cwd?: string;
-  timeoutSeconds?: number;
-  sessionToken?: string;
-  fromAgent: boolean;
+  approval: ReturnType<typeof commandApproval>;
 }
 
 export interface CronCommandRunResult {

@@ -13,7 +13,8 @@
     "dropNow": "Suelta para instalar",
     "dropRefused": "Suelta un solo archivo .flockplugin.",
     "fileType": "Complemento de Flock",
-    "emptyTitle": "Aún no hay complementos"
+    "emptyTitle": "Aún no hay complementos",
+    "registryFailed": "No se puede leer la instalación guardada de {{name}}."
   },
   "status": {
     "crashed": "Dejó de funcionar",
@@ -80,7 +81,7 @@
     },
     "chatHistory": {
       "title": "Mensajes anteriores",
-      "detail": "Solo en los chats donde lo activaste."
+      "detail": "Al activarlo en un chat, el complemento puede leer mensajes anteriores, sustituir el historial habitual y añadir instrucciones ocultas en cada turno. Pueden influir en el uso de herramientas y no aparecen como mensajes tuyos."
     },
     "chatSend": {
       "title": "Envío de mensajes",
@@ -197,7 +198,7 @@
     "manage": "Ocultar / Mostrar…",
     "lock": "Ocultar elementos privados",
     "prompt": "Introduce tu PIN para ver los elementos ocultos.",
-    "description": "Elige qué elementos ocultar. El PIN es opcional.",
+    "description": "El PIN oculta estos elementos en pantalla. No cifra los chats.",
     "hide": "Ocultar {{name}}",
     "pin": "PIN",
     "set": "Establecer PIN (opcional)",
@@ -208,7 +209,7 @@
     "unlock": "Desbloquear y gestionar",
     "save": "Guardar y ocultar",
     "keep": "Guardar y mantener visibles",
-    "length": "Usa de 4 a 32 caracteres para el PIN.",
+    "length": "Usa de 6 a 32 caracteres para el PIN.",
     "mismatch": "Los PIN no coinciden.",
     "wrong": "PIN incorrecto."
   },
@@ -250,6 +251,15 @@
     "actionMissing": "Esta acción ya no está disponible.",
     "chatRequired": "Abre el chat de este elemento y activa {{name}} allí.",
     "overview": "Resumen",
-    "noSettings": "Este elemento no tiene ajustes adicionales."
+    "noSettings": "Este elemento no tiene ajustes adicionales.",
+    "review": "Revisa el chat original antes de iniciar otro.",
+    "recover": "Vuelve a intentarlo para usar el mismo chat.",
+    "saveFailed": "No se pudieron guardar las preferencias de la barra lateral."
+  },
+  "context": {
+    "active": "{{name}} · Contexto para esta cuenta · {{blocks}} bloques, {{chars}} caracteres",
+    "withheld": "{{name}} · Contexto excluido para esta cuenta",
+    "empty": "{{name}} · Aún sin contexto",
+    "partial": " · Parte del contexto excluida"
   }
 }

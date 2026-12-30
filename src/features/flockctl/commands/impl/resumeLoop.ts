@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const resumeLoopSchema = z
@@ -23,9 +23,6 @@ const resumeLoopSchema = z
       .describe(
         "Loop number to resume. Omit to resume every paused loop in the chat.",
       ),
-    session_token: sessionTokenField(
-      "the target session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -52,10 +49,11 @@ export const resumeLoopCommand = defineCommand({
     const targetSessionId = await resolveAuthorizedTargetSession({
       ctx,
       sessionId: args.session_id,
-      sessionToken: args.session_token,
+
       actionDescription: "resume a loop",
     });
     await prepareLoopDispatch();
+    await ctx.recheck?.();
     const loops = getChatLoops(targetSessionId);
     const targets = loops.filter(
       (loop) => args.number === undefined || loop.number === args.number,

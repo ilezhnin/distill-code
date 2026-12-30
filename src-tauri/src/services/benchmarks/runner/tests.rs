@@ -2008,7 +2008,88 @@ async fn the_analysis_data_leaves_out_attempts_acknowledged_at_the_cli_default()
     dir.close().await;
 }
 #[tokio::test]
-async fn judge_calls_are_reserved_and_only_the_budget_skips_them() {
+async fn audit_native_01_regression() {
+    let (dir, s, backend) = setup().await;
+    let mut req = request(&s).await;
+    let mut draft = creative();
+    draft.environment["judgeSamples"] = json!(3);
+    let version = publish(&s, draft).await;
+    let summaries = s.store.definition_summaries().await.unwrap();
+    let listed = summaries
+        .iter()
+        .flat_map(|d| &d.versions)
+        .find(|v| v.id == version.id)
+        .unwrap();
+    assert_eq!(listed.manifest.environment["judgeSamples"], 3);
+    let objective = std::mem::replace(&mut req.version_ids, vec![version.id.clone()]);
+    req.repetitions = 1;
+    req.max_executions = 4;
+    let preview = s.preview_run(&req).await.unwrap();
+    assert_eq!(preview.execution_count, 10);
+    assert!(!preview.valid);
+    assert!(s.start_run(req.clone()).await.is_err());
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    req.max_executions = 10;
+    let run = s.start_run(req).await.unwrap();
+    assert_eq!(s.judge_budget(&run, &version).await, Some(Ok(true)));
+    let grown = s.extend_run(&run.id, &objective, &[]).await.unwrap();
+    assert_eq!(grown.request.max_executions, 11);
+    let mut short = grown.request;
+    short.max_executions = 5;
+    rewrite_plan(&s, &run.id, &short).await;
+    assert!(s.extend_run(&run.id, &[], &[]).await.is_err());
+    assert!(s
+        .restart_unfinished_cells(&s.store.run(&run.id).await.unwrap())
+        .await
+        .is_err());
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_fe_15_regression() {
+    let (dir, s, backend) = setup().await;
+    let mut req = request(&s).await;
+    req.configurations[0].fast_mode = Some(true);
+    assert!(!s.preview_run(&req).await.unwrap().valid);
+    assert!(s.start_run(req.clone()).await.is_err());
+    req.configurations[0].fast_mode = Some(false);
+    let run = s.start_run(req.clone()).await.unwrap();
+    req.configurations[0].fast_mode = Some(true);
+    assert!(s
+        .extend_run(&run.id, &[], &req.configurations)
+        .await
+        .is_err());
+    rewrite_plan(&s, &run.id, &req).await;
+    assert!(s.extend_run(&run.id, &[], &[]).await.is_err());
+    assert!(s
+        .restart_unfinished_cells(&s.store.run(&run.id).await.unwrap())
+        .await
+        .is_err());
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 0);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_fe_15_control() {
+    let (dir, s, backend) = setup().await;
+    let mut req = request(&s).await;
+    req.repetitions = 1;
+    req.configurations[0].fast_mode = Some(false);
+    let preview = s.preview_run(&req).await.unwrap();
+    assert!(preview.valid, "{:?}", preview.issues);
+    assert_eq!(preview.execution_count, 1);
+    let run = s.start_run(req).await.unwrap();
+    s.tick().await.unwrap();
+    let done = s.store.attempt(&run.attempts[0].id).await.unwrap();
+    assert_ne!(done.configuration.fast_mode, Some(true));
+    assert_eq!(done.outcome.as_deref(), Some("pass"));
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_native_01_control() {
     let (dir, s, backend) = setup().await;
     let mut req = creative_request(&s).await;
     req.max_executions = 3;
@@ -2027,7 +2108,9 @@ async fn judge_calls_are_reserved_and_only_the_budget_skips_them() {
     let judged = s.store.attempt(&covered.attempts[0].id).await.unwrap();
     assert_eq!(judged.phase, "terminal");
     assert!(judged.reason.is_none());
-    // A plan saved before the reservation never dispatches judges.
+    // A saved budget too small for the reservation cannot dispatch even
+    // the candidate. There is no paid result that could be judged later.
+    let calls = backend.calls.load(Ordering::SeqCst);
     let mut old = req.clone();
     old.request_key = "saved-before-reservations".into();
     let old_run = s.start_run(old.clone()).await.unwrap();
@@ -2037,11 +2120,8 @@ async fn judge_calls_are_reserved_and_only_the_budget_skips_them() {
     s.tick().await.unwrap();
     let skipped = s.store.attempt(&old_run.attempts[0].id).await.unwrap();
     assert_eq!(skipped.phase, "terminal");
-    assert_eq!(skipped.outcome.as_deref(), Some("pending_review"));
-    assert_eq!(
-        skipped.reason.as_deref(),
-        Some("Judge calls are not covered by this saved run's execution budget")
-    );
+    assert!(skipped.output.is_none());
+    assert_eq!(backend.calls.load(Ordering::SeqCst), calls);
     assert_eq!(backend.judges.load(Ordering::SeqCst), 1);
     dir.close().await;
 }

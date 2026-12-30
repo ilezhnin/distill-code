@@ -55,16 +55,12 @@ fn main() -> ExitCode {
 }
 
 fn run(command: &str, args: Map<String, Value>, globals: &wire::Globals) -> Result<(), Failure> {
-    let lock_path = discovery::resolve_lock_path(globals.lock_path.clone())?;
-    let endpoint = client::handshake(&lock_path)?;
-    let result = client::call(
-        &endpoint,
-        command,
-        args,
-        globals.timeout_ms,
-        globals.actor.as_deref(),
-        globals.agent_shell,
+    let endpoint = client::connect(
+        globals.lock_path.clone(),
+        globals.session_token.as_deref(),
+        std::env::var_os("FLOCK_AGENT_SHELL").is_some(),
     )?;
+    let result = client::call(&endpoint, command, args, globals.timeout_ms)?;
     let rendered = if globals.json {
         serde_json::to_string(&result)
     } else {
@@ -113,147 +109,47 @@ mod tests {
     fn wire_of(argv: &[&str]) -> (String, Map<String, Value>) {
         let matches =
             try_parse(argv).unwrap_or_else(|err| panic!("`{argv:?}` should parse: {err}"));
-        // No environment of the machine's: a token exported in the shell
-        // that runs the tests must not ride into what they pin.
-        match wire::invocation_with_env(&Contract::load(), &matches, |_| None) {
+        match wire::invocation(&Contract::load(), &matches) {
             wire::Invocation::Call { group, body } => (group, body),
         }
     }
 
-    /// A script a session started carries the session's token in its
-    /// environment, so the sessions it creates need no flag it was written
-    /// without. The flag wins, an empty variable is none, and only the
-    /// commands that take a token read it.
     #[test]
-    fn the_session_token_rides_in_from_the_environment() {
-        let body_of = |argv: &[&str], token: Option<&str>| {
-            let matches = try_parse(argv).expect("parses");
-            let env = |name: &str| {
-                (name == wire::SESSION_TOKEN_ENV)
-                    .then(|| token.map(str::to_owned))
-                    .flatten()
-            };
-            match wire::invocation_with_env(&Contract::load(), &matches, env) {
-                wire::Invocation::Call { body, .. } => body,
-            }
-        };
-        let create = ["flockctl", "session", "create", "--prompt", "p"];
-        assert_eq!(
-            body_of(&create, Some(" invented.0000 "))["session_token"],
-            "invented.0000"
-        );
-        let fork = ["flockctl", "session", "fork", "--session-id", "s"];
-        assert_eq!(
-            body_of(&fork, Some("invented.0000"))["session_token"],
-            "invented.0000"
-        );
-        for none in [None, Some(""), Some("   ")] {
-            assert!(
-                !body_of(&create, none).contains_key("session_token"),
-                "{none:?}"
-            );
-        }
-        let flagged = [
-            "flockctl",
-            "session",
-            "create",
-            "--prompt",
-            "p",
-            "--session-token",
-            "mine.1111",
-        ];
-        assert_eq!(
-            body_of(&flagged, Some("other.2222"))["session_token"],
-            "mine.1111"
-        );
-        let list = ["flockctl", "session", "list"];
-        assert!(!body_of(&list, Some("invented.0000")).contains_key("session_token"));
-
-        // The commands that act on what one session owns take the token the
-        // same way: a conductor's script changes the conductor's wave, and
-        // stops what it started, as the conductor.
-        for owned in [
-            vec!["flockctl", "wave", "cancel", "--wave-id", "w"],
+    fn audit_f1_global_transport_precedes_environment_and_never_enters_args() {
+        for args in [
+            vec!["flockctl", "session", "list", "--session-token", "flag"],
             vec![
                 "flockctl",
-                "wave",
-                "steer",
-                "--wave-id",
-                "w",
+                "--session-token",
+                "flag",
+                "session",
+                "create",
                 "--prompt",
                 "p",
             ],
             vec![
                 "flockctl",
                 "wave",
-                "amend",
+                "cancel",
                 "--wave-id",
                 "w",
-                "--step",
-                "1",
-                "--text",
-                "t",
-            ],
-            vec!["flockctl", "wave", "skip", "--wave-id", "w", "--step", "1"],
-            vec![
-                "flockctl",
-                "wave",
-                "restart",
-                "--wave-id",
-                "w",
-                "--step",
-                "1",
-            ],
-            vec!["flockctl", "session", "stop", "--session-id", "s"],
-            vec![
-                "flockctl",
-                "session",
-                "configure",
-                "--session-id",
-                "s",
-                "--computer-use",
-                "on",
-            ],
-            vec![
-                "flockctl",
-                "cron",
-                "create",
-                "--schedule",
-                "*/30 * * * *",
-                "--command",
-                "echo hi",
-            ],
-            vec!["flockctl", "cron", "pause", "--job-id", "j"],
-            vec![
-                "flockctl",
-                "loop",
-                "create",
-                "--session-id",
-                "s",
-                "--interval",
-                "10m",
-                "--prompt",
-                "check",
-            ],
-            vec![
-                "flockctl",
-                "goal",
-                "set",
-                "--session-id",
-                "s",
-                "--objective",
-                "ship",
+                "--session-token",
+                "flag",
             ],
         ] {
+            let matches = try_parse(&args).unwrap();
             assert_eq!(
-                body_of(&owned, Some("invented.0000"))["session_token"],
-                "invented.0000",
-                "{owned:?}"
+                wire::session_token(&matches, Some("env".into())).as_deref(),
+                Some("flag")
             );
+            assert!(!wire_of(&args).1.contains_key("session_token"));
         }
-        // Reading a wave is open to every session and carries no token.
-        let get = ["flockctl", "wave", "get", "--wave-id", "w"];
-        assert!(!body_of(&get, Some("invented.0000")).contains_key("session_token"));
+        let matches = try_parse(&["flockctl", "session", "list"]).unwrap();
+        assert_eq!(
+            wire::session_token(&matches, Some("env".into())).as_deref(),
+            Some("env")
+        );
+        assert!(try_parse(&["flockctl", "session", "list", "--actor", "someone"]).is_err());
     }
 
     /// The contract gate: every cross-artifact inconsistency (missing or
@@ -280,50 +176,6 @@ mod tests {
         cli().debug_assert();
     }
 
-    /// The actor global is transport identity, not a command flag: it rides
-    /// the envelope, so it must parse anywhere, never reach the wire `args`,
-    /// and an empty value (an unset-but-exported variable) must read as
-    /// anonymous rather than as an actor named "".
-    #[test]
-    fn actor_global_parses_and_stays_out_of_wire_args() {
-        let matches = try_parse(&["flockctl", "session", "list", "--actor", "20260830_7"])
-            .expect("actor global parses");
-        let globals = wire::globals(&matches);
-        assert_eq!(globals.actor.as_deref(), Some("20260830_7"));
-
-        let (_, body) = wire_of(&["flockctl", "session", "list", "--actor", "20260830_7"]);
-        assert!(
-            !body.contains_key("actor"),
-            "actor must ride the envelope, not the command args"
-        );
-    }
-
-    /// The agent-shell mark is transport identity too: off unless the
-    /// variable says so, never a command argument, and an empty or "0"
-    /// value is the operator's terminal rather than an agent's shell.
-    #[test]
-    fn agent_shell_global_parses_and_stays_out_of_wire_args() {
-        // With no flag the mark is whatever the environment says, and these
-        // tests are themselves run from agents' shells, where the app sets
-        // it: only a machine without the variable can show the unset case.
-        if std::env::var_os("FLOCK_AGENT_SHELL").is_none() {
-            let plain = try_parse(&["flockctl", "session", "list"]).expect("parses");
-            assert!(!wire::globals(&plain).agent_shell);
-        }
-        for (value, expected) in [("1", true), ("true", true), ("0", false), ("", false)] {
-            let matches = try_parse(&["flockctl", "session", "list", "--agent-shell", value])
-                .expect("agent-shell global parses");
-            assert_eq!(wire::globals(&matches).agent_shell, expected, "{value:?}");
-        }
-        let (_, body) = wire_of(&["flockctl", "session", "list", "--agent-shell", "1"]);
-        assert!(
-            !body.contains_key("agent_shell") && !body.contains_key("agent"),
-            "the agent-shell mark must ride the envelope, not the command args"
-        );
-    }
-
-    // Raw-Value views of the contract files, kept independent of
-    // contract.rs's typed parse.
     fn surface_nouns() -> serde_json::Map<String, Value> {
         let surface: Value = serde_json::from_str(CLI_SURFACE).expect("cli-surface.json parses");
         surface
@@ -822,13 +674,6 @@ Options:
           instead of as a chat of its own, and its result is delivered back to
           your chat when its turn ends. Omit it only for an independent chat the
           user asked for.
-
-      --session-token <SESSION_TOKEN>
-          Your session's token (the Flock preamble states it beside your session
-          id): the proof that the call is made for you. Required when the
-          command runs in an agent session's shell; the operator's own terminal
-          needs none. A script you start reads it from FLOCK_SESSION_TOKEN in
-          its environment instead of the flag.
 
       --from <FROM>
           Optional visible sender label for the initial message (1-120 chars).

@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Controls, Layer, Pack, Picture, Scene, Track } from "../contract";
+import {
+  type Channel,
+  type Controls,
+  type Layer,
+  type Pack,
+  type Picture,
+  type Scene,
+  type Track,
+  limits,
+  parsePack,
+} from "../contract";
 import { cardPaint, readable, tintFactor } from "./card";
 import { Director, emblemLayers, VisibleClock } from "./clock";
 import {
@@ -159,6 +169,62 @@ describe("responsive drawing", () => {
 });
 
 describe("motion", () => {
+  function animated(field: Channel, end: number, start = 0) {
+    const motion: Track = {
+      ...track,
+      fields: [field],
+      loop: false,
+      direction: "normal",
+      keys: [
+        [0, 0, start],
+        [1, 0, end],
+      ],
+    };
+    const root = { ...tile, tracks: [motion] };
+    parsePack(
+      {
+        format: "DecorationPack/1",
+        id: "demo",
+        images: [{ id: "tiles", width: 48, height: 48 }],
+        slots: [{ slot: "avatar", layers: [{ ...left, root }] }],
+        curves: ["linear"],
+        scenes: [],
+        completion: null,
+      },
+      "demo",
+    );
+    return root;
+  }
+
+  it("audit_fe_19_regression clamps overshoot at every accepted endpoint", () => {
+    expect(Object.isFrozen(limits)).toBe(true);
+    expect(Object.keys(limits)).toHaveLength(13);
+    for (const field of Object.keys(limits) as Channel[]) {
+      const max = limits[field];
+      const min = field === "opacity" ? 0 : -max;
+      const overshoot: [number, number][] = [
+        [0, 0],
+        [0.5, 2],
+        [1, 1],
+      ];
+      for (const [start, end] of [
+        [min, max],
+        [max, min],
+      ]) {
+        const node = animated(field, end, start);
+        expect(sample(node, [overshoot], 30000)[field]).toBe(end);
+        expect(sample(node, ["linear"], 60000)[field]).toBe(end);
+      }
+      expect(() => animated(field, max + 1)).toThrow();
+      expect(() => animated(field, min - 1)).toThrow();
+    }
+  });
+
+  it("audit_fe_19_control keeps interpolation and rejects unknown channels", () => {
+    expect(sample(animated("tx", 50), ["linear"], 30000).tx).toBe(25);
+    expect(() => animated("zoom" as Channel, 1)).toThrow();
+  });
+
   it("keeps fine curve detail and clamps animated scale only at ten", () => {
     for (const count of [309, 336, 508, 512]) {
       const curve = Array.from({ length: count }, (_, i): [number, number] => [

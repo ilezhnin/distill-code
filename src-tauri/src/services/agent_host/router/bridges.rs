@@ -766,7 +766,7 @@ impl Inner {
     }
 
     /// Whether an attached chat may let go of its bridge session: it is not
-    /// being attached, runs no turn and has none queued, the bridge can give
+    /// being attached, runs no turn, the bridge can give
     /// it back on the next attach (`resumable`, see
     /// [`Self::resumable_after_release`]), and nothing has used it for
     /// [`SESSION_IDLE_TIMEOUT`].
@@ -779,7 +779,6 @@ impl Inner {
             && !runtime.loading
             && runtime.run.is_none()
             && !runtime.background.is_busy()
-            && runtime.steer_queue.is_empty()
             && now.saturating_duration_since(runtime.last_active) >= SESSION_IDLE_TIMEOUT
     }
 

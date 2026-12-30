@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::OnceCell;
 
+#[cfg(test)]
 use crate::services::agent_host::store::SessionStore;
 use crate::services::agent_host::AgentHost;
 use crate::services::managed_node::managed_node_bin_dir;
@@ -43,8 +44,6 @@ const CHAT_SEND_EVENT: &str = "plugin-chat-send";
 const START_STEP: Duration = Duration::from_secs(20);
 /// How long a backend gets to leave when it is stopped.
 const STOP_GRACE: Duration = Duration::from_secs(3);
-/// How much of the package's SHA-256 the install question shows.
-const SHOWN_DIGEST_CHARS: usize = 16;
 
 /// The plugin host of the running app. It is registered at once and reads
 /// what is installed on first use, off the thread that sets the app up.
@@ -54,7 +53,7 @@ pub struct PluginHost {
     feed: Arc<ChatFeed>,
     context: Arc<ContextPacks>,
     drafts: Arc<Drafts>,
-    manager: OnceCell<Result<PluginManager, String>>,
+    manager: OnceCell<PluginManager>,
 }
 
 impl PluginHost {
@@ -76,9 +75,8 @@ impl PluginHost {
 
     /// The manager, or why what is installed could not be read.
     async fn manager(&self) -> Result<&PluginManager, String> {
-        let opened = self
-            .manager
-            .get_or_init(|| async {
+        self.manager
+            .get_or_try_init(|| async {
                 let config = Config {
                     root: self.root.clone(),
                     app: self.app.package_info().version.clone(),
@@ -103,15 +101,27 @@ impl PluginHost {
                 });
                 // Checking each installed package against its hashes reads
                 // every file of it.
-                tokio::task::spawn_blocking(move || {
+                let host = self
+                    .app
+                    .state::<AgentHost>()
+                    .get_or_start(&self.app)
+                    .await?;
+                let pool = host.store.pool().clone();
+                let links = PluginManager::prepare_store(&self.root, &pool).await?;
+                let manager = tokio::task::spawn_blocking(move || {
                     PluginManager::open(config, chats, feed, context, drafts, changed)
                 })
                 .await
                 .map_err(|error| format!("The plugin host did not open: {error}"))?
-                .map_err(|error| format!("The plugin host did not open: {error}"))
+                .map_err(|error| format!("The plugin host did not open: {error}"))?;
+                manager.attach_store(pool, links)?;
+                let startup = manager.clone();
+                tokio::spawn(async move {
+                    startup.start_all().await;
+                });
+                Ok::<_, String>(manager)
             })
-            .await;
-        opened.as_ref().map_err(Clone::clone)
+            .await
     }
 
     /// Native notifications must not wait for startup or call the provider.
@@ -128,17 +138,13 @@ impl PluginHost {
     }
 
     fn ready(&self) -> Result<&PluginManager, DecorationError> {
-        self.manager
-            .get()
-            .and_then(|result| result.as_ref().ok())
-            .ok_or(DecorationError::UNAVAILABLE)
+        self.manager.get().ok_or(DecorationError::UNAVAILABLE)
     }
 
     /// Starts every plugin that is switched on, at app start.
     pub async fn start(&self) {
-        match self.manager().await {
-            Ok(manager) => manager.start_all().await,
-            Err(error) => log::error!("[plugin-host] {error}"),
+        if let Err(error) = self.manager().await {
+            log::error!("[plugin-host] {error}");
         }
     }
 
@@ -150,7 +156,7 @@ impl PluginHost {
 
     /// Stops every backend, at app exit. A host that never opened has none.
     pub async fn shutdown(&self) {
-        if let Some(Ok(manager)) = self.manager.get() {
+        if let Some(manager) = self.manager.get() {
             manager.shutdown().await;
         }
     }
@@ -167,16 +173,6 @@ struct AppChats {
     app: AppHandle,
 }
 
-async fn restore_stored_chat(store: &SessionStore, chat: &str) -> Result<bool, String> {
-    let Some(record) = store.get_session(chat).await? else {
-        return Ok(false);
-    };
-    if record.archived_at.is_some() {
-        store.set_archived(chat, false).await?;
-    }
-    Ok(true)
-}
-
 impl Chats for AppChats {
     fn decoration_changed(&self, state: DecorationState) {
         if self
@@ -190,22 +186,6 @@ impl Chats for AppChats {
         {
             log::error!("[plugin-host] Decoration state delivery failed");
         }
-    }
-
-    fn set_archived(&self, chat: &str, archived: bool) -> Wait<Result<(), String>> {
-        let (app, chat) = (self.app.clone(), chat.to_owned());
-        Box::pin(async move {
-            let host = app.state::<AgentHost>().get_or_start(&app).await?;
-            host.store.set_archived(&chat, archived).await
-        })
-    }
-
-    fn restore_chat(&self, chat: &str) -> Wait<Result<bool, String>> {
-        let (app, chat) = (self.app.clone(), chat.to_owned());
-        Box::pin(async move {
-            let host = app.state::<AgentHost>().get_or_start(&app).await?;
-            restore_stored_chat(&host.store, &chat).await
-        })
     }
 
     fn eligible(&self, chat: &str) -> Wait<Result<(), Ineligible>> {
@@ -262,14 +242,15 @@ impl Chats for AppChats {
             return Err("This app cannot run a sealed or an unrecorded turn yet".into());
         }
         self.app
-            .emit(
+            .emit_to(
+                tauri::EventTarget::webview("main"),
                 CHAT_SEND_EVENT,
-                json!({ "sessionId": chat, "text": turn.text }),
+                json!({ "sessionId": chat, "text": turn.text,"dispatchId":turn.dispatch_id }),
             )
             .map_err(|error| format!("The turn did not reach the app's window: {error}"))
     }
 
-    fn show(&self, shown: Shown) {
+    fn show(&self, shown: Shown) -> Result<(), String> {
         let (event, payload) = match shown {
             Shown::Draft {
                 chat,
@@ -308,11 +289,13 @@ impl Chats for AppChats {
                 }),
             ),
         };
-        if let Err(error) = self.app.emit(event, payload) {
-            log::error!("[plugin-host] {event} was not sent: {error}");
-        }
+        self.app
+            .emit(event, payload)
+            .map_err(|_| format!("{event} was not sent"))
     }
 }
+
+const HISTORY_DISCLOSURE:&str="Reads earlier messages, replaces normal history and can add hidden background instructions each turn. These can influence tool use and do not appear as your messages.\nLee mensajes anteriores, sustituye el historial habitual y puede añadir instrucciones ocultas en cada turno. Pueden influir en el uso de herramientas y no aparecen como mensajes tuyos.";
 
 /// What the install question says.
 fn install_text(question: &InstallQuestion) -> String {
@@ -323,8 +306,14 @@ fn install_text(question: &InstallQuestion) -> String {
     if question.not_the_approved_package {
         text.push_str("\nThis is not the package that was approved for this version.");
     }
-    let shown: String = question.sha256.chars().take(SHOWN_DIGEST_CHARS).collect();
-    text.push_str(&format!("\n\nPackage SHA-256: {shown}…"));
+    let shown = question
+        .sha256
+        .as_bytes()
+        .chunks(8)
+        .map(String::from_utf8_lossy)
+        .collect::<Vec<_>>()
+        .join(" ");
+    text.push_str(&format!("\n\nPackage SHA-256: {shown}"));
     text.push_str("\n\nPermissions:");
     if question.permissions.is_empty() {
         text.push_str("\n  none");
@@ -337,6 +326,15 @@ fn install_text(question: &InstallQuestion) -> String {
         };
         text.push_str(&format!("\n  {permission}{new}"));
     }
+    if question
+        .permissions
+        .iter()
+        .any(|p| p == "chat.history:read")
+    {
+        text.push('\n');
+        text.push_str(HISTORY_DISCLOSURE);
+    }
+    text.push_str("\nReview expires in 10 minutes. La confirmación caduca en 10 minutos.");
     if let Some(version) = &question.discards_data_of {
         text.push_str(&format!(
             "\n\nThe data kept for going back to version {version} will be deleted."
@@ -349,29 +347,42 @@ fn install_text(question: &InstallQuestion) -> String {
     text
 }
 
-/// Asks the operator in a native window. Only the Install button installs:
-/// Cancel, Esc and closing the window all refuse.
+// The first button is the native default. Only the explicitly named action
+// accepts, including when the platform reports a close or Escape as Cancel.
+fn confirmation_buttons(action: &str) -> MessageDialogButtons {
+    MessageDialogButtons::YesNoCancelCustom("Cancel".into(), action.into(), "Close".into())
+}
+
+fn confirmed(result: tauri_plugin_dialog::MessageDialogResult, action: &str) -> bool {
+    matches!(result, tauri_plugin_dialog::MessageDialogResult::Custom(s) if s == action)
+}
+
+async fn confirm_action(
+    app: &AppHandle,
+    title: &str,
+    message: String,
+    action: &'static str,
+) -> bool {
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(confirmation_buttons(action));
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    dialog.show_with_result(move |result| {
+        let _ = answer.send(confirmed(result, action));
+    });
+    answered.await.unwrap_or(false)
+}
+
 fn confirm_install(app: AppHandle) -> Confirm {
     Box::new(move |question| {
         Box::pin(async move {
-            let (answer, answered) = tokio::sync::oneshot::channel();
-            let mut dialog = app
-                .dialog()
-                .message(install_text(&question))
-                .title("Install plugin")
-                .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Install".into(),
-                    "Cancel".into(),
-                ));
-            if let Some(window) = app.get_webview_window("main") {
-                dialog = dialog.parent(&window);
-            }
-            dialog.show(move |confirmed| {
-                let _ = answer.send(confirmed);
-            });
-            // A window that went away without an answer is a Cancel.
-            answered.await.unwrap_or(false)
+            confirm_action(&app, "Install plugin", install_text(&question), "Install").await
         })
     })
 }
@@ -455,6 +466,35 @@ pub(crate) async fn plugin_decoration_resource(
 #[tauri::command]
 pub async fn plugin_list(host: State<'_, PluginHost>) -> Result<PluginHostSnapshot, String> {
     Ok(host.manager().await?.snapshot())
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_sidebar_start(
+    webview: tauri::Webview,
+    host: State<'_, PluginHost>,
+    request: crate::services::plugin_host::sidebar_chats::Request,
+) -> Result<Value, String> {
+    if webview.label() != "main" || webview.window().label() != "main" {
+        return Err("Main window required".into());
+    }
+    let manager = host.manager().await?;
+    let result = manager.sidebar_start(request.clone(), None).await?;
+    if result["state"] != "review" {
+        return Ok(result);
+    }
+    let chat = result["sessionId"].as_str().ok_or("review_required")?;
+    let activation = result["activation"].as_u64().ok_or("review_required")?;
+    let crate::services::plugin_host::sidebar_chats::Request::Begin { plugin_id, .. } = &request
+    else {
+        return Err("review_required".into());
+    };
+    let message=format!("Reconnect the selected {plugin_id} item to existing chat {chat}? Only continue if you recognize this chat. It will stay out of automatic archiving.\n¿Volver a conectar el elemento de {plugin_id} con el chat {chat}? Continúa solo si lo reconoces. No se archivará automáticamente.");
+    if !confirm_action(&host.app, "Reconnect chat", message, "Reconnect").await {
+        return Err("cancelled".into());
+    }
+    manager
+        .sidebar_start(request, Some((activation, chat.into())))
+        .await
 }
 
 #[tauri::command]
@@ -599,9 +639,16 @@ pub async fn plugin_set_chat_enabled(
     session_id: String,
     enabled: bool,
 ) -> Result<(), String> {
-    host.manager()
-        .await?
-        .set_chat_enabled(&plugin_id, &session_id, enabled)
+    let manager = host.manager().await?;
+    let plugin = manager.get(&plugin_id).map_err(|e| e.to_string())?;
+    if enabled && plugin.permissions.iter().any(|p| p == "chat.history:read") {
+        let message=format!("Enable {plugin_id} in this chat? ¿Activar {plugin_id} en este chat?\n\n{HISTORY_DISCLOSURE}");
+        if !confirm_action(&host.app, "Enable plugin", message, "Enable").await {
+            return Err("cancelled".into());
+        }
+    }
+    manager
+        .change_chat_enabled(&plugin_id, &session_id, enabled, &plugin.activation_id)
         .await
         .map_err(|error| error.to_string())
 }
@@ -613,6 +660,8 @@ pub async fn plugin_set_chat_enabled(
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn plugin_invoke_action(
+    webview: tauri::Webview,
+    sidebar_ticket: Option<String>,
     host: State<'_, PluginHost>,
     plugin_id: String,
     action_id: String,
@@ -623,6 +672,27 @@ pub async fn plugin_invoke_action(
     generation: Option<u64>,
 ) -> Result<Value, String> {
     let args = command_args(args)?;
+    if let Some(ticket) = sidebar_ticket {
+        if webview.label() != "main"
+            || webview.window().label() != "main"
+            || message_id.is_some()
+            || on.is_some()
+            || generation.is_some()
+        {
+            return Err("Invalid sidebar start".into());
+        }
+        return host
+            .manager()
+            .await?
+            .bind_item(
+                &plugin_id,
+                &action_id,
+                &session_id,
+                args.ok_or("Missing item")?,
+                &ticket,
+            )
+            .await;
+    }
     host.manager()
         .await?
         .invoke_with(
@@ -689,8 +759,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_install_question_names_the_package_its_rights_and_the_risk() {
-        let question = InstallQuestion {
+    fn audit_l_5_control() {
+        use tauri_plugin_dialog::MessageDialogResult::{Cancel, Custom};
+        let MessageDialogButtons::YesNoCancelCustom(default, install, close) =
+            confirmation_buttons("Install")
+        else {
+            panic!("expected the native three-button confirmation");
+        };
+        assert_eq!(default, "Cancel");
+        for result in [Custom(default), Custom(close), Cancel] {
+            assert!(!confirmed(result, "Install"));
+        }
+        assert!(confirmed(Custom(install), "Install"));
+        let mut question = InstallQuestion {
             id: "echo".into(),
             version: "2.0.0".into(),
             sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
@@ -704,7 +785,7 @@ mod tests {
         for part in [
             "echo 2.0.0",
             "replaces version 1.0.0",
-            "SHA-256: 0123456789abcdef…",
+            "SHA-256: 01234567 89abcdef 01234567 89abcdef 01234567 89abcdef 01234567 89abcdef",
             "\n  ui\n",
             "chat.events:text (new)",
             "user rights",
@@ -713,6 +794,10 @@ mod tests {
             assert!(text.contains(part), "{part:?} is missing from:\n{text}");
         }
         assert!(!text.contains("0123456789abcdef0"));
+        question.sha256.replace_range(63.., "0");
+        let changed = install_text(&question);
+        assert_ne!(text, changed);
+        assert!(changed.contains("01234567 89abcde0"));
     }
 
     #[test]
@@ -738,6 +823,8 @@ async fn plugin_host_restores_the_same_sqlite_row_and_reports_missing_chats() {
     dir.register(store.pool());
     sqlx::query("INSERT INTO sessions (id,harness,cwd,created_at,updated_at) VALUES ('test','test','.',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)")
         .execute(store.pool()).await.unwrap();
+    use crate::services::plugin_host::sidebar_chats::restore;
+    sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,session,verified,expires) VALUES ('test','v','i','t','a','test',1,0)").execute(store.pool()).await.unwrap();
     store.set_archived("test", true).await.unwrap();
     assert!(store
         .get_session("test")
@@ -746,14 +833,14 @@ async fn plugin_host_restores_the_same_sqlite_row_and_reports_missing_chats() {
         .unwrap()
         .archived_at
         .is_some());
-    assert!(restore_stored_chat(&store, "test").await.unwrap());
+    assert!(restore(store.pool(), "test", "test").await.unwrap());
     let row = store.get_session("test").await.unwrap().unwrap();
     assert!(row.archived_at.is_none());
-    assert!(restore_stored_chat(&store, "test").await.unwrap());
+    assert!(restore(store.pool(), "test", "test").await.unwrap());
     assert_eq!(
         store.get_session("test").await.unwrap().unwrap().updated_at,
         row.updated_at
     );
-    assert!(!restore_stored_chat(&store, "missing").await.unwrap());
+    assert!(restore(store.pool(), "test", "missing").await.is_err());
     dir.close().await;
 }

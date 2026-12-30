@@ -531,7 +531,7 @@ impl NativeBackend {
                 deferred,
                 diagnostics,
                 &pool,
-                crate::services::benchmarks::judge_execution_count(draft),
+                crate::services::benchmarks::judge_seats(draft)?,
             )?;
             if discovered.unavailable.is_none() {
                 log::info!(

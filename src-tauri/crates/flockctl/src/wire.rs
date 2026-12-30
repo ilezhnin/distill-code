@@ -16,12 +16,7 @@ pub struct Globals {
     pub lock_path: Option<PathBuf>,
     pub json: bool,
     pub timeout_ms: Option<u64>,
-    /// The calling agent session's identity, from AGENT_SESSION_ID. Empty
-    /// values are dropped here so the wire never carries an empty actor.
-    pub actor: Option<String>,
-    /// Whether the call is made from an agent session's shell, from
-    /// FLOCK_AGENT_SHELL. Empty and "0" read as unset.
-    pub agent_shell: bool,
+    pub session_token: Option<String>,
 }
 
 pub fn globals(matches: &ArgMatches) -> Globals {
@@ -29,15 +24,10 @@ pub fn globals(matches: &ArgMatches) -> Globals {
         lock_path: matches.get_one::<PathBuf>("lock_path").cloned(),
         json: matches.get_flag("json"),
         timeout_ms: matches.get_one::<u64>("timeout_ms").copied(),
-        actor: matches
-            .get_one::<String>("actor")
-            .map(|value| value.trim())
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned),
-        agent_shell: matches
-            .get_one::<String>("agent_shell")
-            .map(|value| value.trim())
-            .is_some_and(|value| !value.is_empty() && value != "0"),
+        session_token: session_token(
+            matches,
+            std::env::var_os(SESSION_TOKEN_ENV).map(|s| s.to_string_lossy().into_owned()),
+        ),
     }
 }
 
@@ -50,30 +40,13 @@ pub enum Invocation {
     },
 }
 
-/// The variable a script reads its session's token from.
-///
-/// A session that may start others is told a token and passes it as
-/// `--session-token`. A script the session starts to do its work — a
-/// dispatcher that fans a job out over many sessions — has no place to
-/// pass a flag it was written without, and was refused every session it
-/// tried to start: its conductor then asked the operator to run the
-/// script from their own terminal (11-16). The session sets this variable
-/// in the script's environment instead, and every `flockctl` the script
-/// runs carries the token as if the flag had been given. The flag wins
-/// when both are present.
 pub const SESSION_TOKEN_ENV: &str = "FLOCK_SESSION_TOKEN";
-const SESSION_TOKEN_FIELD: &str = "session_token";
 
-pub fn invocation(contract: &Contract, matches: &ArgMatches) -> Invocation {
-    invocation_with_env(contract, matches, |name| std::env::var(name).ok())
+pub fn session_token(matches: &ArgMatches, env: Option<String>) -> Option<String> {
+    matches.get_one::<String>("session_token").cloned().or(env)
 }
 
-/// [`invocation`], with the environment handed in so a test names its own.
-pub fn invocation_with_env(
-    contract: &Contract,
-    matches: &ArgMatches,
-    env: impl Fn(&str) -> Option<String>,
-) -> Invocation {
+pub fn invocation(contract: &Contract, matches: &ArgMatches) -> Invocation {
     let (noun, noun_matches) = matches
         .subcommand()
         .expect("clap enforces subcommand_required");
@@ -91,19 +64,7 @@ pub fn invocation_with_env(
         .unwrap_or_else(|| panic!("clap only parses contract verbs, got `{noun} {verb}`"))
         .action;
 
-    let mut body = built_body(contract, &spec.group, action, verb_matches);
-    let takes_token = contract
-        .field_specs(&spec.group, action)
-        .is_some_and(|fields| fields.iter().any(|field| field.name == SESSION_TOKEN_FIELD));
-    if takes_token && !body.contains_key(SESSION_TOKEN_FIELD) {
-        // An exported-but-empty variable is no token, like an unset one.
-        if let Some(token) = env(SESSION_TOKEN_ENV)
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-        {
-            body.insert(SESSION_TOKEN_FIELD.into(), Value::String(token));
-        }
-    }
+    let body = built_body(contract, &spec.group, action, verb_matches);
     Invocation::Call {
         group: spec.group.clone(),
         body,

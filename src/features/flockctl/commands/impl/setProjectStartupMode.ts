@@ -184,6 +184,7 @@ Result:
     // only — matching the documented flockctl exclusions in the chat send path
     // (fireChatSendTelemetry in useChatSessionController) and `flockctl agent
     // create` (createAgent.ts).
+    await ctx.recheck?.();
     const updated = await useProjectStore.getState().editProject(
       project.id,
       project.name,

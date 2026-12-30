@@ -350,7 +350,155 @@ function formatZodError(error: ZodError): string {
   return parts.join("; ") || error.message;
 }
 
+type MutationPolicy =
+  | "operator"
+  | "subtree"
+  | "descendant"
+  | "spawn"
+  | "text"
+  | "report"
+  | "wave"
+  | "automation"
+  | "cron";
+
+export const mutationPolicy: Readonly<Record<string, MutationPolicy>> = {
+  "skills.create": "operator",
+  "agents.create": "operator",
+  "projects.archive": "operator",
+  "projects.create": "operator",
+  "projects.set_startup_mode": "operator",
+  "folders.attach": "operator",
+  "folders.detach": "operator",
+  "folders.replace": "operator",
+  "folders.set_cwd": "operator",
+  "sessions.open": "operator",
+  "sessions.move": "operator",
+  "sessions.clear_project": "operator",
+  "sessions.rename": "subtree",
+  "sessions.configure": "subtree",
+  "sessions.archive": "descendant",
+  "sessions.stop": "descendant",
+  "sessions.send": "text",
+  "sessions.create": "spawn",
+  "sessions.fork": "spawn",
+  "jobs.report": "report",
+  "waves.cancel": "wave",
+  "waves.steer": "wave",
+  "waves.amend": "wave",
+  "waves.skip": "wave",
+  "waves.restart": "wave",
+  "cron.create": "cron",
+  "cron.run": "cron",
+  "cron.resume": "cron",
+  "cron.pause": "cron",
+  "cron.stop": "cron",
+  "goals.set": "automation",
+  "goals.clear": "automation",
+  "goals.pause": "automation",
+  "goals.resume": "automation",
+  "loops.create": "automation",
+  "loops.pause": "automation",
+  "loops.resume": "automation",
+  "loops.stop": "automation",
+};
+
+function deny(message: string): never {
+  throw new CommandError("session_not_allowed", message);
+}
+
+async function authorize(
+  key: string,
+  args: Record<string, unknown>,
+  ctx: CommandContext,
+) {
+  const policy = mutationPolicy[key];
+  if (!policy) deny("This action has no authorization policy.");
+  if (ctx.principal?.kind === "operator" || ctx.principal?.kind === "internal")
+    return;
+  if (ctx.principal?.kind !== "agent") deny("Missing session identity.");
+  const actor = ctx.principal.sessionId;
+  if (
+    policy === "operator" ||
+    args.computer_use === "on" ||
+    args.computer_use === true ||
+    (key === "cron.create" && args.command !== undefined)
+  ) {
+    deny("Only the operator can perform this action.");
+  }
+  if (policy === "report" && args.session_id !== actor)
+    deny("A monitor can report only for its own session.");
+  if (policy === "text") {
+    if (!args.session_id) deny("A target session is required.");
+    if (args.startup_name !== undefined)
+      deny("Only the operator can change workspace startup settings.");
+    if (
+      (args.from === "flock-monitor" ||
+        String(args.delivery_id).startsWith("distill-monitor-")) &&
+      args.session_id !== actor
+    ) {
+      deny(
+        "Monitor output may only return to the owning session. Refresh its grant.",
+      );
+    }
+  }
+  if (
+    policy === "subtree" ||
+    policy === "descendant" ||
+    policy === "spawn" ||
+    policy === "automation"
+  ) {
+    const { isInSessionTree } = await import("./runtime/spawnGate");
+    const target =
+      (policy === "spawn" && key === "sessions.create"
+        ? args.parent_session_id
+        : args.session_id) ?? actor;
+    if (
+      typeof target !== "string" ||
+      (policy === "descendant" && target === actor) ||
+      !isInSessionTree(target, actor)
+    ) {
+      deny(
+        "Only the calling session and its authorized descendants are in scope. Send a request with flockctl session send.",
+      );
+    }
+  }
+  // The wave and cron handlers resolve prefixes to live records under the same principal.
+}
+
+/** External events always need a pending Rust request. */
+export async function dispatchBrokerCommand(
+  name: string,
+  rawArgs: unknown,
+  ctx: CommandContext,
+) {
+  if (
+    !ctx?.viaBroker ||
+    !ctx.requestId ||
+    !ctx.recheck ||
+    !ctx.principal ||
+    ctx.principal.kind === "internal"
+  ) {
+    throw new CommandError(
+      "unauthorized",
+      "Missing authenticated broker request.",
+    );
+  }
+  return dispatch(name, rawArgs, ctx);
+}
+
+/** App entry for deep links and memory review. Never used by the broker. */
 export async function dispatchCommand(
+  name: string,
+  rawArgs: unknown,
+  ctx: CommandContext,
+) {
+  if (ctx?.viaBroker) return dispatchBrokerCommand(name, rawArgs, ctx);
+  if (ctx && Object.keys(ctx).length === 0)
+    return dispatch(name, rawArgs, { principal: { kind: "internal" } });
+  return dispatch(name, rawArgs, ctx);
+}
+
+async function dispatch(
   name: string,
   rawArgs: unknown,
   ctx: CommandContext,
@@ -386,11 +534,52 @@ export async function dispatchCommand(
   if (!parsed.success) {
     throw new CommandError("invalid_args", formatZodError(parsed.error));
   }
-  // Bridge calls carry the broker-resolved deadline in ctx; only direct
-  // callers (tests) fall back to the static per-command timeout.
+  const principal = ctx?.principal;
+  const internal =
+    principal?.kind === "internal" &&
+    !ctx.viaBroker &&
+    name === "sessions" &&
+    (action === "open" || action === "create");
+  if (
+    !principal ||
+    !(
+      internal ||
+      (principal.kind === "operator" && Object.keys(principal).length === 1) ||
+      (principal.kind === "agent" &&
+        typeof principal.sessionId === "string" &&
+        principal.sessionId.trim() &&
+        Object.keys(principal).length === 2)
+    )
+  ) {
+    throw new CommandError(
+      "unauthorized",
+      "Missing authenticated principal. Refresh the session.",
+    );
+  }
   const deadline =
     ctx.deadlineMs ?? Date.now() + commandBridgeTimeoutMs(command);
-  const enrichedCtx: CommandContext = { ...ctx, deadlineMs: deadline };
-  await command.precheck?.(parsed.data);
+  const enrichedCtx: CommandContext = {
+    ...ctx,
+    principal,
+    deadlineMs: deadline,
+    actor: principal.kind === "agent" ? principal.sessionId : undefined,
+    fromAgent: principal.kind === "agent",
+  };
+  const recheck = async () => {
+    await ctx.recheck?.();
+    if (command.effect !== "read")
+      await authorize(`${name}.${action}`, parsed.data, enrichedCtx);
+    if (Date.now() > deadline)
+      throw new CommandError(
+        "timed_out",
+        "The request expired before execution.",
+      );
+  };
+  enrichedCtx.recheck = recheck;
+  await recheck();
+  if (command.precheck) {
+    await command.precheck(parsed.data);
+    await recheck();
+  }
   return command.execute(parsed.data, enrichedCtx);
 }

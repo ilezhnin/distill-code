@@ -2,7 +2,7 @@
 //! Plan admission and later dispatches use the same eligibility checks.
 use super::super::engine::{measured_again_by_itself, reached_provider, retry_after_turn};
 use super::*;
-use crate::services::benchmarks::{data_use::DataUse, owed};
+use crate::services::benchmarks::{data_use::DataUse, owed, store::EvidenceHold, Restart};
 use std::collections::{HashMap, HashSet};
 
 fn invalid(reason: impl Into<String>) -> BenchmarkError {
@@ -78,6 +78,9 @@ async fn available(
     let mut wait = None;
     for judge in seats {
         let provider = judge.provider_id.as_str();
+        if judge.fast_mode == Some(true) {
+            return Err(invalid("Frozen measurements cannot use fast mode"));
+        }
         if matches!(provider, "zai-acp" | "kimi-acp") {
             return Err(invalid("GLM and Kimi cannot judge selector measurements"));
         }
@@ -235,10 +238,28 @@ impl BenchmarkService {
         budget: Option<&std::result::Result<bool, String>>,
     ) -> Result<()> {
         run.request.require_dispatch_admission(now())?;
+        if attempt.configuration.fast_mode == Some(true) {
+            return Err(BenchmarkError::new(
+                "validation",
+                "Benchmarks cannot dispatch fast mode",
+            ));
+        }
+        if let Some(Err(message)) = budget {
+            return Err(BenchmarkError::new("validation", message.clone()));
+        }
+        if matches!(budget, Some(Ok(false)))
+            || self.planned_executions(&run.request).await? > run.request.max_executions as usize
+        {
+            return Err(BenchmarkError::new(
+                "validation",
+                "The saved execution budget is insufficient",
+            ));
+        }
         if !run.request.uses_selector_panel(&version.manifest) {
             return Ok(());
         }
-        if !matches!(budget, Some(Ok(true))) || !reserved(&run.request, attempt, version) {
+        self.store.require_unheld(&attempt.id).await?;
+        if budget.is_none() || !reserved(&run.request, attempt, version) {
             return Err(invalid(
                 "The plan does not reserve this candidate and its frozen judges",
             ));
@@ -258,8 +279,9 @@ impl BenchmarkService {
         &self,
         run: &BenchmarkRun,
         versions: &[BenchmarkVersion],
-        automatic: bool,
+        restart: Restart,
     ) -> Result<HashSet<String>> {
+        let automatic = restart == Restart::Automatic;
         let mut errors = self
             .check_selector_plan(&run.request, versions, Some(run))
             .await?;
@@ -276,12 +298,14 @@ impl BenchmarkService {
             let error = errors.remove(&summary.id);
             let failed = summary.phase == "terminal"
                 && summary.outcome.as_deref() == Some("infrastructure_failure");
-            let needs_answer = summary.evidence_hash.is_some()
-                && matches!(
-                    summary.outcome.as_deref(),
-                    Some("pending_review" | "evaluation_error")
-                );
-            if error.is_none() && !needs_answer && !failed {
+            let needs_answer = matches!(
+                summary.outcome.as_deref(),
+                Some("pending_review" | "evaluation_error" | "completed")
+            ) && analysis::score(summary).is_none();
+            // A settled panel can still owe seal verification after a
+            // failed Rescore. Only Resume may release that hold.
+            let settled = error.is_none() && !needs_answer && !failed;
+            if settled && (restart != Restart::Resume || analysis::score(summary).is_none()) {
                 continue;
             }
             skip.insert(summary.id.clone());
@@ -295,6 +319,11 @@ impl BenchmarkService {
             let Ok(_guard) = lock.try_lock() else {
                 continue;
             };
+            let durable = self.store.evidence_hold(&summary.id).await?;
+            if settled && durable.is_none() {
+                skip.remove(&summary.id);
+                continue;
+            }
             let mut saved = self.store.attempt(&summary.id).await?;
             if saved.phase != summary.phase
                 || saved.outcome != summary.outcome
@@ -304,8 +333,12 @@ impl BenchmarkService {
             {
                 continue;
             }
-            let waiting = evidence_wait(&saved);
-            if waiting {
+            let held = durable.or_else(|| legacy_hold(&saved));
+            let waiting = held == Some(EvidenceHold::Seal);
+            if held == Some(EvidenceHold::Review) || (waiting && restart != Restart::Resume) {
+                continue;
+            }
+            if evidence_wait(&saved) {
                 // Only the local copy loses the wait until verification
                 // succeeds. The original reason drives the retry policy.
                 saved.reason = saved
@@ -326,23 +359,42 @@ impl BenchmarkService {
                 continue;
             }
             let missing = saved.output.is_none();
+            let checking_answer =
+                needs_answer && (error.is_none() || saved.evidence_hash.is_none());
             let checked = match error {
                 Some(error) => Err(error),
                 None if failed => check_failure(&self.store, &saved).await,
-                None => restore_answer(&self.store, &mut saved).await,
+                None => sealed_answer(&self.store, &saved).await.map(|text| {
+                    saved.output.get_or_insert(text);
+                }),
             };
             if let Err(error) = checked {
+                if checking_answer {
+                    self.store.hold_for_seal(&saved).await?;
+                } else if !waiting && !(automatic && error.code == "evidence_missing") {
+                    hold(&mut saved, &error);
+                    self.store.save_attempt(&saved).await?;
+                }
                 // Automatic take-up already backs off and tries again. A
                 // manual Resume can still progress the other repetitions.
                 if (automatic || !run.request.automatic_retry()) && error.code == "evidence_missing"
                 {
                     return Err(error);
                 }
-                if !(review_required(&saved) || waiting && error.code == "evidence_missing") {
-                    hold(&mut saved, &error);
-                    self.store.save_attempt(&saved).await?;
-                }
                 continue;
+            }
+            if waiting && saved.outcome.as_deref() == Some("pending_review") {
+                saved.phase = AWAITING_JUDGES.into();
+                saved.wait_until = None;
+            }
+            if waiting && saved.outcome.as_deref() == Some("completed") {
+                saved.phase = "interrupted".into();
+                saved.wait_until = None;
+            }
+            if durable.is_some() {
+                self.store.save_verified_attempt(&saved).await?;
+            } else if waiting || (needs_answer && missing) {
+                self.store.save_attempt(&saved).await?;
             }
             if failed && automatic {
                 if retry_after_turn(run, version, &mut saved) {
@@ -351,12 +403,6 @@ impl BenchmarkService {
                     self.store.save_attempt(&saved).await?;
                 }
             } else {
-                if waiting && saved.outcome.as_deref() == Some("pending_review") {
-                    saved.phase = AWAITING_JUDGES.into();
-                }
-                if waiting || (needs_answer && missing) {
-                    self.store.save_attempt(&saved).await?;
-                }
                 skip.remove(&summary.id);
             }
         }
@@ -364,8 +410,9 @@ impl BenchmarkService {
     }
 }
 
-const HELD: &str = "Frozen measurement needs review";
-const EVIDENCE_WAIT: &str = "Frozen evidence unavailable. Restore access and resume. ";
+pub(in crate::services::benchmarks) const HELD: &str = "Frozen measurement needs review";
+pub(in crate::services::benchmarks) const EVIDENCE_WAIT: &str =
+    "Frozen evidence unavailable. Restore access and resume. ";
 
 /// Absence of a host id is not a dispatch receipt. Only a new preflight
 /// record, still strictly before the durable dispatch boundary, is safe.
@@ -458,9 +505,10 @@ async fn read_receipt(store: &Store, a: &Attempt) -> Result<Value> {
         .as_array()
         .and_then(|events| events.last())
         .and_then(|event| event.get("terminalDispatch"));
-    if record
-        .get("hostRunId")
-        .is_some_and(|id| id != &json!(a.host_run_id))
+    if (record.get("hostRunId").is_none() && dispatch.is_none())
+        || record
+            .get("hostRunId")
+            .is_some_and(|id| id != &json!(a.host_run_id))
         || dispatch.is_some_and(|d| {
             d["phase"] != "terminal"
                 || d["runId"] != json!(a.host_run_id)
@@ -477,9 +525,9 @@ async fn read_receipt(store: &Store, a: &Attempt) -> Result<Value> {
     Ok(record)
 }
 
-async fn restore_answer(store: &Store, a: &mut Attempt) -> Result<()> {
-    let record = read_receipt(store, a).await?;
-    let Some(output) = record["output"].as_str() else {
+async fn sealed_answer(store: &Store, a: &Attempt) -> Result<String> {
+    let mut record = read_receipt(store, a).await?;
+    let Value::String(output) = record["output"].take() else {
         return Err(BenchmarkError::new(
             "evidence_mismatch",
             "The sealed answer is missing.",
@@ -488,14 +536,40 @@ async fn restore_answer(store: &Store, a: &mut Attempt) -> Result<()> {
     if a.output.as_deref().is_some_and(|text| text != output)
         || record
             .get("outcome")
-            .is_some_and(|v| v == "infrastructure_failure")
+            .is_some_and(|v| !v.is_null() && v != "completed")
     {
         return Err(BenchmarkError::new(
             "evidence_mismatch",
             "The answer differs from the sealed text.",
         ));
     }
-    a.output.get_or_insert_with(|| output.to_owned());
+    Ok(output)
+}
+
+/// Validate at each entry into judging, under the evaluation lock. A
+/// restored file does not by itself release a previously held attempt.
+pub(in crate::services::benchmarks) async fn require_frozen_answer(
+    store: &Store,
+    attempt: &Attempt,
+) -> Result<()> {
+    store.require_unheld(&attempt.id).await?;
+    if held(attempt) {
+        return Err(BenchmarkError::new(
+            "evidence_mismatch",
+            "Resume the run to verify the frozen evidence before judging.",
+        ));
+    }
+    if let Err(error) = sealed_answer(store, attempt).await {
+        store.hold_for_seal(attempt).await?;
+        return Err(error);
+    }
+    if attempt.output.is_none() {
+        store.hold_for_seal(attempt).await?;
+        return Err(BenchmarkError::new(
+            "evidence_missing",
+            "Resume the run to restore its sealed answer.",
+        ));
+    }
     Ok(())
 }
 
@@ -513,8 +587,18 @@ fn evidence_wait(attempt: &Attempt) -> bool {
         .is_some_and(|r| r.starts_with(EVIDENCE_WAIT))
 }
 
+pub(in crate::services::benchmarks) fn legacy_hold(attempt: &Attempt) -> Option<EvidenceHold> {
+    if review_required(attempt) {
+        Some(EvidenceHold::Review)
+    } else if evidence_wait(attempt) {
+        Some(EvidenceHold::Seal)
+    } else {
+        None
+    }
+}
+
 pub(in super::super) fn held(attempt: &Attempt) -> bool {
-    review_required(attempt) || evidence_wait(attempt)
+    legacy_hold(attempt).is_some()
 }
 
 pub(in super::super) fn hold(attempt: &mut Attempt, error: &BenchmarkError) {
@@ -576,6 +660,7 @@ fn remaining<'a>(
         || (attempt.phase == "terminal"
             && !analysis::is_measured(attempt)
             && attempt.outcome.as_deref() != Some("evaluation_error")
+            && !(evidence_wait(attempt) && attempt.outcome.as_deref() == Some("completed"))
             && (attempt.evidence_hash.is_some()
                 || (reached_provider(attempt) && !before_dispatch(attempt))
                 || attempt.outcome.as_deref() == Some("infrastructure_failure"))
@@ -616,12 +701,7 @@ pub(super) async fn recover(
     attempt: &Attempt,
     draft: &BenchmarkDraft,
 ) -> Result<Option<OpenBatch>> {
-    if held(attempt) {
-        return Err(BenchmarkError::new(
-            "evidence_mismatch",
-            "Resume the run to verify the frozen evidence before judging.",
-        ));
-    }
+    require_frozen_answer(store, attempt).await?;
     let mut candidates = vec![&attempt.configuration];
     candidates.extend(attempt.observed.as_ref());
     let mut seats = panel(draft, &candidates)?;

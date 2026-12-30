@@ -13,24 +13,13 @@ import type { Persona } from "@/shared/types/agents";
 
 import { createUserMessage } from "@/shared/types/messages";
 
-import {
-  __resetAllPersonaHandoffs,
-  claimPersonaHandoff,
-} from "@/shared/api/acpPersonaHandoff";
-
 import { CommandError } from "../../commands/types";
 import {
   enforceFlockctlSpawnAcl,
   registerFlockctlChildNode,
   resolveFlockctlCaller,
   resolveFlockctlSpawnCaller,
-  resolveFlockctlSpawnParent,
 } from "../../commands/runtime/spawnGate";
-import {
-  __resetSessionTokenKeyForTests,
-  sessionTokenFor,
-} from "../../sessionToken";
-
 const ACTOR_ID = "20260830_7";
 
 function node(overrides: Partial<SessionNode> = {}): SessionNode {
@@ -79,12 +68,9 @@ beforeEach(async () => {
 });
 
 describe("enforceFlockctlSpawnAcl", () => {
-  it("logs every anonymous spawn, because with the built-in host that is all of them", () => {
-    // The reading "anonymous means the operator" is a product decision, but an
-    // unattributed spawn must at least be visible in the app log: the host
-    // exports no AGENT_SESSION_ID, so no production call carries an actor.
+  it("logs operator spawns", () => {
     enforceFlockctlSpawnAcl({
-      actor: null,
+      principal: { kind: "operator" },
       verb: "fork",
       targetLayer: "orchestrator",
       targetPersona: {
@@ -102,7 +88,7 @@ describe("enforceFlockctlSpawnAcl", () => {
     expect(message).toContain("session fork");
     expect(message).toContain("orchestrator");
     expect(message).toContain("Producer");
-    expect(message).toContain("AGENT_SESSION_ID");
+    expect(message).toContain("verified operator");
   });
 
   it("refuses a worker starting a worker, with the notice in the worker's own transcript", () => {
@@ -111,7 +97,7 @@ describe("enforceFlockctlSpawnAcl", () => {
     let thrown: unknown;
     try {
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "worker",
       });
@@ -133,14 +119,14 @@ describe("enforceFlockctlSpawnAcl", () => {
 
     expect(() =>
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "worker",
       }),
     ).not.toThrow();
     expect(() =>
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "orchestrator",
       }),
@@ -161,7 +147,7 @@ describe("enforceFlockctlSpawnAcl", () => {
 
     expect(() =>
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "worker",
         targetPersona: persona("scout"),
@@ -169,7 +155,7 @@ describe("enforceFlockctlSpawnAcl", () => {
     ).not.toThrow();
     expect(() =>
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "worker",
         targetPersona: persona("writer"),
@@ -177,7 +163,7 @@ describe("enforceFlockctlSpawnAcl", () => {
     ).toThrow(CommandError);
     expect(() =>
       enforceFlockctlSpawnAcl({
-        actor: ACTOR_ID,
+        principal: { kind: "agent", sessionId: ACTOR_ID },
         verb: "create",
         targetLayer: "worker",
       }),
@@ -205,7 +191,7 @@ describe("the operator's hold", () => {
     });
     const spawn = (actor: string) => () =>
       enforceFlockctlSpawnAcl({
-        actor,
+        principal: { kind: "agent", sessionId: actor },
         verb: "create",
         targetLayer: "worker",
       });
@@ -237,275 +223,62 @@ describe("the operator's hold", () => {
   });
 });
 
-describe("resolveFlockctlSpawnParent", () => {
-  it("takes the named parent, else the actor, and refuses two different callers", () => {
-    expect(
-      resolveFlockctlSpawnParent({ actor: undefined, parentSessionId: "p" }),
-    ).toBe("p");
-    expect(
-      resolveFlockctlSpawnParent({ actor: "a", parentSessionId: undefined }),
-    ).toBe("a");
-    expect(
-      resolveFlockctlSpawnParent({ actor: "a", parentSessionId: "a" }),
-    ).toBe("a");
-    expect(
-      resolveFlockctlSpawnParent({ actor: null, parentSessionId: "  " }),
-    ).toBeUndefined();
-    expect(() =>
-      resolveFlockctlSpawnParent({ actor: "a", parentSessionId: "b" }),
-    ).toThrow(CommandError);
-  });
-});
-
-describe("resolveFlockctlSpawnCaller", () => {
-  const refusal = async (
-    args: Parameters<typeof resolveFlockctlSpawnCaller>[0],
-  ): Promise<CommandError> => {
-    try {
-      await resolveFlockctlSpawnCaller(args);
-    } catch (error) {
-      expect(error).toBeInstanceOf(CommandError);
-      return error as CommandError;
-    }
-    throw new Error("the call was not refused");
-  };
-
-  beforeEach(() => {
-    __resetSessionTokenKeyForTests();
-    __resetAllPersonaHandoffs();
-  });
-
-  it("reads the operator's own terminal as before: no proof asked", async () => {
-    expect(
-      await resolveFlockctlSpawnCaller({
-        actor: undefined,
-        fromAgent: false,
-        parentSessionId: undefined,
-        sessionToken: undefined,
-      }),
-    ).toEqual({ actor: undefined, parentSessionId: undefined });
-    expect(
-      await resolveFlockctlSpawnCaller({
-        actor: undefined,
-        fromAgent: undefined,
-        parentSessionId: "conductor-1",
-        sessionToken: undefined,
-      }),
-    ).toEqual({ actor: "conductor-1", parentSessionId: "conductor-1" });
-  });
-
-  it("refuses an agent's call that names nobody: it is not the operator", async () => {
-    const error = await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: undefined,
-      sessionToken: undefined,
-    });
-    expect(error.code).toBe("spawn_not_allowed");
-    expect(error.message).toContain("--session-token");
-  });
-
-  it("refuses an agent's call that names a session without proving it", async () => {
-    // The worker that may start nobody named its conductor.
-    const error = await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: "conductor-1",
-      sessionToken: undefined,
-    });
-    expect(error.code).toBe("spawn_not_allowed");
-    expect(error.message).toContain('"conductor-1"');
-    expect(error.message).toContain("--session-token");
-  });
-
-  it("sends the named chat its context again, in case it is the caller that lost it", async () => {
-    expect(
-      claimPersonaHandoff("conductor-1", "claude-acp", "persona", "app"),
-    ).not.toBeNull();
-    expect(
-      claimPersonaHandoff("conductor-1", "claude-acp", "persona", "app"),
-    ).toBeNull();
-    await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: "conductor-1",
-      sessionToken: undefined,
-    });
-    expect(
-      claimPersonaHandoff("conductor-1", "claude-acp", "persona", "app"),
-    ).not.toBeNull();
-  });
-
-  it("takes the session a token proves as the caller", async () => {
-    const token = await sessionTokenFor("conductor-1");
-    // Started under itself: its child.
-    expect(
-      await resolveFlockctlSpawnCaller({
-        actor: undefined,
-        fromAgent: true,
-        parentSessionId: "conductor-1",
-        sessionToken: token,
-      }),
-    ).toEqual({ actor: "conductor-1", parentSessionId: "conductor-1" });
-    // No parent named: an independent chat, still checked as its caller.
-    expect(
-      await resolveFlockctlSpawnCaller({
-        actor: undefined,
-        fromAgent: true,
-        parentSessionId: undefined,
-        sessionToken: token,
-      }),
-    ).toEqual({ actor: "conductor-1", parentSessionId: undefined });
-  });
-
-  it("refuses a token that is not this app's, and one used for another session", async () => {
-    const forged = await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: "conductor-1",
-      // Shaped like a token, with a digest nobody signed.
-      sessionToken: `conductor-1.${"0".repeat(16)}`,
-    });
-    expect(forged.code).toBe("spawn_not_allowed");
-
-    // A real token, its owner naming another session as the parent.
-    const borrowed = await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: "conductor-1",
-      sessionToken: await sessionTokenFor(ACTOR_ID),
-    });
-    expect(borrowed.code).toBe("invalid_args");
-    expect(borrowed.message).toContain("only start sessions under itself");
-  });
-
-  it("lets a session hang what it starts under its own executors", async () => {
-    // The conductor's dispatcher starts readers under the step that
-    // launched it, with the conductor's token in its environment.
-    useConductorGraphStore.setState({
-      nodesById: {
-        "conductor-1": node({
-          sessionId: "conductor-1",
-          role: "conductor",
-          managedBy: "ui",
-          parentSessionId: null,
-        }),
-        [ACTOR_ID]: node(),
-        "reader-1": node({
-          sessionId: "reader-1",
-          parentSessionId: ACTOR_ID,
-        }),
-        elsewhere: node({
-          sessionId: "elsewhere",
-          parentSessionId: "conductor-2",
-          rootConductorId: "conductor-2",
-        }),
-      },
-    });
-    const token = await sessionTokenFor("conductor-1");
-    for (const parent of [ACTOR_ID, "reader-1"]) {
-      expect(
-        await resolveFlockctlSpawnCaller({
-          actor: undefined,
-          fromAgent: true,
-          parentSessionId: parent,
-          sessionToken: token,
-        }),
-        // Checked as the conductor, hung where the work is.
-      ).toEqual({ actor: "conductor-1", parentSessionId: parent });
-    }
-    // Not under another conductor's executor, and not the other way up:
-    // an executor's token does not reach its conductor.
-    for (const [parent, owner] of [
-      ["elsewhere", "conductor-1"],
-      ["conductor-1", ACTOR_ID],
-    ]) {
-      const error = await refusal({
-        actor: undefined,
-        fromAgent: true,
-        parentSessionId: parent,
-        sessionToken: await sessionTokenFor(owner),
-      });
-      expect(error.code).toBe("invalid_args");
-    }
-  });
-
-  it("says where a script finds the token when it refuses a call without one", async () => {
-    const error = await refusal({
-      actor: undefined,
-      fromAgent: true,
-      parentSessionId: undefined,
-      sessionToken: undefined,
-    });
-    expect(error.message).toContain("FLOCK_SESSION_TOKEN");
-  });
-
-  it("keeps a harness's own exported identity working without a token", async () => {
-    expect(
-      await resolveFlockctlSpawnCaller({
-        actor: ACTOR_ID,
-        fromAgent: true,
-        parentSessionId: undefined,
-        sessionToken: undefined,
-      }),
-    ).toEqual({ actor: ACTOR_ID, parentSessionId: ACTOR_ID });
-  });
+it("requires a principal before checking the spawn ACL", () => {
+  expect(() =>
+    enforceFlockctlSpawnAcl({
+      principal: undefined,
+      verb: "create",
+      targetLayer: "worker",
+    }),
+  ).toThrow(CommandError);
 });
 
 describe("resolveFlockctlCaller", () => {
-  beforeEach(() => {
-    __resetSessionTokenKeyForTests();
-  });
-
-  const caller = (args: Partial<Parameters<typeof resolveFlockctlCaller>[0]>) =>
-    resolveFlockctlCaller({
-      actor: undefined,
-      fromAgent: undefined,
-      sessionToken: undefined,
-      ...args,
-    });
-
-  it("reads the caller of an owner-only command the way a spawn's caller is read", async () => {
-    // The operator's own terminal, and the app itself: no mark, no proof.
-    expect(await caller({})).toEqual({ kind: "operator" });
-    expect(await caller({ fromAgent: false })).toEqual({ kind: "operator" });
-    // An agent's shell on the built-in host: the mark, and nobody proven.
-    expect(await caller({ fromAgent: true })).toEqual({ kind: "unproven" });
-    // A token proves its session, whoever else the call names.
-    expect(
-      await caller({
-        actor: ACTOR_ID,
-        fromAgent: true,
-        sessionToken: await sessionTokenFor("conductor-1"),
-      }),
-    ).toEqual({ kind: "session", sessionId: "conductor-1" });
-    // Shaped like a token, with a digest nobody signed.
-    expect(
-      await caller({
-        fromAgent: true,
-        sessionToken: `conductor-1.${"0".repeat(16)}`,
-      }),
-    ).toEqual({ kind: "bad-token" });
-    // A harness that exports its own actor names the session without one.
-    expect(await caller({ actor: ACTOR_ID, fromAgent: true })).toEqual({
-      kind: "session",
-      sessionId: ACTOR_ID,
-    });
-  });
-
-  it("asks no proof where the renderer can make no token", async () => {
-    // No session was told a token there, so a rule that asked for one would
-    // refuse every agent: the call is read as it was before tokens.
-    const storage = vi
-      .spyOn(Storage.prototype, "getItem")
-      .mockImplementation(() => {
-        throw new Error("storage is unavailable");
-      });
-    try {
-      expect(await caller({ fromAgent: true })).toEqual({ kind: "operator" });
-    } finally {
-      storage.mockRestore();
+  it("rejects missing, actor-only and flag-only claims", async () => {
+    for (const ctx of [
+      {},
+      { actor: ACTOR_ID },
+      { fromAgent: false },
+      { fromAgent: true, actor: ACTOR_ID },
+    ]) {
+      expect(() => resolveFlockctlCaller(ctx)).toThrow(CommandError);
+      await expect(resolveFlockctlSpawnCaller(ctx)).rejects.toThrow(
+        CommandError,
+      );
     }
+  });
+  it("binds the parent to the verified tree and rejects cycles", async () => {
+    const graph = useConductorGraphStore.getState();
+    graph.registerNode(
+      node({ sessionId: "root", role: "conductor", parentSessionId: null }),
+    );
+    graph.registerNode(node({ parentSessionId: "root" }));
+    const ctx = {
+      principal: { kind: "agent" as const, sessionId: "root" },
+      actor: "other",
+    };
+    expect(resolveFlockctlCaller(ctx)).toEqual({
+      kind: "session",
+      sessionId: "root",
+    });
+    expect(
+      resolveFlockctlCaller({
+        principal: { kind: "operator" },
+        actor: ACTOR_ID,
+      }),
+    ).toEqual({ kind: "operator" });
+    await expect(
+      resolveFlockctlSpawnCaller({ ...ctx, parentSessionId: ACTOR_ID }),
+    ).resolves.toEqual({ parentSessionId: ACTOR_ID });
+    await expect(
+      resolveFlockctlSpawnCaller({ ...ctx, parentSessionId: "other" }),
+    ).rejects.toThrow();
+    graph.registerNode(
+      node({ sessionId: "root", role: "conductor", parentSessionId: ACTOR_ID }),
+    );
+    await expect(
+      resolveFlockctlSpawnCaller({ ...ctx, parentSessionId: ACTOR_ID }),
+    ).rejects.toThrow();
   });
 });
 

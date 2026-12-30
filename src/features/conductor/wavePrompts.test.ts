@@ -6,6 +6,7 @@ import {
   MAX_PREVIOUS_REPORTS_CHARS,
   type CompletedWaveStepReport,
   buildWaveStepPrompt,
+  buildWaveArtifactLine,
 } from "./wavePrompts";
 
 function report(overrides: Partial<StructuredReport> = {}): StructuredReport {
@@ -109,4 +110,18 @@ describe("buildWaveStepPrompt", () => {
     expect(prompt).toContain("SLICE-39 named");
     expect(prompt).not.toContain("yyyy");
   });
+});
+
+it("only claims existence with positive complete coverage", () => {
+  expect(
+    buildWaveArtifactLine({ checked: 0, missing: [], unknown: ["a"] }),
+  ).toBe(
+    'APP MEASUREMENT — this line is written by the app, not by any worker: Checked 0 paths on disk. Present 0, missing 0, unknown 1, excluded 0. Unverified: "a". Defer acceptance. Retry the digest when the host is available or correct overlong paths.',
+  );
+  expect(buildWaveArtifactLine({ checked: 2, missing: [] })).toContain(
+    "All 2 reported paths exist on disk",
+  );
+  expect(
+    buildWaveArtifactLine({ checked: 1, missing: [], excluded: ["~/file"] }),
+  ).not.toContain("exist");
 });

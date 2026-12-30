@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
   cancelCronCommand: vi.fn(),
 }));
 
-vi.mock("./cronApi", () => ({
+vi.mock("./cronApi", async (original) => ({
+  ...(await original<typeof import("./cronApi")>()),
+  approveCronCommand: vi.fn().mockResolvedValue(undefined),
+  cronCommandApproved: vi.fn().mockResolvedValue(true),
   runCronCommand: (...args: unknown[]) => mocks.runCronCommand(...args),
   cancelCronCommand: (...args: unknown[]) => mocks.cancelCronCommand(...args),
 }));
@@ -24,7 +27,10 @@ import {
   stopCronSchedulerForTests,
 } from "./cronRuntime";
 import { getCronJob, resetCronStoreForTests } from "./cronStore";
-import { CRON_CONSECUTIVE_FAILURE_PAUSE } from "./cronTypes";
+import {
+  CRON_CONSECUTIVE_FAILURE_PAUSE,
+  DEFAULT_CRON_TIMEOUT_SECONDS,
+} from "./cronTypes";
 
 function seedSession(id: string) {
   useChatSessionStore.setState((state) => ({
@@ -60,6 +66,46 @@ describe("cronRuntime", () => {
     stopCronSchedulerForTests();
   });
 
+  it("audit_f1_regression pauses an unapproved command before running or notifying", async () => {
+    const { cronCommandApproved } = await import("./cronApi");
+    vi.mocked(cronCommandApproved).mockResolvedValueOnce(false);
+    const job = await createCronJob({
+      ownerSessionId: "owner-1",
+      schedule: "30m",
+      mode: "command",
+      command: "echo synthetic",
+    });
+    await executeCronJob(job.id);
+    expect(getCronJob(job.id)).toMatchObject({ status: "paused", runCount: 0 });
+    expect(mocks.runCronCommand).not.toHaveBeenCalled();
+    expect(useChatStore.getState().queuedMessageBySession).toEqual({});
+  });
+
+  it("audit_f1_control runs an approved command once and reports its approved timeout", async () => {
+    mocks.runCronCommand.mockResolvedValueOnce({
+      exitCode: null,
+      timedOut: true,
+      cancelled: false,
+      logPath: "C:/logs/timeout.log",
+      outputTail: "",
+      durationMs: DEFAULT_CRON_TIMEOUT_SECONDS * 1000,
+    });
+    const job = await createCronJob({
+      ownerSessionId: "owner-1",
+      schedule: "30m",
+      mode: "command",
+      command: "echo synthetic",
+    });
+    await executeCronJob(job.id);
+    expect(mocks.runCronCommand).toHaveBeenCalledTimes(1);
+    const { approval } = mocks.runCronCommand.mock.calls[0][0];
+    expect(approval.timeoutSeconds).toBe(DEFAULT_CRON_TIMEOUT_SECONDS);
+    expect(getCronJob(job.id)?.runs[0]).toMatchObject({
+      state: "failed",
+      summary: `Timed out after ${approval.timeoutSeconds}s.`,
+    });
+  });
+
   it("executes command-mode cron, respects notifyOn=error vs notifyOn=always, and supports pause/resume/stop", async () => {
     mocks.runCronCommand.mockResolvedValue({
       exitCode: 0,
@@ -70,7 +116,7 @@ describe("cronRuntime", () => {
       durationMs: 42,
     });
 
-    const job = createCronJob({
+    const job = await createCronJob({
       name: "Session archiver",
       ownerSessionId: "owner-1",
       schedule: "30m",
@@ -93,7 +139,7 @@ describe("cronRuntime", () => {
     const paused = pauseCronJob(job.id, "Maintenance");
     expect(paused?.status).toBe("paused");
     expect(paused?.nextRunAt).toBeNull();
-    const resumed = resumeCronJob(job.id);
+    const resumed = await resumeCronJob(job.id);
     expect(resumed?.status).toBe("active");
     expect(resumed?.nextRunAt).not.toBeNull();
 
@@ -126,7 +172,7 @@ describe("cronRuntime", () => {
       outputTail: "boom",
       durationMs: 5,
     });
-    const job = createCronJob({
+    const job = await createCronJob({
       name: "Flaky script",
       ownerSessionId: "owner-1",
       schedule: "5m",
@@ -151,7 +197,7 @@ describe("cronRuntime", () => {
         }),
     );
     mocks.cancelCronCommand.mockResolvedValue(true);
-    const live = createCronJob({
+    const live = await createCronJob({
       name: "Long script",
       ownerSessionId: "owner-1",
       schedule: "10m",
@@ -160,7 +206,7 @@ describe("cronRuntime", () => {
       notifyOn: "never",
     });
     const runPromise = executeCronJob(live.id, { manual: true });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(finishRun).toBeDefined());
     const stopped = await stopCronJob(live.id, "Cancelled by user");
     expect(mocks.cancelCronCommand).toHaveBeenCalledTimes(1);
     expect(stopped?.status).toBe("stopped");
@@ -196,7 +242,7 @@ describe("cronRuntime", () => {
       },
     });
 
-    const job = createCronJob({
+    const job = await createCronJob({
       name: "Worker cron",
       ownerSessionId: "worker-1",
       schedule: "30m",
@@ -208,7 +254,7 @@ describe("cronRuntime", () => {
     // Archiving a finished worker transfers standing cron up to live conductor
     handleSessionClosedForCron("worker-1", "archived");
     expect(getCronJob(job.id)?.ownerSessionId).toBe("conductor-1");
-    expect(getCronJob(job.id)?.status).toBe("active");
+    expect(getCronJob(job.id)?.status).toBe("paused");
 
     // Simulate interrupted run persisted before crash
     const transferred = getCronJob(job.id);

@@ -1,42 +1,28 @@
 /**
- * E3b — checking that the files a wave claims to have produced are there.
- *
- * The verdict already refuses to honour an `accept` on a checkable wave whose
- * verification step produced no artifacts (E2, `waveVerdict.ts`). But the
- * artifacts array is written by the same model whose work is being judged: a
- * verifier that never opened a file and listed three plausible paths passes
- * that gate exactly as well as one that did the work. E2 checks that a claim
- * was made. This checks whether the claim is true.
- *
- * Like {@link ./waveGitProbe}, the answer comes from the app, not from a
- * model: `path_exists` on every path any report of the wave named. A path that
- * is not there becomes a stated fact in the digest, and turns the conductor's
- * `accept` into `needsOperator` — the conductor may still be right about the
- * work, but nobody should close the loop on a report that named a file which
- * does not exist.
- *
- * Fail-soft in one direction only. A probe that cannot run at all (no Tauri, a
- * backend that throws) settles with nothing checked and changes no verdict —
- * an infrastructure failure must never be read as a worker lying. A path the
- * backend answers "no" about is a fact and is used as one.
+ * Check evidence independently of the workers. Each eligible path starts
+ * unknown until disk or the sealed repository gives a definite answer.
  */
-
 import {
   ownedTaskExecution,
   type OwnedTaskArtifactFacts,
 } from "@/features/benchmarks/lib/ownedTaskExecution";
 import { taskBindingId } from "@/features/chat/lib/executionOwnership";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
-import { pathExists } from "@/shared/api/system";
+import { localArtifactExists } from "@/shared/api/system";
+import { toComparablePath, toIdentityKey } from "@/shared/lib/pathIdentity";
 
 import {
   attachedFoldersOf,
   isInsideConductorFolders,
 } from "./conductorFolders";
 import { useConductorGraphStore } from "./conductorGraphStore";
-import type { StructuredReport } from "./types";
+import type { StructuredReport, WaveArtifactFacts } from "./types";
 import type { WaveState, WaveStepState } from "./waveEngine";
-import { updateWaveEngineState, withWave } from "./waveStore";
+import {
+  getWaveEngineState,
+  updateWaveEngineState,
+  withWave,
+} from "./waveStore";
 
 /**
  * Outer bound on the whole check. The wave's digest waits on this, so it is
@@ -45,14 +31,7 @@ import { updateWaveEngineState, withWave } from "./waveStore";
  */
 export const WAVE_ARTIFACT_PROBE_TIMEOUT_MS = 10_000;
 
-/**
- * Ceiling on how many paths one wave's check will look at.
- *
- * Five steps of a report format with no length limit can name a great many
- * paths, and each one is an IPC round trip inside a bounded window. Past this
- * the check states how many it looked at, which is honest, rather than
- * timing out and stating nothing, which is not.
- */
+/** Native request size, never a limit on the wave. */
 export const MAX_CHECKED_ARTIFACT_PATHS = 40;
 
 /**
@@ -62,15 +41,7 @@ export const MAX_CHECKED_ARTIFACT_PATHS = 40;
  */
 export const WAVE_NATIVE_ARTIFACT_PROBE_TIMEOUT_MS = 70_000;
 
-export interface WaveArtifactFacts {
-  /** How many distinct paths the app actually asked about. */
-  checked: number;
-  /** Those the backend said are not there, in report order. */
-  missing: readonly string[];
-}
-
 interface WaveArtifactProbeIo {
-  /** False when there is no Tauri to ask — the probe then settles inline. */
   canProbe: () => boolean;
   exists: (path: string) => Promise<boolean>;
   workingDirOf: (sessionId: string) => string | undefined;
@@ -89,7 +60,7 @@ interface WaveArtifactProbeIo {
 const defaultIo: WaveArtifactProbeIo = {
   canProbe: () =>
     typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__),
-  exists: pathExists,
+  exists: localArtifactExists,
   workingDirOf: (sessionId) =>
     useChatSessionStore.getState().getSession(sessionId)?.workingDir?.trim() ||
     undefined,
@@ -124,7 +95,8 @@ export function ownedWaveFinalBinding(
 let io: WaveArtifactProbeIo = defaultIo;
 
 /** Waves with a check in flight. */
-const inFlightProbes = new Set<string>();
+const inFlightProbes = new Map<string, symbol>();
+const encoder = new TextEncoder();
 
 /**
  * Every distinct path the wave's reports named, in the order they were named.
@@ -140,7 +112,8 @@ export function artifactPathsOf(
   const paths: string[] = [];
   for (const report of reports) {
     for (const artifact of report.artifacts) {
-      const path = artifact.path?.trim();
+      const path =
+        typeof artifact.path === "string" ? artifact.path.trim() : "";
       if (!path || seen.has(path)) continue;
       seen.add(path);
       paths.push(path);
@@ -152,16 +125,7 @@ export function artifactPathsOf(
 /** A URI scheme — two characters or more, so `C://x` stays a drive path. */
 const URI_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]+:\/\//i;
 
-/**
- * True when `path_exists` can give an honest answer about this path.
- *
- * The backend asks the filesystem about the string as given: it does not
- * expand `~`, and a URI is not a file on this disk. Asking about either can
- * only come back "missing", and a missing artifact refuses the conductor's
- * `accept` — so a verifier that cited its CI run by URL, or a home-relative
- * note, was accused of naming files that do not exist. Such paths are not
- * checked at all rather than checked wrongly.
- */
+/** A URI or unexpanded home path cannot be checked as a local file. */
 export function isCheckableArtifactPath(reported: string): boolean {
   const path = reported.trim();
   if (!path) return false;
@@ -169,16 +133,7 @@ export function isCheckableArtifactPath(reported: string): boolean {
   return !URI_SCHEME_PATTERN.test(path);
 }
 
-/**
- * Resolve a reported path the way a worker meant it.
- *
- * Workers write repository-relative paths because that is what they see. An
- * absolute path — POSIX, a Windows drive path, a UNC or root-relative Windows
- * path — a `~` path, or a URI is left alone: whether it may be asked about at
- * all is `isInsideConductorFolders`'s call, made on what this returns. A trailing
- * `:line` or `:line:col` (how workers cite a place in a file) is dropped:
- * no Windows file name can contain a colon, so it never names the file.
- */
+/** Resolve relative citations against the working folder, omitting line and column numbers. */
 export function resolveArtifactPath(
   reported: string,
   workingDir: string | undefined,
@@ -201,185 +156,234 @@ export function resolveArtifactPath(
   return `${workingDir.replace(/[\\/]+$/, "")}${separator}${path.replace(/^\.[\\/]/, "")}`;
 }
 
-function settle(
-  waveId: string,
-  facts: WaveArtifactFacts,
-  native?: { changedFiles?: number },
-): void {
-  updateWaveEngineState((engineState) => {
-    const wave = engineState.waves.find(
-      (candidate) => candidate.waveId === waveId,
-    );
-    if (!wave) return engineState;
-    return withWave(engineState, {
-      ...wave,
-      artifactsProbed: true,
-      checkedArtifacts: facts.checked,
-      ...(facts.missing.length > 0 ? { missingArtifacts: facts.missing } : {}),
-      ...(native ? { artifactSource: "native" as const } : {}),
-      ...(native?.changedFiles !== undefined
-        ? { nativeChangedFiles: native.changedFiles }
-        : {}),
-    });
-  });
+interface Lookup {
+  reported: string;
+  target: string;
+  outcome: "present" | "missing" | "unknown" | "excluded";
 }
 
-/**
- * The owned-wave check: the app asks the native host about the final sealed
- * artifact. A failure settles with nothing checked, the same one-directional
- * fail-soft as the disk check; it never falls back to the conductor folder.
- */
-function startNativeArtifactProbe(args: {
-  waveId: string;
-  bindingId: string | null;
-  paths: readonly string[];
-  onSettled?: () => void;
-}): boolean {
-  if (!args.bindingId) {
-    settle(args.waveId, { checked: 0, missing: [] }, {});
-    return false;
-  }
-  const bindingId = args.bindingId;
-  inFlightProbes.add(args.waveId);
-  void (async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const looked = args.paths.slice(0, MAX_CHECKED_ARTIFACT_PATHS);
-      const check = io.nativeFacts(bindingId, looked);
-      check.catch(() => {});
-      const facts = await Promise.race([
-        check,
-        new Promise<null>((resolve) => {
-          timer = setTimeout(
-            () => resolve(null),
-            WAVE_NATIVE_ARTIFACT_PROBE_TIMEOUT_MS,
-          );
-        }),
-      ]).catch(() => null);
-      if (facts) {
-        settle(
-          args.waveId,
-          { checked: facts.checked, missing: facts.missing },
-          { changedFiles: facts.changedFiles },
-        );
-      } else {
-        settle(args.waveId, { checked: 0, missing: [] }, {});
-      }
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-      inFlightProbes.delete(args.waveId);
-      args.onSettled?.();
+// Match repository::workspace_relative. The native host still decides
+// whether each remaining name is allowed inside the sealed copy.
+function ownedTarget(reported: string): string | null {
+  const path = resolveArtifactPath(reported, undefined)
+    .replace(/\\/g, "/")
+    .replace(/^\/workspace\//, "")
+    .replace(/^(\.\/)+/, "");
+  if (
+    !path ||
+    path.includes(":") ||
+    path.split("/").some((part) => !part || part === ".." || part === ".")
+  )
+    return null;
+  return path;
+}
+
+function lookupsFor(
+  paths: string[],
+  sessionId: string,
+  owned: boolean,
+): Lookup[] {
+  const cwd = owned ? undefined : io.workingDirOf(sessionId);
+  const folders = owned ? [] : [cwd, ...io.attachedFoldersOf(sessionId)];
+  const seen = new Set<string>();
+  const lookups: Lookup[] = [];
+  for (const reported of paths) {
+    const checkable = isCheckableArtifactPath(reported);
+    const target = owned
+      ? ownedTarget(reported)
+      : resolveArtifactPath(reported, cwd);
+    // Without a working directory a relative path has no known lookup
+    // location. Its eligibility cannot be decided from the host process cwd.
+    if (!owned && !cwd && checkable && !/^(?:[\\/]|[A-Za-z]:)/.test(reported)) {
+      lookups.push({ reported, target: "", outcome: "unknown" });
+      continue;
     }
-  })();
+    if (
+      !target ||
+      !checkable ||
+      (!owned && !isInsideConductorFolders(reported, target, folders))
+    ) {
+      lookups.push({ reported, target: "", outcome: "excluded" });
+      continue;
+    }
+    const key = owned ? target : toIdentityKey(target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    lookups.push({
+      reported,
+      target: owned ? reported : toComparablePath(target),
+      outcome: "unknown",
+    });
+  }
+  return lookups;
+}
+
+function applyNativeBatch(
+  batch: Lookup[],
+  facts: OwnedTaskArtifactFacts,
+  bindingId: string,
+  first: OwnedTaskArtifactFacts | undefined,
+): boolean {
+  const { checked, missing, excluded, lineage, afterTree, changedFiles } =
+    facts;
+  if (
+    facts.bindingId !== bindingId ||
+    typeof lineage !== "string" ||
+    !lineage.trim() ||
+    typeof afterTree !== "string" ||
+    !afterTree.trim() ||
+    !Number.isSafeInteger(changedFiles) ||
+    changedFiles < 0 ||
+    (first &&
+      (first.lineage !== lineage ||
+        first.afterTree !== afterTree ||
+        first.changedFiles !== changedFiles)) ||
+    !Array.isArray(missing) ||
+    !Array.isArray(excluded) ||
+    checked !== batch.length - excluded.length
+  )
+    return false;
+  const targets = new Set(batch.map((item) => item.target));
+  for (const path of [...missing, ...excluded])
+    if (!targets.delete(path)) return false;
+  for (const item of batch) {
+    item.outcome = excluded.includes(item.target)
+      ? "excluded"
+      : missing.includes(item.target)
+        ? "missing"
+        : "present";
+  }
   return true;
 }
 
-/**
- * Starts the artifact check for one wave, if one can run.
- *
- * Returns `true` while the check is in flight — the digest pass waits on that,
- * so the fact lands before the conductor is asked. Returns `false` when no
- * check will ever land (no Tauri, no reports naming a path), and the caller
- * settles the flag inline rather than waiting for an answer that cannot come.
- */
 export function startWaveArtifactProbe(args: {
   waveId: string;
   conductorSessionId: string;
   reports: readonly StructuredReport[];
-  /** The wave's steps; an owned wave is checked against its native artifact. */
   steps?: readonly Pick<WaveStepState, "stepIndex" | "sessionId">[];
-  /** Re-runs the engine tick once the check has settled. */
   onSettled?: () => void;
 }): boolean {
-  if (inFlightProbes.has(args.waveId)) return true;
-  if (!io.canProbe()) return false;
-  const owned = args.steps ? ownedWaveFinalBinding(args.steps) : undefined;
-  if (owned?.owned) {
-    return startNativeArtifactProbe({
-      waveId: args.waveId,
-      bindingId: owned.bindingId,
-      paths: artifactPathsOf(args.reports),
-      onSettled: args.onSettled,
-    });
-  }
-  const workingDir = io.workingDirOf(args.conductorSessionId);
-  const folders = [
-    workingDir,
-    ...io.attachedFoldersOf(args.conductorSessionId),
-  ];
-  const checkable = artifactPathsOf(args.reports).filter(
-    isCheckableArtifactPath,
+  const { waveId, conductorSessionId } = args;
+  if (inFlightProbes.has(waveId)) return true;
+  const { owned, bindingId } = ownedWaveFinalBinding(args.steps ?? []);
+  const paths = artifactPathsOf(args.reports);
+  if (!owned && !paths.length) return false;
+  const lookups = lookupsFor(paths, conductorSessionId, owned);
+  const eligible = lookups.filter(
+    (item) =>
+      item.outcome === "unknown" &&
+      item.target &&
+      (!owned || encoder.encode(item.target).length <= 4096),
   );
-  // Only what lies in the conductor's own folders is asked about; the rest
-  // stays text in the reports, not checked and not counted as checked.
-  const paths = checkable.filter((reported) =>
-    isInsideConductorFolders(
-      reported,
-      resolveArtifactPath(reported, workingDir),
-      folders,
-    ),
-  );
-  if (paths.length < checkable.length) {
-    console.warn(
-      `[conductor] wave ${args.waveId}: ${checkable.length - paths.length} artifact path(s) outside the conductor's folders were not checked`,
-    );
+  const attempt = getWaveEngineState().waves.find(
+    (w) => w.waveId === waveId,
+  )?.digestAttempt;
+  const token = Symbol();
+  inFlightProbes.set(waveId, token);
+  let first: OwnedTaskArtifactFacts | undefined;
+  const current = () => inFlightProbes.get(waveId) === token;
+  async function check() {
+    if (!io.canProbe() || (owned && !bindingId)) return;
+    // Even a pathless owned wave can measure its cumulative patch.
+    for (
+      let start = 0;
+      start < eligible.length || (owned && start === 0);
+      start += MAX_CHECKED_ARTIFACT_PATHS
+    ) {
+      if (!current()) return;
+      const batch = eligible.slice(start, start + MAX_CHECKED_ARTIFACT_PATHS);
+      if (bindingId) {
+        try {
+          const facts = await io.nativeFacts(
+            bindingId,
+            batch.map((item) => item.target),
+          );
+          if (!current()) return;
+          if (applyNativeBatch(batch, facts, bindingId, first)) first ??= facts;
+        } catch {
+          // This batch stays unknown. A later batch can still return facts.
+        }
+      } else {
+        await Promise.allSettled(
+          batch.map(async (item) => {
+            const exists = await io.exists(item.target);
+            if (current() && typeof exists === "boolean")
+              item.outcome = exists ? "present" : "missing";
+          }),
+        );
+      }
+    }
   }
-  if (paths.length === 0) return false;
-
-  inFlightProbes.add(args.waveId);
   void (async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const looked = paths.slice(0, MAX_CHECKED_ARTIFACT_PATHS);
-      const check = (async () => {
-        const missing: string[] = [];
-        for (const reported of looked) {
-          // One rejection is an infrastructure answer, not a verdict about
-          // the file: it is skipped rather than counted as missing.
-          const found = await io
-            .exists(resolveArtifactPath(reported, workingDir))
-            .catch(() => true);
-          if (!found) missing.push(reported);
-        }
-        return { checked: looked.length, missing };
-      })();
-      check.catch(() => {});
-      const facts = await Promise.race([
-        check,
-        new Promise<WaveArtifactFacts>((resolve) => {
+      await Promise.race([
+        check(),
+        new Promise<void>((resolve) => {
           timer = setTimeout(
-            () => resolve({ checked: 0, missing: [] }),
-            WAVE_ARTIFACT_PROBE_TIMEOUT_MS,
+            resolve,
+            owned
+              ? WAVE_NATIVE_ARTIFACT_PROBE_TIMEOUT_MS
+              : WAVE_ARTIFACT_PROBE_TIMEOUT_MS,
           );
         }),
-      ]).catch(() => ({ checked: 0, missing: [] }));
-      settle(args.waveId, facts);
+      ]);
+    } catch {
+      // Host unavailable. Preserve completed lookups and publish the rest as unknown.
     } finally {
-      if (timer !== undefined) clearTimeout(timer);
-      inFlightProbes.delete(args.waveId);
-      args.onSettled?.();
+      clearTimeout(timer);
     }
+    if (!current()) return;
+    inFlightProbes.delete(waveId);
+    const results: Record<Lookup["outcome"], string[]> = {
+      present: [],
+      missing: [],
+      unknown: [],
+      excluded: [],
+    };
+    for (const item of lookups) results[item.outcome].push(item.reported);
+    const { present, missing, unknown, excluded } = results;
+    updateWaveEngineState((state) => {
+      const wave = state.waves.find((candidate) => candidate.waveId === waveId);
+      if (!wave || wave.digestAttempt !== attempt) return state;
+      return withWave(state, {
+        ...wave,
+        artifactsProbed: true,
+        artifactProbeRevision: 1,
+        checkedArtifacts: present.length + missing.length,
+        presentArtifacts: present,
+        artifactCounts: {
+          missing: missing.length,
+          unknown: unknown.length,
+          excluded: excluded.length,
+        },
+        missingArtifacts: missing.length ? missing : undefined,
+        unknownArtifacts: unknown.length ? unknown : undefined,
+        excludedArtifacts: excluded.length ? excluded : undefined,
+        artifactSource: owned ? "native" : undefined,
+        nativeChangedFiles: first?.changedFiles,
+      });
+    });
+    args.onSettled?.();
   })();
   return true;
 }
 
-/**
- * The E3b facts a wave holds, or `undefined` when nothing was checked.
- *
- * "Nothing was checked" and "everything checked out" are different answers and
- * must stay so: only the second may be stated to the conductor as evidence.
- */
 export function waveArtifactFactsOf(
-  wave: Pick<
-    WaveState,
-    "checkedArtifacts" | "missingArtifacts" | "artifactSource"
-  >,
-): (WaveArtifactFacts & { source?: "native" }) | undefined {
-  if (!wave.checkedArtifacts) return undefined;
+  wave: WaveState,
+): WaveArtifactFacts | undefined {
+  if (
+    !wave.checkedArtifacts &&
+    !wave.unknownArtifacts?.length &&
+    !wave.excludedArtifacts?.length
+  )
+    return undefined;
   return {
-    checked: wave.checkedArtifacts,
+    checked: wave.checkedArtifacts ?? 0,
     missing: wave.missingArtifacts ?? [],
-    ...(wave.artifactSource ? { source: wave.artifactSource } : {}),
+    unknown: wave.unknownArtifacts ?? [],
+    excluded: wave.excludedArtifacts ?? [],
+    source: wave.artifactSource,
   };
 }
 

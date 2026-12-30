@@ -40,6 +40,8 @@ pub struct Broker {
     /// The plugin's calls the host has not answered, each with a number of the
     /// host's own, because the plugin may use its ids again.
     received: HashMap<Id, u64>,
+    // A withdrawal releases the RPC id, never the running preparation.
+    running: std::collections::HashSet<u64>,
 }
 
 /// A call of the plugin that passed every check.
@@ -48,6 +50,7 @@ pub struct Call {
     pub params: Map<String, Value>,
     id: Id,
     number: u64,
+    pub deadline: std::time::Instant,
     admission: Admission,
 }
 
@@ -144,6 +147,7 @@ impl Broker {
             lines: Lines::new(MAX_LINE_BYTES),
             sent: BTreeMap::new(),
             received: HashMap::new(),
+            running: Default::default(),
         }
     }
 
@@ -201,7 +205,7 @@ impl Broker {
         let admitted = self
             .admit(Direction::ToHost, method, &params, authority)
             .and_then(|admission| {
-                if self.received.len() < MAX_OPEN_CALLS {
+                if self.running.len() < MAX_OPEN_CALLS {
                     Ok(admission)
                 } else {
                     Err(Refusal::TooManyCalls)
@@ -210,11 +214,13 @@ impl Broker {
         match admitted {
             Ok(admission) => {
                 let number = unique();
+                self.running.insert(number);
                 self.received.insert(id.clone(), number);
                 Event::Call(Call {
                     params,
                     id,
                     number,
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
                     admission,
                 })
             }
@@ -273,6 +279,11 @@ impl Broker {
         }
     }
 
+    pub fn current(&self, call: &Call, authority: &Authority) -> bool {
+        self.received.get(&call.id) == Some(&call.number)
+            && authority.confirm(&call.admission).is_ok()
+    }
+
     /// Answers a call of the plugin: the line to write, or `None` when the
     /// plugin has withdrawn it. `apply` gives the call its effect and returns
     /// the result, or the error, for the plugin. It does not run when the call
@@ -284,6 +295,7 @@ impl Broker {
         authority: &Authority,
         apply: impl FnOnce(Map<String, Value>) -> Result<Value, Value>,
     ) -> Option<String> {
+        self.running.remove(&call.number);
         if self.received.get(&call.id) != Some(&call.number) {
             return None;
         }
@@ -345,6 +357,17 @@ impl Broker {
     /// answered or withdrawn already.
     pub fn cancel(&mut self, call: u64) -> Option<String> {
         self.sent.get_mut(&call)?.take()?;
+        // Keep only a bounded diagnostic window. Host ids are never reused.
+        if let Some(expired) = self
+            .sent
+            .iter()
+            .filter(|(_, v)| v.is_none())
+            .rev()
+            .nth(MAX_OPEN_CALLS)
+            .map(|(&id, _)| id)
+        {
+            self.sent.remove(&expired);
+        }
         Some(protocol::notification(CANCEL, json!({ "id": call })))
     }
 
@@ -800,7 +823,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_that_comes_after_the_cancel_is_dropped() {
+    fn audit_l_2_control() {
         let (mut broker, authority) = open();
         let (call, _) = broker
             .call("command.invoke", Map::new(), &authority)
@@ -811,12 +834,25 @@ mod tests {
             json!({ "jsonrpc": "2.0", "method": "$/cancel", "params": { "id": call } })
         );
         assert_eq!(broker.cancel(call), None);
+        let (next, _) = broker
+            .call("command.invoke", Map::new(), &authority)
+            .unwrap();
         assert_eq!(
             refusal(&mut broker, &authority, &answer(call, json!("late"))),
             (Refusal::Cancelled, Value::Null)
         );
         assert_eq!(broker.cancel(call), None);
         assert_eq!(broker.cancel(u64::MAX), None);
+        let Event::Answer(done) = one(&mut broker, &authority, &answer(next, json!("current")))
+        else {
+            panic!("the replacement was lost");
+        };
+        assert_eq!(done.call(), next);
+        assert_eq!(
+            done.apply(&authority, |result| result),
+            Ok(Ok(json!("current")))
+        );
+        assert!(broker.sent.is_empty());
     }
 
     #[test]
@@ -905,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_has_only_so_many_requests_open() {
+    fn audit_l_2_regression() {
         let (mut broker, authority) = open();
         let state = |id: usize| request(id, "ui.setState", json!({}));
         let mut calls: Vec<Call> = (0..MAX_OPEN_CALLS)
@@ -921,18 +957,32 @@ mod tests {
             (Refusal::DuplicateId, Value::Null)
         );
 
-        // An answer frees one place and a cancel another.
+        // Only finishing a preparation releases a slot.
         let last = calls.pop().unwrap();
         broker
             .finish(last, &authority, |_| Ok(json!(null)))
             .unwrap();
         broker.receive(&cancel(json!(0)), &authority);
         admitted(&mut broker, &authority, &state(100));
+        assert_eq!(
+            refusal(&mut broker, &authority, &state(101)).0,
+            Refusal::TooManyCalls
+        );
+        assert!(broker
+            .finish(calls.remove(0), &authority, untouched)
+            .is_none());
         admitted(&mut broker, &authority, &state(101));
         assert_eq!(
             refusal(&mut broker, &authority, &state(102)),
             (Refusal::TooManyCalls, json!(102))
         );
+        for _ in 0..MAX_OPEN_CALLS * 3 {
+            let (id, _) = broker
+                .call("command.invoke", Map::new(), &authority)
+                .unwrap();
+            assert!(broker.cancel(id).is_some());
+            assert!(broker.sent.len() <= MAX_OPEN_CALLS);
+        }
     }
 
     #[test]

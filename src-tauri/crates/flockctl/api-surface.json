@@ -1,6 +1,6 @@
 {
   "$comment": "GENERATED FILE — do not hand-edit; run `pnpm generate:flockctl-contract`. Client-neutral wire surface of the Flock desktop app's control API: POST /v1/call {\"command\": \"<group>\", \"args\": {\"action\": \"<action>\", ...fields}} against the loopback endpoint in the flockctl discovery file, with that file's token in the x-flock-token header. protocolVersion mirrors PROTOCOL_VERSION in both discovery.rs copies (flockctl and plugin crate tests pin them equal). Per action: description, fields (flat wire model: name, required, kind, values, description, bounds), and schema (JSON Schema 2020-12 of the args object, minus the action discriminator). Derived from the authoritative zod schemas in the colocated command modules (src/features/flockctl/commands/impl/*.ts); the renderer registry's strict zod parse — not this file — is the trust boundary. `just flockctl-contract-check` verifies freshness.",
-  "protocolVersion": 8,
+  "protocolVersion": 9,
   "groups": {
     "sessions": {
       "description": "Manage the user's chat sessions: create (fire-and-forget, on any installed agent harness), send, open, list, get, rename, move, clear project, fork, archive, stop, configure.",
@@ -81,14 +81,6 @@
               "max": 200
             },
             {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made for you. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
-            },
-            {
               "name": "from",
               "required": false,
               "kind": "string",
@@ -152,12 +144,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made for you. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               },
               "from": {
                 "description": "Optional visible sender label for the initial message (1-120 chars).",
@@ -500,14 +486,6 @@
               "description": "Optional title for the forked session. Defaults to the source title.",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made for you. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -524,12 +502,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made for you. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["session_id"],
@@ -596,14 +568,6 @@
               "description": "Optional visible name of who stopped it (1-120 chars).",
               "min": 1,
               "max": 120
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that started this session. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -628,12 +592,6 @@
                 "minLength": 1,
                 "maxLength": 120,
                 "pattern": "^[^\\r\\n]*$"
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that started this session. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["session_id"],
@@ -680,14 +638,6 @@
               "kind": "string",
               "description": "Turn fast mode on or off (for models that support fast mode).",
               "values": ["on", "off"]
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -721,12 +671,6 @@
                 "description": "Turn fast mode on or off (for models that support fast mode).",
                 "type": "string",
                 "enum": ["on", "off"]
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["session_id"],
@@ -1444,14 +1388,6 @@
               "description": "Id of the wave to cancel (from `flockctl wave list`); an unambiguous prefix is accepted.",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -1463,12 +1399,6 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Id of the wave to cancel (from `flockctl wave list`); an unambiguous prefix is accepted."
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["wave_id"],
@@ -1501,14 +1431,6 @@
               "description": "Optional visible sender label for the message (1-120 chars).",
               "min": 1,
               "max": 120
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -1533,12 +1455,6 @@
                 "minLength": 1,
                 "maxLength": 120,
                 "pattern": "^[^\\r\\n]*$"
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["wave_id", "prompt"],
@@ -1571,14 +1487,6 @@
               "description": "Text appended to the step's brief, after a blank line (1-20000 chars).",
               "min": 1,
               "max": 20000
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -1602,12 +1510,6 @@
                 "minLength": 1,
                 "maxLength": 20000,
                 "description": "Text appended to the step's brief, after a blank line (1-20000 chars)."
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["wave_id", "step", "text"],
@@ -1632,14 +1534,6 @@
               "description": "The step to skip, 1-based as `flockctl wave list` numbers them.",
               "min": 1,
               "max": 64
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -1657,12 +1551,6 @@
                 "minimum": 1,
                 "maximum": 64,
                 "description": "The step to skip, 1-based as `flockctl wave list` numbers them."
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["wave_id", "step"],
@@ -1695,14 +1583,6 @@
               "description": "Optional correction appended to the step's brief, after a blank line (1-20000 chars).",
               "min": 1,
               "max": 20000
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -1726,12 +1606,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 20000
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the chat that conducts this wave. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["wave_id", "step"],
@@ -2058,7 +1932,7 @@
       "description": "Built-in scheduled jobs (cron expressions, intervals, one-shot) that run shell commands with zero tokens or LLM prompts, displayed in the Jobs timeline.",
       "actions": {
         "create": {
-          "description": "Schedule a recurring or one-shot task in Flock's built-in cron scheduler and display it in the Jobs timeline with Pause/Resume and Stop controls. Pass --command for zero-token script/command execution, or --prompt for LLM execution in a fresh isolated session (default) or target chat. An agent may schedule jobs only for its own session or descendants in its subtree.",
+          "description": "Schedule a recurring or one-shot task in Flock's built-in cron scheduler and display it in the Jobs timeline with Pause/Resume and Stop controls. Only the operator can use --command for shell execution. Use --prompt for LLM execution in a fresh isolated session (default) or target chat. An agent may schedule jobs only for its own session or descendants in its subtree.",
           "fields": [
             {
               "name": "schedule",
@@ -2207,14 +2081,6 @@
               "description": "Optional IANA timezone for 5-field cron schedules (e.g. 'America/Los_Angeles').",
               "min": 1,
               "max": 100
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2330,12 +2196,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["schedule"],
@@ -2424,14 +2284,6 @@
               "description": "Optional reason recorded on the paused job.",
               "min": 1,
               "max": 1024
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2449,12 +2301,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["job_id"],
@@ -2471,14 +2317,6 @@
               "description": "Cron job id, unambiguous prefix, or exact name.",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2490,12 +2328,6 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Cron job id, unambiguous prefix, or exact name."
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["job_id"],
@@ -2520,14 +2352,6 @@
               "description": "Optional reason recorded on the stopped job.",
               "min": 1,
               "max": 1024
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2545,12 +2369,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["job_id"],
@@ -2567,14 +2385,6 @@
               "description": "Cron job id, unambiguous prefix, or exact name.",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2586,12 +2396,6 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Cron job id, unambiguous prefix, or exact name."
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the job's owning session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["job_id"],
@@ -2671,14 +2475,6 @@
               "description": "Fixed interval (e.g. '5m', '2h', minimum 1m). Omit for a self-paced loop.",
               "min": 1,
               "max": 64
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2702,12 +2498,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["prompt"],
@@ -2767,14 +2557,6 @@
               "description": "Optional reason recorded on the paused loop.",
               "min": 1,
               "max": 1024
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2798,12 +2580,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false
@@ -2827,14 +2603,6 @@
               "description": "Loop number to resume. Omit to resume every paused loop in the chat.",
               "min": 1,
               "max": 100
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2852,12 +2620,6 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false
@@ -2887,14 +2649,6 @@
               "required": false,
               "kind": "boolean",
               "description": "Stop every loop on the target session."
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -2916,12 +2670,6 @@
               "all": {
                 "description": "Stop every loop on the target session.",
                 "type": "boolean"
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false
@@ -2966,14 +2714,6 @@
               "description": "Optional token budget cap before the goal pauses.",
               "min": 1,
               "max": 100000000
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -3004,12 +2744,6 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100000000
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "required": ["objective"],
@@ -3061,14 +2795,6 @@
               "description": "Optional pause reason.",
               "min": 1,
               "max": 1024
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -3086,12 +2812,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1024
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false
@@ -3107,14 +2827,6 @@
               "description": "Target session id (defaults to your own session from --session-token).",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -3126,12 +2838,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false
@@ -3147,14 +2853,6 @@
               "description": "Target session id (defaults to your own session from --session-token).",
               "min": 1,
               "max": 200
-            },
-            {
-              "name": "session_token",
-              "required": false,
-              "kind": "string",
-              "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-              "min": 1,
-              "max": 232
             }
           ],
           "schema": {
@@ -3166,12 +2864,6 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
-              },
-              "session_token": {
-                "description": "Your session's token (the Flock preamble states it beside your session id): the proof that the call is made by the target session or an ancestor in its tree. Required when the command runs in an agent session's shell; the operator's own terminal needs none. A script you start reads it from FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 232
               }
             },
             "additionalProperties": false

@@ -17,16 +17,11 @@ function iso(ms: number | null | undefined): string | null {
 export async function resolveAuthorizedTargetSession(args: {
   ctx: CommandContext;
   sessionId?: string;
-  sessionToken?: string;
   actionDescription: string;
 }): Promise<string> {
   let targetSessionId = args.sessionId?.trim() || undefined;
   if (!targetSessionId) {
-    const caller = await resolveFlockctlCaller({
-      actor: args.ctx.actor,
-      fromAgent: args.ctx.fromAgent,
-      sessionToken: args.sessionToken,
-    });
+    const caller = resolveFlockctlCaller(args.ctx);
     if (caller.kind === "session") {
       targetSessionId = caller.sessionId;
     } else {
@@ -36,13 +31,12 @@ export async function resolveAuthorizedTargetSession(args: {
       );
     }
   }
+  await loadSessionForFlockctl(targetSessionId);
   await assertFlockctlCanControlSession({
     ctx: args.ctx,
-    sessionToken: args.sessionToken,
     targetSessionId,
     actionDescription: args.actionDescription,
   });
-  await loadSessionForFlockctl(targetSessionId);
   return targetSessionId;
 }
 

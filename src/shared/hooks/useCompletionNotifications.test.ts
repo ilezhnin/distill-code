@@ -1,3 +1,4 @@
+import { usePluginStore } from "@/features/plugins/stores/pluginStore";
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/stores/chatStore";
@@ -80,6 +81,7 @@ function setRuntime(sessionId: string, next: SessionChatRuntime): void {
 
 describe("useCompletionNotifications", () => {
   beforeEach(() => {
+    usePluginStore.setState({ loadState: "ready" });
     mocks.getDecorationState.mockReturnValue({ active: null });
     mocks.getNotificationPrefs.mockReturnValue({
       enabled: true,
@@ -149,7 +151,66 @@ describe("useCompletionNotifications", () => {
       setRuntime("s1", runtime("idle", { hasUnread: true }));
     }
 
-    it("notifies once per turn across channels even when both cues fail", async () => {
+    it.each([
+      true,
+      false,
+    ])("audit_fe_03_regression does not resolve title or sound while locked, focused=%s", async (focused) => {
+      const focus = await renderInBackground();
+      focus(focused);
+      const { samplePlugin, sampleSnapshot } = await import(
+        "@/features/plugins/__tests__/pluginFixtures"
+      );
+      const plugin = samplePlugin();
+      plugin.contributions.sidebarViews = [
+        { id: "view", label: "Items", listCommand: "list" },
+      ];
+      const snapshot = sampleSnapshot({
+        plugins: [plugin],
+        sidebarOwnedChats: { [plugin.id]: ["s1"] },
+        sidebarVisibility: {
+          "sample-plugin/view": {
+            hiddenIds: ["x"],
+            hasPin: true,
+            revealed: false,
+          },
+        },
+      });
+      const { useChatSessionStore } = await import(
+        "@/features/chat/stores/chatSessionStore"
+      );
+      const lookup = vi.spyOn(useChatSessionStore.getState(), "getSession");
+      setRuntime("s1", runtime("streaming"));
+      usePluginStore.getState().applySnapshot(snapshot);
+      setRuntime("s1", runtime("idle"));
+      expect(lookup).not.toHaveBeenCalled();
+      expect(mocks.readDecorationResource).not.toHaveBeenCalled();
+      expect(mocks.playNotificationSound).not.toHaveBeenCalled();
+      expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      lookup.mockRestore();
+      usePluginStore.getState().applySnapshot(sampleSnapshot());
+      finish();
+      if (focused) {
+        expect(mocks.showCompletionNotificationToast).toHaveBeenCalledTimes(1);
+        expect(mocks.readDecorationResource).toHaveBeenCalledExactlyOnceWith(
+          key,
+          "cue",
+          "first",
+        );
+        expect(mocks.invoke).not.toHaveBeenCalled();
+      } else {
+        expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
+          "show_completion_notification",
+          expect.objectContaining({
+            sessionId: "s1",
+            decorationCue: { key, id: "first" },
+          }),
+        );
+        expect(mocks.showCompletionNotificationToast).not.toHaveBeenCalled();
+      }
+    });
+
+    it("audit_fe_03_control notifies once per turn across channels even when both cues fail", async () => {
       const setFocused = await renderInBackground();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {

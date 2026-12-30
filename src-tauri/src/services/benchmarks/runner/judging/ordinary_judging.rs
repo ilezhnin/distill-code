@@ -29,6 +29,7 @@ pub(in super::super) async fn for_attempt(
     attempt: &Attempt,
     version: &BenchmarkVersion,
 ) -> Result<JudgeEvidence<'static>> {
+    store.require_unheld(&attempt.id).await?;
     let raw: String = sqlx::query_scalar("SELECT request_json FROM run_plans WHERE id=?")
         .bind(&attempt.run_id)
         .fetch_optional(&store.pool)

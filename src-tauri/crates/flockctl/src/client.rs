@@ -2,8 +2,10 @@
 //! mapping from HTTP outcomes to the CLI's exit-code contract:
 //! 0 ok, 1 command error, 2 transport, 3 environment/reachability/version.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector, Transport};
 
 use serde_json::{Map, Value};
 
@@ -55,15 +57,42 @@ impl Failure {
 
 pub struct Endpoint {
     pub port: u16,
-    /// The discovery file's token, sent with every call.
+    agent: ureq::Agent,
+    header: &'static str,
     pub token: String,
 }
 
 /// The header the broker reads the token from.
 const TOKEN_HEADER: &str = "x-flock-token";
 
+const SESSION_HEADER: &str = "x-flock-session-token";
+const REFRESH: &str =
+    "Session authentication failed. Refresh the session and pass its current --session-token.";
+
+// A pooled connection may disappear between ping and POST. Never let the
+// HTTP client reconnect carrying a credential proved on a different socket.
+#[derive(Debug, Default)]
+struct SingleConnection(AtomicBool);
+impl Connector for SingleConnection {
+    type Out = Box<dyn Transport>;
+    fn connect(
+        &self,
+        details: &ConnectionDetails,
+        chained: Option<()>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        if self.0.swap(true, Ordering::SeqCst) {
+            return Err(std::io::Error::other(
+                "Broker connection closed. Retry to prove a new connection.",
+            )
+            .into());
+        }
+        DefaultConnector::default().connect(details, chained)
+    }
+}
+
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
+        .max_redirects(0)
         // The default config picks up HTTP(S)_PROXY / ALL_PROXY from the
         // environment. The broker only ever listens on loopback, so a
         // corporate proxy inherited by the agent session must never see these
@@ -73,23 +102,40 @@ fn agent(timeout: Duration) -> ureq::Agent {
         // Non-2xx responses carry the broker's structured error body; read it
         // instead of treating the status as a transport error.
         .http_status_as_error(false)
-        .build()
-        .new_agent()
+        .build();
+    ureq::Agent::with_parts(
+        config,
+        SingleConnection::default(),
+        ureq::unversioned::resolver::DefaultResolver::default(),
+    )
 }
 
 /// Probe the listener before sending any payload (command args can contain
 /// prompt text, which must not be sprayed at an unknown local service). The
-/// probe carries the nonce and nothing else: the token goes only to a
-/// listener whose answer proves it already holds it.
+/// probe carries a nonce and an optional public grant ID. Only a
+/// listener that proves possession receives the credential.
 /// Returns the failure detail only; callers decide the exit class.
-pub fn ping(port: u16, nonce: &str) -> Result<PingResponse, String> {
+fn ping(
+    agent: &ureq::Agent,
+    port: u16,
+    nonce: &str,
+    grant: Option<&str>,
+) -> Result<PingResponse, String> {
     let url = format!("http://127.0.0.1:{port}/v1/ping");
-    let mut response = agent(PING_TIMEOUT)
-        .get(&url)
-        .header(NONCE_HEADER, nonce)
+    let mut req = agent.get(&url).header(NONCE_HEADER, nonce);
+    if let Some(id) = grant {
+        req = req.header("x-flock-grant", id);
+    }
+    let mut response = req
+        .config()
+        .timeout_global(Some(PING_TIMEOUT))
+        .build()
         .call()
         .map_err(|err| format!("nothing answered on 127.0.0.1:{port} ({err})"))?;
     let status = response.status().as_u16();
+    if status == 401 {
+        return Err(REFRESH.into());
+    }
     if status != 200 {
         return Err(format!(
             "the listener on 127.0.0.1:{port} does not look like the Flock app \
@@ -111,14 +157,27 @@ pub fn ping(port: u16, nonce: &str) -> Result<PingResponse, String> {
 /// generation and this binary's protocol version, and proves it holds the
 /// file's token. A generation mismatch means the file was read across a
 /// broker restart: re-read once and retry once.
-pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
+fn handshake(lock_path: &Path, session: Option<(&str, &str)>) -> Result<Endpoint, Failure> {
     let mut file = discovery::load_with_retry(lock_path)?;
     for attempt in 0..2 {
         if file.protocol_version != PROTOCOL_VERSION {
             return Err(Failure::env(APP_UPDATED));
         }
+        let (header, token, grant) = match session {
+            Some((token, id))
+                if file.mode == "agent"
+                    && lock_path.file_name().is_some_and(|n| {
+                        n.to_str() == Some(&format!("agent-{}.json", file.pid))
+                    }) =>
+            {
+                (SESSION_HEADER, token.to_owned(), Some(id))
+            }
+            None if file.mode.is_empty() => (TOKEN_HEADER, file.token.clone(), None),
+            _ => return Err(Failure::env(REFRESH)),
+        };
+        let client = agent(CALL_TIMEOUT);
         let nonce = broker_proof::new_nonce().map_err(Failure::env)?;
-        let ping = ping(file.port, &nonce).map_err(|detail| {
+        let ping = ping(&client, file.port, &nonce, grant).map_err(|detail| {
             Failure::env(format!(
                 "the Flock desktop app is not reachable: {detail}. The app may have \
                  quit; {CONTROL_REMEDIATION}"
@@ -132,7 +191,10 @@ pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
         if ping.generation == file.generation {
             // Generation and version are public; only the token is not. The
             // port of an app that quit may belong to anyone by now.
-            if !broker_proof::proves_token(&file.token, &nonce, ping.proof.as_deref()) {
+            if !broker_proof::proves_token(&token, &nonce, ping.proof.as_deref()) {
+                if grant.is_some() {
+                    return Err(Failure::env(REFRESH));
+                }
                 return Err(Failure::env(format!(
                     "the app listening on 127.0.0.1:{} is not the Flock app the discovery \
                      file {} names: it could not prove it holds that file's control token, \
@@ -145,7 +207,9 @@ pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
             }
             return Ok(Endpoint {
                 port: file.port,
-                token: file.token,
+                token,
+                header,
+                agent: client,
             });
         }
         if attempt == 0 {
@@ -165,17 +229,50 @@ pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
     ))
 }
 
-/// POST one command. `args` already contains the `action` discriminator.
-/// `actor` and `agent_shell` ride the envelope, not `args`: they are
-/// transport identity, not command flags, so they stay out of the generated
-/// contract and out of argv.
+pub fn connect(
+    hint: Option<PathBuf>,
+    session: Option<&str>,
+    agent_shell: bool,
+) -> Result<Endpoint, Failure> {
+    let Some(token) = session else {
+        if agent_shell {
+            return Err(Failure::env(REFRESH));
+        }
+        let path = discovery::resolve_lock_path(hint)?;
+        if discovery::agent_path(&path) {
+            return Err(Failure::env(REFRESH));
+        }
+        return handshake(&path, None);
+    };
+    let (id, _) = token
+        .strip_prefix("v9.")
+        .and_then(|s| s.split_once('.'))
+        .filter(|(id, tag)| discovery::lower_hex(id, 32) && discovery::lower_hex(tag, 64))
+        .ok_or_else(|| Failure::env(REFRESH))?;
+    let proof = Some((token, id));
+    if let Ok(path) = discovery::resolve_lock_path(hint) {
+        if !discovery::agent_path(&path) {
+            return Err(Failure::env(REFRESH));
+        }
+        return handshake(&path, proof);
+    }
+    let mut matches = discovery::agent_candidates()
+        .into_iter()
+        .filter_map(|path| handshake(&path, proof).ok());
+    let endpoint = matches.next().ok_or_else(|| Failure::env(REFRESH))?;
+    if matches.next().is_some() {
+        return Err(Failure::env(
+            "Multiple brokers matched. Specify the agent lock path.",
+        ));
+    }
+    Ok(endpoint)
+}
+
 pub fn call(
     endpoint: &Endpoint,
     command: &str,
     args: Map<String, Value>,
     timeout_ms: Option<u64>,
-    actor: Option<&str>,
-    agent_shell: bool,
 ) -> Result<Value, Failure> {
     let url = format!("http://127.0.0.1:{}/v1/call", endpoint.port);
     let mut payload = Map::new();
@@ -184,15 +281,10 @@ pub fn call(
     if let Some(ms) = timeout_ms {
         payload.insert("timeout_ms".into(), Value::from(ms));
     }
-    if let Some(actor) = actor {
-        payload.insert("actor".into(), Value::String(actor.into()));
-    }
-    if agent_shell {
-        payload.insert("agent".into(), Value::Bool(true));
-    }
-    let mut response = agent(CALL_TIMEOUT)
+    let mut response = endpoint
+        .agent
         .post(&url)
-        .header(TOKEN_HEADER, &endpoint.token)
+        .header(endpoint.header, &endpoint.token)
         .send_json(Value::Object(payload))
         .map_err(|err| transport_error_failure(endpoint.port, &err))?;
     let status = response.status().as_u16();
@@ -288,12 +380,10 @@ mod tests {
     use serde_json::json;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
     const HEAD_END: &str = "\r\n\r\n";
-    const TOKEN: &str = "invented-control-token";
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const GENERATION: u64 = 5;
     /// Text only a call carries, so a test can tell whether one was sent.
     const PROMPT: &str = "invented prompt text";
@@ -334,7 +424,7 @@ mod tests {
             "HTTP/1.1 200 OK".to_string(),
             "Content-Type: application/json".to_string(),
             format!("Content-Length: {}", body.len()),
-            "Connection: close".to_string(),
+            "Connection: keep-alive".to_string(),
         ]
         .join("\r\n");
         write!(stream, "{head}{HEAD_END}{body}").expect("write");
@@ -383,6 +473,11 @@ mod tests {
                     };
                     write_json(&mut stream, &body.to_string());
                     requests.push(request);
+                    let request = read_request(&mut stream);
+                    if !request.is_empty() {
+                        write_json(&mut stream, r#"{"ok":true,"result":null}"#);
+                        requests.push(request);
+                    }
                 }
                 requests
             });
@@ -416,11 +511,11 @@ mod tests {
 
     /// What `main::run` does: the handshake, then the call it gates.
     fn connect_and_call(lock: &Path) -> Result<Value, Failure> {
-        let endpoint = handshake(lock)?;
+        let endpoint = handshake(lock, None)?;
         let mut args = Map::new();
         args.insert("action".into(), Value::String("send".into()));
         args.insert("prompt".into(), Value::String(PROMPT.into()));
-        call(&endpoint, "sessions", args, None, None, false)
+        call(&endpoint, "sessions", args, None)
     }
 
     fn assert_only_a_ping_with_a_nonce(case: &str, requests: &[String]) {
@@ -460,6 +555,39 @@ mod tests {
             failure.message
         );
         assert!(!failure.message.contains(TOKEN), "{case}");
+    }
+
+    #[test]
+    fn audit_f1_regression() {
+        for token in [None, Some("old.0123456789abcdef"), Some("")] {
+            assert!(
+                matches!(connect(Some("control-1.json".into()),token,true),Err(e) if e.message==REFRESH)
+            );
+        }
+    }
+
+    #[test]
+    fn audit_f1_control() {
+        let token = format!("v9.{}.{}", "a".repeat(32), TOKEN);
+        let stand_in = StandIn::start(
+            |nonce| json!({"generation":GENERATION,"protocolVersion":9,"proof":broker_proof::expected_proof(&format!("v9.{}.{}", "a".repeat(32),TOKEN),nonce)}),
+        );
+        let dir = std::env::temp_dir()
+            .join(format!("flock-test-{}", stand_in.port))
+            .join("flockctl-agent");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("agent-1.json");
+        std::fs::write(&path,json!({"generation":GENERATION,"protocolVersion":9,"mode":"agent","port":stand_in.port,"pid":1}).to_string()).unwrap();
+        let endpoint = connect(Some(path.clone()), Some(&token), true).unwrap();
+        call(&endpoint, "sessions", Map::new(), None).unwrap();
+        let requests = stand_in.requests();
+        assert_eq!(header(&requests[0], "x-flock-grant"), Some(&token[3..35]));
+        assert!(!requests[0].contains(TOKEN));
+        assert_eq!(header(&requests[1], SESSION_HEADER), Some(token.as_str()));
+        assert!(!requests[1].contains(TOKEN_HEADER));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::remove_dir(dir.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -503,7 +631,7 @@ mod tests {
     /// The broker that wrote the file proves it, and only then is sent the
     /// token and the call.
     #[test]
-    fn a_listener_that_proves_the_token_is_sent_the_call() {
+    fn audit_f2_control() {
         let stand_in = StandIn::start(|nonce| {
             json!({
                 "generation": GENERATION,
@@ -569,11 +697,13 @@ mod tests {
 
         let endpoint = Endpoint {
             port,
-            token: "invented-control-token".to_string(),
+            token: TOKEN.to_owned(),
+            header: TOKEN_HEADER,
+            agent: agent(CALL_TIMEOUT),
         };
         let mut args = Map::new();
         args.insert("action".into(), Value::String("list".into()));
-        let result = call(&endpoint, "sessions", args, None, None, true).expect("call succeeds");
+        let result = call(&endpoint, "sessions", args, None).expect("call succeeds");
         assert_eq!(result["listed"], 0);
 
         let request = server.join().expect("server thread");
@@ -583,11 +713,10 @@ mod tests {
             .unwrap_or_else(|| panic!("no token header in: {request}"));
         assert_eq!(
             token_line.split_once(':').map(|(_, value)| value.trim()),
-            Some("invented-control-token")
+            Some(TOKEN)
         );
-        // The agent-shell mark rides the same envelope.
         let compact: String = request.split_whitespace().collect();
-        assert!(compact.contains(r#""agent":true"#), "{request}");
+        assert!(!compact.contains(r#""agent":"#), "{request}");
     }
 
     #[test]

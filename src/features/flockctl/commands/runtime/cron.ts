@@ -1,6 +1,7 @@
 import type { CronJob, CronRunRecord } from "@/features/cron/cronTypes";
 import {
   findCronJobByPrefix,
+  getCronJob,
   hydrateCronStore,
 } from "@/features/cron/cronStore";
 import { CommandError } from "../types";
@@ -76,4 +77,14 @@ export async function requireCronJob(jobIdOrPrefix: string): Promise<CronJob> {
     );
   }
   return found.job;
+}
+
+/** The prefix must still name the same job after asynchronous authorization. */
+export function checkCronTarget(job: CronJob, prefix: string) {
+  if (getCronJob(job.id) !== job || findCronJobByPrefix(prefix).job !== job) {
+    throw new CommandError(
+      "cron_invalid_state",
+      "The selected job changed. Read it again before retrying.",
+    );
+  }
 }

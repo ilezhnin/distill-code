@@ -17,6 +17,7 @@ export type ActiveDecoration = Selection & { pack: Pack };
 export interface DecorationState {
   sequence: string | null;
   active: ActiveDecoration | null;
+  pendingMute?: boolean;
   providers: Provider[];
   error: string | null;
   /** Keep retained artwork paused until native confirms the selection on resume. */
@@ -102,13 +103,18 @@ function connect() {
       if (loading !== key || !snapshot?.active) return;
       const pack = parsePack(value, selected.packId);
       if (expired(snapshot.active)) return expire();
-      publish({ ...state, active: { ...snapshot.active, pack } });
+      publish({
+        ...state,
+        pendingMute: false,
+        active: { ...snapshot.active, pack },
+      });
     } catch (e) {
       if (loading !== key) return;
       const result = decorationError.safeParse(e);
       publish({
         ...state,
         active: null,
+        pendingMute: false,
         error: result.success ? result.data.code : "invalid",
       });
     } finally {
@@ -141,6 +147,10 @@ function connect() {
       sequence: next.sequence,
       providers: next.providers,
       error: null,
+      pendingMute:
+        !retained &&
+        selected?.controls.soundEnabled &&
+        selected.controls.volume === 0,
       active: selected && retained ? { ...selected, pack: retained } : null,
     });
     expire();

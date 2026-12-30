@@ -319,11 +319,37 @@ impl ChatFeed {
 
     /// Sends `text` as the next piece of `segment`.
     fn say(state: &State, chat: &str, segment: &mut Segment, text: &str) {
-        let mut members = segment_members(segment);
-        members.insert("offset".into(), segment.bytes.into());
-        members.insert("text".into(), text.into());
-        segment.bytes += text.len() as u64;
-        Self::send(state, chat, "text.delta", members);
+        let mut rest = text;
+        while !rest.is_empty() {
+            let mut members = segment_members(segment);
+            members.insert("offset".into(), segment.bytes.into());
+            let overhead = written(&json!({"jsonrpc":"2.0","method":EVENT,"params":{
+                "chat":chat,"kind":"text.delta","text":"","offset":segment.bytes,"segment":members["segment"],
+                "message":members["message"],"turn":members["turn"]
+            }}));
+            let mut budget = super::broker::MAX_LINE_BYTES.saturating_sub(overhead);
+            let mut end = 0;
+            for c in rest.chars() {
+                let size = match c {
+                    '"' | '\\' | '\n' | '\r' | '\t' | '\x08' | '\x0c' => 2,
+                    '\0'..='\x1f' => 6,
+                    _ => c.len_utf8(),
+                };
+                if size > budget {
+                    break;
+                }
+                budget -= size;
+                end += c.len_utf8();
+            }
+            if end == 0 {
+                log::error!("[plugin-host] oversized segment metadata");
+                return;
+            }
+            members.insert("text".into(), rest[..end].into());
+            Self::send(state, chat, "text.delta", members);
+            segment.bytes += end as u64;
+            rest = &rest[end..];
+        }
     }
 
     /// Whether the operator stopped a turn in `chat` and has not gone on.
@@ -614,26 +640,42 @@ pub fn read_turn(
     events: &[Value],
     turn: Option<&str>,
 ) -> Result<Value, Unread> {
-    fitting(turn_json(feed, chat, events, turn).ok_or(Unread::Missing)?)
+    let messages = messages(events);
+    let groups = grouped(&messages);
+    let id = turn
+        .or_else(|| {
+            groups
+                .iter()
+                .max_by_key(|(_, (n, _))| *n)
+                .map(|(&id, _)| id)
+        })
+        .ok_or(Unread::Missing)?;
+    fitting(turn_json(feed, chat, &groups, id).ok_or(Unread::Missing)?)
 }
 
-fn turn_json(feed: &ChatFeed, chat: &str, events: &[Value], turn: Option<&str>) -> Option<Value> {
-    let messages = messages(events);
-    let mut turns: Vec<&str> = Vec::new();
-    for message in &messages {
-        if !turns.contains(&message.turn.as_str()) {
-            turns.push(&message.turn);
-        }
+type Groups<'a> = std::collections::HashMap<&'a str, (usize, Vec<&'a Message>)>;
+#[cfg(test)]
+thread_local! {
+    static GROUPING_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn grouped(messages: &[Message]) -> Groups<'_> {
+    #[cfg(test)]
+    GROUPING_PASSES.with(|passes| passes.set(passes.get() + 1));
+    let mut groups = Groups::new();
+    for message in messages {
+        let ordinal = groups.len() + 1;
+        groups
+            .entry(&message.turn)
+            .or_insert_with(|| (ordinal, Vec::new()))
+            .1
+            .push(message);
     }
-    let turn = match turn {
-        Some(turn) => turn,
-        None => turns.last().copied()?,
-    };
-    let ordinal = turns.iter().position(|known| *known == turn)? + 1;
-    let of_turn: Vec<&Message> = messages
-        .iter()
-        .filter(|message| message.turn == turn)
-        .collect();
+    groups
+}
+
+fn turn_json(feed: &ChatFeed, chat: &str, groups: &Groups<'_>, turn: &str) -> Option<Value> {
+    let (ordinal, of_turn) = groups.get(turn)?;
     let outcome = match feed.outcome(chat, turn) {
         Some(None) => "running",
         Some(Some(outcome)) => outcome.name(),
@@ -646,7 +688,7 @@ fn turn_json(feed: &ChatFeed, chat: &str, events: &[Value], turn: Option<&str>) 
         "startedAt": epoch_ms(of_turn.first().and_then(|message| message.created.as_deref())),
         "outcome": outcome,
         "messages": of_turn
-            .into_iter()
+            .iter()
             .map(|message| {
                 let (annotations, text) = heard(message);
                 let mut read = json!({
@@ -684,10 +726,13 @@ pub fn read_turns(
     limit: usize,
     before: Option<&str>,
 ) -> Result<Value, Unread> {
+    let messages = messages(events);
+    let groups = grouped(&messages);
+    let mut seen = std::collections::HashSet::new();
     let mut ids: Vec<&str> = Vec::new();
     for event in events {
         if let Some(turn) = event["update"]["_meta"]["distill"]["runId"].as_str() {
-            if !ids.contains(&turn) {
+            if seen.insert(turn) {
                 ids.push(turn);
             }
         }
@@ -705,7 +750,7 @@ pub fn read_turns(
     let mut more = false;
     for id in ids.iter().rev() {
         // A turn without a message, such as one of tool calls only, is none.
-        let Some(turn) = turn_json(feed, chat, events, Some(id)) else {
+        let Some(turn) = turn_json(feed, chat, &groups, id) else {
             continue;
         };
         if turns.len() >= limit.clamp(1, MAX_TURNS) {
@@ -847,11 +892,41 @@ pub mod tests {
     }
 
     #[test]
-    fn a_long_chat_is_read_in_pages_that_each_fit_one_line() {
+    fn audit_native_26_control() {
+        let feed = ChatFeed::default();
+        let mut events = long_chat("c1", 2, "answer");
+        for turn in ["r2", "r3"] {
+            if turn == "r3" {
+                events.push(update("c1", "user_message_chunk", turn, "new"));
+            }
+            let page = read_turns(&feed, "c1", &events, 1, None).unwrap();
+            assert_eq!(page["turns"][0]["turn"], turn);
+            assert_eq!(
+                page["turns"][0],
+                read_turn(&feed, "c1", &events, Some(turn)).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn audit_native_26_regression() {
         let expected =
             |turns: usize| -> Vec<String> { (1..=turns).map(|turn| format!("r{turn}")).collect() };
         for turns in [50, 200] {
-            let events = long_chat("c1", turns, &"x".repeat(6000));
+            let mut events = long_chat("c1", turns, &"x".repeat(6000));
+            events.insert(2, update("c1", "tool_call", "gap", "hidden"));
+            events.push(update("c1", "agent_message_chunk", "r2", "again"));
+            let feed = ChatFeed::default();
+            GROUPING_PASSES.with(|passes| passes.set(0));
+            let page = read_turns(&feed, "c1", &events, MAX_TURNS, None).unwrap();
+            GROUPING_PASSES.with(|passes| assert_eq!(passes.get(), 1));
+            assert_eq!(page["more"], true);
+            let rows = page["turns"].as_array().unwrap();
+            assert!(rows.len() < MAX_TURNS);
+            for (n, row) in rows.iter().rev().enumerate() {
+                assert_eq!(row["ordinal"], turns - n);
+                assert_eq!(row["turn"], format!("r{}", turns - n));
+            }
             let (read, longest) = paged(&events, MAX_TURNS);
             assert_eq!(read, expected(turns), "{turns} turns");
             assert!(longest <= MAX_TURNS_REPLY_BYTES, "{turns} turns: {longest}");
@@ -989,6 +1064,31 @@ pub mod tests {
     }
 
     #[test]
+    fn audit_native_13_regression() {
+        let feed = ChatFeed::default();
+        let (orders, mut inbox) = tokio::sync::mpsc::unbounded_channel();
+        feed.subscribe("p", "c", orders);
+        feed.turn_started("c", "turn");
+        let text = "🦊\"\\\n".repeat(80_000);
+        for part in [text.as_str(), "tail"] {
+            feed.session_update(&update("c", "agent_message_chunk", "turn", part));
+        }
+        let mut restored = String::new();
+        for (_, event) in heard(&mut inbox) {
+            if event["kind"] != "text.delta" {
+                continue;
+            }
+            let wire = crate::services::agent_host::protocol::notification(EVENT, event);
+            assert!(wire.len() <= MAX_LINE_BYTES);
+            let frame: Value = serde_json::from_str(&wire).unwrap();
+            let event = &frame["params"];
+            assert_eq!(event["offset"], restored.len());
+            restored.push_str(event["text"].as_str().unwrap());
+        }
+        assert_eq!(restored, text + "tail");
+    }
+
+    #[test]
     fn a_leading_annotation_is_told_with_the_segment_and_cut_from_its_text() {
         let feed = ChatFeed::default();
         let (orders, mut inbox) = unbounded_channel();
@@ -1091,7 +1191,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_subscriber_hears_the_agents_text_in_segments_and_nothing_else() {
+    fn audit_native_13_control() {
         let feed = ChatFeed::default();
         let (orders, mut inbox) = unbounded_channel();
         // Nobody listens yet: nothing is kept and nothing is sent.

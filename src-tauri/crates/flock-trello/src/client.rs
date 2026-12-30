@@ -11,7 +11,7 @@ const MAX_JSON_BYTES: usize = 16 * 1024 * 1024;
 /// The only authenticated origin. Binary redirects are fetched separately
 /// without credentials. Never relay an upstream error body or request URL.
 pub(super) struct Client {
-    pub http: reqwest::Client,
+    http: reqwest::Client,
     base: Url,
     authorization: header::HeaderValue,
     pub credentials: Credentials,
@@ -62,6 +62,10 @@ impl Client {
             .http
             .request(method, url)
             .header(header::AUTHORIZATION, self.authorization.clone()))
+    }
+
+    pub fn storage_request(&self, target: Url) -> RequestBuilder {
+        self.http.get(target)
     }
 
     pub async fn json(

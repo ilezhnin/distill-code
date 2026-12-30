@@ -63,6 +63,7 @@ Result:
         import("../runtime/sessions"),
       ]);
     await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     // Always "reject": flockctl has no way to obtain the user's consent to
     // lose work, so cleanup that would discard anything is refused with
     // cleanup_requires_discard regardless of the flag.

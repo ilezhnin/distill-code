@@ -92,7 +92,18 @@ export function usePluginCommandRun({
       ...(Object.keys(args).length > 0 ? { args } : {}),
     });
     setRun({ state: "done", outcome });
-    if (outcome.ok) onSucceeded?.(outcome.result);
+    if (outcome.ok) {
+      if (seed)
+        setEdits((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(
+              ([key, value]) =>
+                !Object.hasOwn(edits, key) || edits[key] !== value,
+            ),
+          ),
+        );
+      onSucceeded?.(outcome.result);
+    }
   };
 
   const outcome = run?.state === "done" ? run.outcome : null;

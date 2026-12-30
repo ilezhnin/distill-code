@@ -30,6 +30,8 @@ use crate::services::process::{apply_no_window_async, StrictJob};
 /// How long the backend may take to accept one line. One that stopped reading
 /// its stdin is ended instead of holding the host.
 pub(super) const WRITE_LIMIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+/// Time to read final answers after exit, even if a descendant holds stdout.
+pub(super) const EXIT_DRAIN: Duration = Duration::from_millis(250);
 /// The least time a call is written with. A write that is cut off ends the
 /// process, and a healthy one must not end because a call reached it in the
 /// last moment.
@@ -179,6 +181,18 @@ pub trait Service: Send + Sync + 'static {
         params: Map<String, Value>,
         prepared: Value,
     ) -> Result<Value, Value>;
+
+    fn dispatch_guarded(
+        &self,
+        _authority: &Authority,
+        _call: u64,
+        _deadline: std::time::Instant,
+        _params: &Map<String, Value>,
+        _prepared: &Value,
+    ) -> Result<oneshot::Receiver<Result<Value, Value>>, Value> {
+        Err(serde_json::json!({"code":-32601,"message":"Unavailable"}))
+    }
+    fn cancelled(&self, _call: u64) {}
 
     /// The answer [`Service::apply`] gave last is written to the backend, and
     /// nothing else was since. What the backend has to know first, such as
@@ -370,7 +384,11 @@ impl Running {
         launch: &Launch<'_>,
         authority: &mut Authority,
     ) -> Result<(), Failure> {
-        self.request(authority, "initialize", hello(launch), launch.step)
+        let mut params = hello(launch);
+        if authority.supports_guard() && launch.ready.contains(&"chat.sendGuard") {
+            params.insert("methods".into(), serde_json::json!(["chat.sendGuard"]));
+        }
+        self.request(authority, "initialize", params, launch.step)
             .await?;
         self.request(authority, "activate", Map::new(), launch.step)
             .await?;
@@ -568,13 +586,21 @@ impl Running {
     ) -> Ended {
         let (prepared, mut finished) = mpsc::unbounded_channel::<(Call, Result<Value, Value>)>();
         let mut waiting: HashMap<u64, Waiting> = HashMap::new();
+        let mut drain = None;
         let failure = loop {
+            if drain.is_some_and(|end| tokio::time::Instant::now() >= end) {
+                break Failure::Exited;
+            }
             // Before anything else is written, whatever is queued: `select!`
             // picks at random among what is ready.
             if let Err(failure) = self.withdraw_late(&mut waiting).await {
                 break failure;
             }
-            let next = waiting.values().map(|call| call.deadline).min();
+            let next = waiting
+                .values()
+                .map(|call| call.deadline)
+                .chain(drain)
+                .min();
             let timeout = async {
                 match next {
                     Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -599,9 +625,10 @@ impl Running {
                     }
                 }
                 // The process itself is gone. Something it started may keep
-                // the pipe open, so the loop reads on to its end.
+                // the pipe open. Allow queued final answers a short drain.
                 _ = self.child.wait(), if alive.load(Ordering::Acquire) => {
                     alive.store(false, Ordering::Release);
+                    drain = Some(tokio::time::Instant::now() + EXIT_DRAIN);
                     service.ended();
                 }
                 order = orders.recv() => match order {
@@ -701,7 +728,29 @@ impl Running {
                         }
                     }
                 },
-                Some((call, result)) = finished.recv() => {
+                Some((call, mut result)) = finished.recv() => {
+                    // Reserve only after the read, under the original admission. The
+                    // pipe keeps processing cancellations while the window responds.
+                    if call.method()=="chat.send" && call.params.contains_key("guard") {
+                        if let Ok(read)=&result {
+                            if read.get("accepted").is_none(){
+                                let rights=authority.lock().await;
+                                if self.broker.current(&call,&rights){
+                                    match service.dispatch_guarded(&rights,call.number(),call.deadline,&call.params,read){
+                                        Err(error)=>result=Err(error),
+                                        Ok(answer)=>{
+                                            let prepared=prepared.clone();
+                                            tokio::spawn(async move{
+                                                let settled=answer.await.unwrap_or_else(|_|Err(super::context::rejected("guard_stale")));
+                                                let _=prepared.send((call,settled));
+                                            });
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let reply = {
                         let authority = authority.lock().await;
                         let method = call.method();
@@ -775,7 +824,10 @@ impl Running {
                         Ok(Err(error)) => Err(Failure::Plugin(call.method, said(&error))),
                     });
                 }
-                Event::Cancelled { reply, .. } => self.pass(reply, waiting).await?,
+                Event::Cancelled { call, reply } => {
+                    service.cancelled(call);
+                    self.pass(reply, waiting).await?;
+                }
                 Event::Refused { reply, .. } => {
                     if let Some(reply) = reply {
                         self.pass(reply, waiting).await?;

@@ -172,7 +172,9 @@ export interface OwnedTaskDispatch {
 export interface OwnedTaskArtifactFacts {
   checked: number;
   missing: string[];
-  unchecked: number;
+  excluded: string[];
+  bindingId: string;
+  lineage: string;
   changedFiles: number;
   afterTree: string;
 }

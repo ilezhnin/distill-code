@@ -826,12 +826,11 @@ function show(
     complete?: string[];
   } = {},
 ) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <BenchmarkModelRunDialog
         awaiting={[]}
         row={leaderboardRow({
@@ -846,6 +845,7 @@ function show(
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const summary = (
@@ -1813,10 +1813,17 @@ it("owes exactly what the board names incomplete, a carried cell included", asyn
 });
 
 /** Today's inventory lists the model on both profiles. */
-function bothProfiles(repositoryRevision = "repository-now") {
+function bothProfiles(
+  repositoryRevision = "repository-now",
+  accountId = configuration.accountId,
+) {
   vi.mocked(benchmarkApi.getInventory).mockResolvedValue([
     {
-      configuration: { ...configuration, inventoryRevision: "runtime-now" },
+      configuration: {
+        ...configuration,
+        accountId,
+        inventoryRevision: "runtime-now",
+      },
       name: "Test model",
       efforts: ["high"],
       supportsFastMode: true,
@@ -1826,6 +1833,7 @@ function bothProfiles(repositoryRevision = "repository-now") {
     {
       configuration: {
         ...configuration,
+        accountId,
         id: "config-1-repository",
         executionProfile: "protected_repository",
         inventoryRevision: repositoryRevision,
@@ -2273,7 +2281,7 @@ it("starts legacy one-repetition runs afresh instead of paying to extend an unus
 
 it("finishes a run whose attempts failed over to another account without re-joining carried profiles", async () => {
   const user = userEvent.setup();
-  bothProfiles("repository-now");
+  bothProfiles("repository-now", "account-b");
   const plannedText = {
     ...configuration,
     id: "config-1-account-a-text",
@@ -2401,4 +2409,81 @@ it("keeps the runtime update notice when a test has sealed answers plus a pendin
   expect(
     await screen.findByText(/The execution environment changed/),
   ).toBeInTheDocument();
+});
+
+it.each([
+  ["audit_fe_14_control", false],
+  ["audit_fe_14_regression", true],
+] as const)("%s locks the approved plan and checks its current inventory (removed %s)", async (_, removed) => {
+  const user = userEvent.setup();
+  const client = show({ definitions: [declaredRubric()] });
+  const start = screen.getByRole("button", { name: "Start" });
+  await waitFor(() => expect(start).toBeEnabled());
+  await waitFor(() => expect(benchmarkApi.previewRun).toHaveBeenCalled());
+  let approve!: () => void;
+  vi.mocked(benchmarkApi.previewRun).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        approve = () =>
+          resolve({
+            valid: true,
+            issues: [],
+            executionCount: 9,
+            estimatedCost: null,
+            costReason: "",
+          });
+      }),
+  );
+  await user.click(start);
+  for (const checkbox of screen.getAllByRole("checkbox"))
+    expect(checkbox).toBeDisabled();
+  if (removed) {
+    await act(async () => {
+      client.setQueryData(
+        [
+          "benchmark-catch-up-inventory",
+          configuration.providerId,
+          configuration.accountId,
+        ],
+        [],
+      );
+    });
+    await screen.findByText(/no longer available on this account/);
+  }
+  await act(async () => approve());
+  if (removed) {
+    expect(
+      await screen.findByText(/plan changed during the check/),
+    ).toBeVisible();
+    expect(benchmarkApi.startRun).not.toHaveBeenCalled();
+    return;
+  }
+  expect(benchmarkApi.startRun).toHaveBeenCalledTimes(1);
+  expect(benchmarkApi.startRun).toHaveBeenCalledWith(
+    vi.mocked(benchmarkApi.previewRun).mock.calls[1][0],
+  );
+});
+
+it("audit_fe_15_regression shows historical fast labels and blocks new measurements", async () => {
+  show({ configuration: { ...configuration, fastMode: true } });
+  await waitFor(() => expect(benchmarkApi.getInventory).toHaveBeenCalled());
+  expect(screen.getByText("fast")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  expect(benchmarkApi.previewRun).not.toHaveBeenCalled();
+});
+
+it("cannot extend a historical fast run", async () => {
+  const stopped = stoppedRun("needs_attention", [
+    { versionId: "version-1", outcome: null, score: null },
+  ]);
+  const fast = { ...configuration, fastMode: true };
+  stopped.run.request.configurations = [fast];
+  for (const entry of stopped.run.attempts) entry.configuration = fast;
+  vi.mocked(benchmarkApi.getRun).mockResolvedValue(stopped.run);
+  vi.mocked(benchmarkApi.listAttempts).mockResolvedValue(stopped.summaries);
+  show({ configuration: fast, runId: stopped.run.id });
+  expect(
+    await screen.findByRole("button", { name: "Start run" }),
+  ).toBeDisabled();
+  expect(benchmarkApi.extendRun).not.toHaveBeenCalled();
 });

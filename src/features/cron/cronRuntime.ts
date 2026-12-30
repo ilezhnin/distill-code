@@ -28,14 +28,24 @@ import {
   isConductorHeld,
   subscribeWaveEngineState,
 } from "@/features/conductor/waveStore";
-import { registerFlockctlChildNode } from "@/features/flockctl/commands/runtime/spawnGate";
-import { sessionTokenFor } from "@/features/flockctl/sessionToken";
+import {
+  isInSessionTree,
+  enforceFlockctlSpawnAcl,
+  registerFlockctlChildNode,
+} from "@/features/flockctl/commands/runtime/spawnGate";
+import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { DEFAULT_HARNESS_ID } from "@/features/providers/curatedProviders";
 import { resolveSessionCwd } from "@/features/projects/lib/sessionCwdSelection";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
 import { getTextContent } from "@/shared/types/messages";
 
-import { cancelCronCommand, runCronCommand } from "./cronApi";
+import {
+  approveCronCommand,
+  cronCommandApproved,
+  commandApproval,
+  cancelCronCommand,
+  runCronCommand,
+} from "./cronApi";
 import { computeNextCronRun } from "./cronSchedule";
 import {
   appendCronRun,
@@ -52,7 +62,6 @@ import {
   CRON_CONSECUTIVE_FAILURE_PAUSE,
   type CronJob,
   type CreateCronJobInput,
-  DEFAULT_CRON_TIMEOUT_SECONDS,
   activeCronRun,
   isCronJobRunning,
 } from "./cronTypes";
@@ -270,25 +279,9 @@ async function executeCommandMode(
   runId: string,
   manual: boolean,
 ): Promise<void> {
-  const ownerSession = useChatSessionStore
-    .getState()
-    .getSession(job.ownerSessionId);
-  const cwd = job.cwd ?? ownerSession?.workingDir;
-  const fromAgent = Boolean(job.createdBySessionId);
-  const sessionToken = job.createdBySessionId
-    ? ((await sessionTokenFor(job.createdBySessionId)) ?? undefined)
-    : undefined;
-
   try {
-    const result = await runCronCommand({
-      runId,
-      jobId: job.id,
-      command: job.command ?? "",
-      ...(cwd ? { cwd } : {}),
-      timeoutSeconds: job.timeoutSeconds ?? DEFAULT_CRON_TIMEOUT_SECONDS,
-      ...(sessionToken ? { sessionToken } : {}),
-      fromAgent,
-    });
+    const approval = commandApproval(job);
+    const result = await runCronCommand({ runId, approval });
     const failed =
       !result.cancelled && (result.timedOut || result.exitCode !== 0);
     const state = result.cancelled
@@ -299,7 +292,7 @@ async function executeCommandMode(
     const summary = result.cancelled
       ? "Cancelled."
       : result.timedOut
-        ? `Timed out after ${job.timeoutSeconds ?? DEFAULT_CRON_TIMEOUT_SECONDS}s.`
+        ? `Timed out after ${approval.timeoutSeconds}s.`
         : result.exitCode === 0
           ? result.outputTail
             ? result.outputTail.split(/\r?\n/).slice(-1)[0].slice(0, 240)
@@ -419,6 +412,18 @@ async function executePromptMode(
     const workingDir =
       job.cwd ?? ownerSession?.workingDir ?? (await resolveSessionCwd(project));
 
+    if (job.createdBySessionId) {
+      if (!isInSessionTree(job.ownerSessionId, job.createdBySessionId))
+        throw new Error("Cron owner is outside the creator's subtree.");
+      enforceFlockctlSpawnAcl({
+        principal: { kind: "agent", sessionId: job.createdBySessionId },
+        verb: "create",
+        targetLayer: "worker",
+        targetPersona: useAgentStore
+          .getState()
+          .personas.find((p) => p.id === job.agentId),
+      });
+    }
     const child = await useChatSessionStore.getState().createSession({
       workingDir,
       projectId,
@@ -573,22 +578,49 @@ export async function executeCronJob(
     throw new Error(`Cron job "${job.name}" is already running.`);
   }
   inFlightJobIds.add(jobId);
-  if (!manual && job.mode === "cleanup") automaticCleanupJobId = jobId;
-  const runId = crypto.randomUUID();
-  const startedAt = Date.now();
-  const nextWhileRunning =
-    !manual && job.status === "active"
-      ? computeNextCronRun(job, startedAt)
-      : job.nextRunAt;
-
-  appendCronRun(
-    jobId,
-    { runId, startedAt, state: "running", ...(manual ? { manual: true } : {}) },
-    { nextRunAt: nextWhileRunning },
-    startedAt,
-  );
-
   try {
+    if (
+      job.mode === "command" &&
+      (job.createdBySessionId ||
+        !(await cronCommandApproved(job).catch(() => false)))
+    ) {
+      return pauseCronJob(
+        job.id,
+        "Shell job requires operator review. Review and resume to approve.",
+      );
+    }
+    if (
+      job.mode === "prompt" &&
+      job.createdBySessionId &&
+      (!isInSessionTree(job.ownerSessionId, job.createdBySessionId) ||
+        !isInSessionTree(
+          job.targetSessionId ?? job.ownerSessionId,
+          job.createdBySessionId,
+        ))
+    ) {
+      return pauseCronJob(job.id, "The creator no longer controls this chat.");
+    }
+    if (getCronJob(job.id) !== job) return undefined;
+    if (!manual && job.mode === "cleanup") automaticCleanupJobId = jobId;
+    const runId = crypto.randomUUID();
+    const startedAt = Date.now();
+    const nextWhileRunning =
+      !manual && job.status === "active"
+        ? computeNextCronRun(job, startedAt)
+        : job.nextRunAt;
+
+    appendCronRun(
+      jobId,
+      {
+        runId,
+        startedAt,
+        state: "running",
+        ...(manual ? { manual: true } : {}),
+      },
+      { nextRunAt: nextWhileRunning },
+      startedAt,
+    );
+
     const fresh = getCronJob(jobId);
     if (!fresh) return undefined;
     if (fresh.mode === "cleanup") {
@@ -633,8 +665,22 @@ export async function executeCronJob(
   }
 }
 
-export function createCronJob(input: CreateCronJobInput): CronJob {
-  const job = createCronJobRecord(input);
+export async function createCronJob(
+  input: CreateCronJobInput,
+  requestId?: string,
+): Promise<CronJob> {
+  const id = crypto.randomUUID();
+  if (input.mode === "command") {
+    if (input.createdBySessionId)
+      throw new Error("Only the operator can approve shell jobs.");
+    const cwd =
+      input.cwd?.trim() ||
+      useChatSessionStore.getState().getSession(input.ownerSessionId)
+        ?.workingDir;
+    input = { ...input, cwd: cwd ?? undefined, command: input.command?.trim() };
+    await approveCronCommand(commandApproval({ ...input, id }), requestId);
+  }
+  const job = createCronJobRecord(input, Date.now(), id);
   scheduleNextWake();
   return job;
 }
@@ -654,12 +700,18 @@ export function pauseCronJob(
   return updated;
 }
 
-export function resumeCronJob(
+export async function resumeCronJob(
   jobId: string,
   now = Date.now(),
-): CronJob | undefined {
+  requestId?: string,
+): Promise<CronJob | undefined> {
   const job = getCronJob(jobId);
   if (!job || job.status !== "paused") return job;
+  if (job.mode === "command") {
+    await approveCronCommand(commandApproval(job), requestId);
+    if (getCronJob(jobId) !== job)
+      throw new Error("Job changed during approval.");
+  }
   const next = computeNextCronRun(job, now);
   if (next === null && job.scheduleKind !== "once") {
     throw new Error(`Cron job "${job.name}" has no future run time.`);
@@ -668,6 +720,7 @@ export function resumeCronJob(
     jobId,
     {
       status: "active",
+      ...(job.mode === "command" ? { createdBySessionId: undefined } : {}),
       consecutiveFailures: 0,
       pausedReason: undefined,
       nextRunAt: next ?? now,
@@ -735,7 +788,17 @@ export function handleSessionClosedForCron(
           continue;
         }
         if (job.status === "active" || job.status === "paused") {
-          patchCronJob(job.id, { ownerSessionId: parentTarget });
+          patchCronJob(job.id, {
+            ownerSessionId: parentTarget,
+            ...(job.mode === "command"
+              ? {
+                  status: "paused",
+                  nextRunAt: null,
+                  pausedReason:
+                    "The owner changed. Review the shell job before resuming.",
+                }
+              : {}),
+          });
         }
       }
       return;

@@ -75,26 +75,29 @@ afterEach(() => {
   useChatSessionStore.setState({ sessions: [] });
 });
 
-it("combines persisted, listed and history-bound chats only while enabled", () => {
+it("audit_m_1_regression ignores list claims and releases verified chats on disable", () => {
   usePluginSidebarViewStore.setState({
     entries: {
       "sample-plugin/shelf": {
         state: "ready",
         message: null,
         items: [
-          {
-            id: "a",
-            name: "A",
-            primary: true,
-            quiet: false,
-            chatId: "Listed chat",
-          },
-        ],
+          "Public chat",
+          "Bound chat",
+          "Private chat",
+          "Missing chat",
+        ].map((chatId) => ({
+          id: chatId,
+          name: chatId,
+          primary: false,
+          quiet: false,
+          chatId,
+        })),
       },
     },
   });
   expect(currentSidebarPrivacy().owned).toEqual(
-    new Set(["Private chat", "Private archive", "Bound chat", "Listed chat"]),
+    new Set(["Private chat", "Private archive"]),
   );
   usePluginStore.setState((s) => ({
     plugins: s.plugins.map((p) => ({ ...p, status: "disabled" as const })),
@@ -126,7 +129,7 @@ it.each([
   );
   await screen.findByText("Public chat");
   expect(screen.queryByText("Private chat")).toBeNull();
-  expect(screen.queryByText("Bound chat")).toBeNull();
+  expect(screen.getByText("Bound chat")).toBeVisible();
 });
 
 it("filters both history scopes including the archive count", async () => {

@@ -19,19 +19,6 @@ const forkSessionSchema = z
       .describe(
         "Optional title for the forked session. Defaults to the source title.",
       ),
-    session_token: z
-      .string()
-      .trim()
-      .min(1)
-      .max(FLOCKCTL_BOUNDS.id + 32)
-      .optional()
-      .describe(
-        "Your session's token (the Flock preamble states it beside your " +
-          "session id): the proof that the call is made for you. Required " +
-          "when the command runs in an agent session's shell; the operator's " +
-          "own terminal needs none. A script you start reads it from " +
-          "FLOCK_SESSION_TOKEN in its environment instead of the flag.",
-      ),
   })
   .strict();
 
@@ -96,20 +83,16 @@ Result:
       import("@/features/chat/stores/chatSessionStore"),
       import("../runtime/sessions"),
     ]);
-    const caller = await resolveFlockctlSpawnCaller({
-      actor: ctx.actor,
-      fromAgent: ctx.fromAgent,
-      parentSessionId: undefined,
-      sessionToken: args.session_token,
-    });
+    const caller = await resolveFlockctlSpawnCaller(ctx);
+    await loadSessionForFlockctl(args.session_id);
+    await ctx.recheck?.();
     const targetLayer = forkTargetLayer(args.session_id);
     enforceFlockctlSpawnAcl({
-      actor: caller.actor,
+      principal: ctx.principal,
       verb: "fork",
       targetLayer,
       targetPersona: forkTargetPersona(args.session_id),
     });
-    await loadSessionForFlockctl(args.session_id);
     const source = requireSession(args.session_id);
     const forked = await acpDuplicateSession(
       args.session_id,

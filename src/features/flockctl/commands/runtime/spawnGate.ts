@@ -1,47 +1,3 @@
-/**
- * The spawn ACL for the flockctl path (P42).
- *
- * `flockctl session create` / `session fork` create sessions programmatically.
- * The CLI sends an `actor` on the call envelope when the harness exports
- * AGENT_SESSION_ID into the session's shell, and this gate then runs the
- * same check `spawnConductorChildSession` runs.
- *
- * Semantics, deliberately conservative:
- * - No actor → the operator's own terminal, a deep link, or an app-internal
- *   dispatch. Allowed: the ACL constrains agents, not the person. Logged to
- *   the app log so the reading is auditable (see below for why it is the
- *   common case).
- * - Actor that resolves to no conductor-graph node → an ordinary chat's
- *   session. Treated as the operator acting through that chat (allowed) —
- *   the same reading `sessionSpawnPolicyPrompt` gives a personaless chat.
- * - Actor that resolves to a node → enforced exactly like the in-app
- *   chokepoint: role + persona override → `checkSpawnAllowed`, refusal
- *   posted into the actor's own transcript first (D5), then a CommandError.
- *
- * Who is calling: the built-in agent host never exports AGENT_SESSION_ID —
- * it runs one bridge process per harness, serving every session of that
- * harness, so a process-level env var cannot carry a per-session id. What
- * it does export is FLOCK_AGENT_SHELL, which says the call comes from an
- * agent's shell and not which one. Such a call must prove its session with
- * `--session-token`, the token the app preamble gives every session that
- * may start others (`sessionToken.ts`): the session it proves is the
- * actor. Without the proof the call is refused — naming a session with
- * `--parent-session-id` is a claim, and naming none is not the operator.
- * Before, a worker that may start nobody did either and was obeyed (11-14).
- *
- * A call that carries no agent-shell mark is the operator's own terminal
- * or an app-internal dispatch and needs no token: there a named parent is
- * the actor, and no parent is the operator.
- *
- * The proof is a guardrail, not a security boundary: an agent has a shell
- * and can read another session's token from its transcript, or unset the
- * variable. It ends the bypass by one flag, which is the one that happened.
- *
- * `session create` hangs the new session under `--parent-session-id`, so a
- * chat that starts sessions to do part of its work gets them as its
- * children — the same link the conductor's own spawns record.
- */
-
 import { useAgentStore } from "@/features/agents/stores/agentStore";
 import { personaAgentRefs } from "@/shared/lib/agentSpawns";
 import type { Persona } from "@/shared/types/agents";
@@ -58,41 +14,11 @@ import {
   getWaveEngineState,
   isConductorHeld,
 } from "@/features/conductor/waveStore";
-import { resetPersonaHandoff } from "@/shared/api/acpPersonaHandoff";
 import { logRendererEvent } from "@/shared/api/rendererLog";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
-import { sessionTokensAvailable, verifySessionToken } from "../../sessionToken";
+import type { CommandContext } from "../types";
 import { CommandError } from "../types";
-
-/**
- * Records an anonymous spawn in the app log (`flock.log`, the same channel
- * the renderer's other diagnostics use). The reading — anonymous is the
- * operator — is a product decision; the log line makes it visible that a
- * session was started without any attributable caller, which with the
- * built-in host is every flockctl spawn.
- */
-export function logAnonymousFlockctlSpawn(args: {
-  verb: "create" | "fork";
-  targetLayer: RoleLayer;
-  targetPersonaName?: string;
-}): void {
-  const target = args.targetPersonaName
-    ? `${args.targetLayer} (agent "${args.targetPersonaName}")`
-    : args.targetLayer;
-  void logRendererEvent(
-    "info",
-    `[flockctl] session ${args.verb} carried no actor (the agent host does not export AGENT_SESSION_ID); treating the call as the operator and allowing a ${target} session without a spawn ACL check`,
-  );
-}
-
-/** The actor's graph node, when the actor names a registered agent session. */
-export function actorNode(
-  actor: string | null | undefined,
-): SessionNode | undefined {
-  if (!actor) return undefined;
-  return useConductorGraphStore.getState().getNode(actor);
-}
 
 /**
  * The layer a fork of `sourceSessionId` lands on: forking a session
@@ -125,31 +51,47 @@ export function forkTargetPersona(
     .personas.find((candidate) => candidate.id === personaId);
 }
 
-/**
- * Enforces the spawn ACL for one flockctl-created session. Resolves the
- * actor, and when it is a registered agent session, refuses layers outside
- * its effective ACL — posting the refusal into the actor's transcript before
- * throwing, so no caller can turn it into a silent failure (D5). An
- * anonymous call is allowed as the operator and logged.
- */
+/** Check the verified caller and live role before starting new work. */
 export function enforceFlockctlSpawnAcl(args: {
-  actor: string | null | undefined;
-  /** The spawning verb, named in the anonymous-call log line. */
+  principal: CommandContext["principal"];
+  parentSessionId?: string;
   verb: "create" | "fork";
   targetLayer: RoleLayer;
   /** Persona the new session will run, when the call named one. */
   targetPersona?: Persona | null;
 }): void {
-  if (!args.actor) {
-    logAnonymousFlockctlSpawn({
-      verb: args.verb,
-      targetLayer: args.targetLayer,
-      targetPersonaName: args.targetPersona?.displayName,
-    });
+  if (
+    args.principal?.kind === "internal" &&
+    args.verb === "create" &&
+    !args.parentSessionId
+  )
+    return;
+  const caller = resolveFlockctlCaller(args);
+  const actor =
+    caller.kind === "session" ? caller.sessionId : args.parentSessionId;
+  if (!actor) {
+    const target = args.targetPersona
+      ? `${args.targetLayer} (agent "${args.targetPersona.displayName}")`
+      : args.targetLayer;
+    void logRendererEvent(
+      "info",
+      "[flockctl] session " +
+        args.verb +
+        " verified operator started a " +
+        target +
+        " session",
+    );
     return;
   }
-  const node = actorNode(args.actor);
-  if (!node) return;
+  const node = useConductorGraphStore.getState().getNode(actor);
+  if (!node) {
+    if (!useChatSessionStore.getState().getSession(actor))
+      throw new CommandError(
+        "spawn_not_allowed",
+        "The calling session is unavailable.",
+      );
+    return;
+  }
   // The operator's hold on a conductor covers its whole tree: a session
   // under it is new work, whoever on that tree asks for it.
   const conductorId =
@@ -202,169 +144,68 @@ export function enforceFlockctlSpawnAcl(args: {
   );
 }
 
-/**
- * The session a flockctl spawn hangs under: the parent the caller named
- * (`--parent-session-id`, the caller's own id from the app preamble), else the
- * actor the harness exported. Both are claims about the same thing — which
- * session is asking — so a call that carries two different ones is refused
- * rather than resolved in favour of either.
- */
-export function resolveFlockctlSpawnParent(args: {
-  actor: string | null | undefined;
-  parentSessionId: string | null | undefined;
-}): string | undefined {
-  const actor = args.actor?.trim() || undefined;
-  const parent = args.parentSessionId?.trim() || undefined;
-  if (actor && parent && actor !== parent) {
-    throw new CommandError(
-      "invalid_args",
-      `--parent-session-id "${parent}" is not the calling session "${actor}"; a session can only start sessions under itself.`,
-    );
-  }
-  return parent ?? actor;
-}
-
-/** Who a flockctl spawn is made by, and where the new session hangs. */
-export interface FlockctlSpawnCaller {
-  /** The session the spawn ACL is checked against; none is the operator. */
-  actor: string | undefined;
-  /** The session the new one hangs under; none is an independent chat. */
-  parentSessionId: string | undefined;
-}
-
-export const TOKEN_WHERE =
+const TOKEN_WHERE =
   "Pass `--session-token` with the token from your app context, where it " +
   "stands beside your session id; a script you started reads it from " +
   "FLOCK_SESSION_TOKEN in its environment.";
 
-export const TOKEN_NOT_THIS_APPS =
-  "`--session-token` is not a token this app gave a session. Pass the one from your own app context, unchanged.";
-
-/** How far up the tree a named parent is looked for its starter. */
-const MAX_PARENT_DEPTH = 32;
-
-/**
- * Whether `sessionId` is `ancestorId` or was started, at any depth, under
- * it. A session's dispatcher hangs what it starts where the work is: under
- * the session itself, or under an executor that session started.
- */
+/** Validate the whole ancestry, including the part above the claimed ancestor. */
 export function isInSessionTree(
   sessionId: string,
   ancestorId: string,
 ): boolean {
   const graph = useConductorGraphStore.getState();
+  const seen = new Set<string>();
   let current: string | null | undefined = sessionId;
-  for (let depth = 0; current && depth < MAX_PARENT_DEPTH; depth += 1) {
-    if (current === ancestorId) return true;
-    current = graph.getNode(current)?.parentSessionId;
+  while (current) {
+    if (seen.has(current)) return false;
+    seen.add(current);
+    const node: SessionNode | undefined = graph.getNode(current);
+    if (!node) {
+      const chat = useChatSessionStore.getState().getSession(current);
+      return !!chat && seen.has(ancestorId);
+    }
+    if (node.sessionId !== current) return false;
+    current = node.parentSessionId;
   }
-  return false;
+  return seen.has(ancestorId);
 }
-const TOKEN_NONE_FOR_SOME =
-  "A session that was told it starts no other sessions has no token and " +
-  "may not start one.";
 
-/**
- * Resolves the caller of one flockctl spawn.
- *
- * A valid `--session-token` proves the session the call is made for —
- * by the session itself or by a script it handed the token to — and the
- * new session may hang under it or anywhere in its own tree. A call from
- * an agent's shell without one is refused, whichever session it names. Everything
- * else — the operator's terminal, a harness that exports its own actor, a
- * renderer that cannot make tokens — is read as before.
- */
-export async function resolveFlockctlSpawnCaller(args: {
-  actor: string | null | undefined;
-  fromAgent: boolean | undefined;
-  parentSessionId: string | null | undefined;
-  sessionToken: string | null | undefined;
-}): Promise<FlockctlSpawnCaller> {
-  const parent = resolveFlockctlSpawnParent(args);
-  const token = args.sessionToken?.trim() || undefined;
-  if (token) {
-    const proven = await verifySessionToken(token);
-    if (!proven) {
-      throw new CommandError("spawn_not_allowed", TOKEN_NOT_THIS_APPS);
-    }
-    if (parent && !isInSessionTree(parent, proven.sessionId)) {
-      throw new CommandError(
-        "invalid_args",
-        `Session "${parent}" is neither the session this token was given to ("${proven.sessionId}") nor one started under it; a session can only start sessions under itself or under its own executors.`,
-      );
-    }
-    return { actor: proven.sessionId, parentSessionId: parent };
-  }
-  const actor = args.actor?.trim() || undefined;
-  if (!args.fromAgent || actor || !(await sessionTokensAvailable())) {
-    return { actor: parent, parentSessionId: parent };
-  }
-  if (parent) {
-    // The named chat may be the caller with its context compacted away:
-    // its next message carries the context, and so the token, again.
-    resetPersonaHandoff(parent);
+export type FlockctlCaller =
+  | { kind: "operator" }
+  | { kind: "session"; sessionId: string };
+
+export function resolveFlockctlCaller(ctx: CommandContext): FlockctlCaller {
+  const principal = ctx?.principal;
+  if (principal?.kind === "operator") return { kind: "operator" };
+  if (principal?.kind === "agent" && principal.sessionId?.trim())
+    return { kind: "session", sessionId: principal.sessionId };
+  throw new CommandError("unauthorized", TOKEN_WHERE);
+}
+
+export async function resolveFlockctlSpawnCaller(
+  args: CommandContext & {
+    parentSessionId?: string | null;
+  },
+): Promise<{ parentSessionId: string | undefined }> {
+  const parent = args.parentSessionId?.trim() || undefined;
+  if (args.principal?.kind === "internal" && !parent && !args.viaBroker)
+    return { parentSessionId: undefined };
+  const caller = resolveFlockctlCaller(args);
+  if (caller.kind === "operator") return { parentSessionId: parent };
+  if (parent && !isInSessionTree(parent, caller.sessionId)) {
     throw new CommandError(
-      "spawn_not_allowed",
-      `This call names session "${parent}" without proving it comes from it. ${TOKEN_WHERE} If you no longer have it, the app sends that context again with the next message your chat receives. ${TOKEN_NONE_FOR_SOME}`,
+      "invalid_args",
+      "The parent must be the calling session or its descendant.",
     );
   }
-  throw new CommandError(
-    "spawn_not_allowed",
-    `This call comes from an agent's shell and does not say which session makes it, so it is not read as the operator's. ${TOKEN_WHERE} Add \`--parent-session-id\` with your session id when the new session takes on part of your work. ${TOKEN_NONE_FOR_SOME}`,
-  );
-}
-
-/**
- * Who makes a flockctl call that acts on what one session owns: a wave its
- * conductor planned, a session another chat started.
- */
-export type FlockctlCaller =
-  /** No agent mark: the operator's own terminal, or the app itself. */
-  | { kind: "operator" }
-  /** A session: proven by its token, or named by its harness's own actor. */
-  | { kind: "session"; sessionId: string }
-  /** An agent's shell that proved no session. */
-  | { kind: "unproven" }
-  /** A token this app did not give a session. */
-  | { kind: "bad-token" };
-
-/**
- * Reads the caller of an owner-only command the way a spawn's caller is
- * read: a valid `--session-token` proves the session, a harness that exports
- * its own actor names it, and a call with no agent mark is the operator's.
- * The command decides what each caller may do, and words the refusal.
- *
- * The same guardrail as the spawn gate, with the same limit. The mark and
- * the actor come from the CLI, and a token can be read from its session's
- * transcript: this stops an agent that was confused or talked into the
- * call, not a process that sets out to pass as another.
- */
-export async function resolveFlockctlCaller(args: {
-  actor: string | null | undefined;
-  fromAgent: boolean | undefined;
-  sessionToken: string | null | undefined;
-}): Promise<FlockctlCaller> {
-  const token = args.sessionToken?.trim() || undefined;
-  if (token) {
-    const proven = await verifySessionToken(token);
-    return proven
-      ? { kind: "session", sessionId: proven.sessionId }
-      : { kind: "bad-token" };
-  }
-  const actor = args.actor?.trim() || undefined;
-  if (actor) return { kind: "session", sessionId: actor };
-  // Where no session could be told a token, none can be asked for: the call
-  // is read as it was before tokens (`sessionTokensAvailable`).
-  if (!args.fromAgent || !(await sessionTokensAvailable())) {
-    return { kind: "operator" };
-  }
-  return { kind: "unproven" };
+  return { parentSessionId: parent ?? caller.sessionId };
 }
 
 /**
  * Downward-subtree authorization for commands that mutate a chat session's
  * automation or settings (`cron`, `loop`, `goal`, `session configure`):
- * - Operator (no agent mark) may act on any session.
+ * - Verified operator may act on any session.
  * - An agent proven by `--session-token` may act on its own session or any
  *   descendant started under its subtree (never a parent, sibling, or
  *   unrelated chat).
@@ -373,28 +214,13 @@ export async function resolveFlockctlCaller(args: {
  *   decide or ask the operator.
  */
 export async function assertFlockctlCanControlSession(args: {
-  ctx: { actor?: string; fromAgent?: boolean };
-  sessionToken?: string | null;
+  ctx: CommandContext;
   targetSessionId: string;
   actionDescription: string;
 }): Promise<{ kind: "operator" } | { kind: "session"; sessionId: string }> {
-  const caller = await resolveFlockctlCaller({
-    actor: args.ctx.actor,
-    fromAgent: args.ctx.fromAgent,
-    sessionToken: args.sessionToken,
-  });
-  if (caller.kind === "operator") {
-    return caller;
-  }
-  if (caller.kind === "bad-token") {
-    throw new CommandError("session_not_allowed", TOKEN_NOT_THIS_APPS);
-  }
-  if (caller.kind === "unproven") {
-    throw new CommandError(
-      "session_not_allowed",
-      `This call comes from an agent's shell and does not prove which session makes it. ${TOKEN_WHERE}`,
-    );
-  }
+  await args.ctx.recheck?.();
+  const caller = resolveFlockctlCaller(args.ctx);
+  if (caller.kind === "operator") return caller;
   if (!isInSessionTree(args.targetSessionId, caller.sessionId)) {
     throw new CommandError(
       "session_not_allowed",

@@ -113,6 +113,26 @@ describe("queued messages that share a turn", () => {
     expect(isBatchableQueuedMessage(sent("update"))).toBe(true);
   });
 
+  it("audit_fe_18_regression charges sender labels, separators and double-digit counts exactly", () => {
+    const half = sent("a".repeat(30_000));
+    expect(collectQueuedMessageBatch([half, half])).toHaveLength(1);
+    const records = Array.from({ length: 10 }, () =>
+      sent("ok", "y".repeat(120)),
+    );
+    const room =
+      MAX_BATCH_TEXT_LENGTH - queuedMessageBatchSend("s", records).text.length;
+    records[9].payload.text += "a".repeat(room);
+    expect(
+      queuedMessageBatchSend("s", collectQueuedMessageBatch(records)).text
+        .length,
+    ).toBe(MAX_BATCH_TEXT_LENGTH);
+    records[9].payload.text += "x";
+    expect(collectQueuedMessageBatch(records)).toHaveLength(9);
+    expect(
+      collectQueuedMessageBatch([sent("x".repeat(60_001)), half]),
+    ).toHaveLength(1);
+  });
+
   it("stops at the batch bounds and leaves the rest for the next turn", () => {
     const many = Array.from({ length: MAX_BATCHED_MESSAGES + 5 }, (_, index) =>
       sent(`update ${index}`),

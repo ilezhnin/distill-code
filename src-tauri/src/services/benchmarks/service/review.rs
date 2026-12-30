@@ -109,14 +109,20 @@ impl BenchmarkService {
                 "Review needs a score from 0 to 1 and rationale",
             ));
         }
+        self.store.require_unheld(id).await?;
         let mut a = self.store.attempt(id).await?;
         self.store
             .require_current_versions(std::slice::from_ref(&a.version_id))
             .await?;
+        let request = self.store.run_request(&a.run_id).await?;
         self.store
-            .require_independent_run(&self.store.run(&a.run_id).await?.request.request_key)
+            .require_independent_run(&request.request_key)
             .await?;
         let v = self.store.version(&a.version_id).await?;
+        let selector = request.uses_selector_panel(&v.manifest);
+        if selector {
+            runner::require_frozen_answer(&self.store, &a).await?;
+        }
         let visual = matches!(v.manifest.evaluator.kind.as_str(), "javascript" | "browser");
         let rubric = if visual {
             v.manifest.environment["visualRubric"]
@@ -177,6 +183,9 @@ impl BenchmarkService {
                 ));
             }
         }
+        if selector {
+            runner::require_frozen_answer(&self.store, &a).await?;
+        }
         self.store.save_attempt(&a).await?;
         Ok(a)
     }
@@ -200,6 +209,7 @@ impl BenchmarkService {
                 "Rescore the workflow's final attempt, not an intermediate step",
             ));
         }
+        self.store.require_unheld(id).await?;
         let mut a = self.store.attempt(id).await?;
         // An exclusion of its version, or of one that carries it on, keeps
         // the answer out of every result, however clean the current one is.
@@ -218,7 +228,7 @@ impl BenchmarkService {
                 "Only a finished attempt can be rescored",
             ));
         }
-        let request = self.store.run(&a.run_id).await?.request;
+        let request = self.store.run_request(&a.run_id).await?;
         self.store
             .require_independent_run(&request.request_key)
             .await?;
@@ -236,7 +246,20 @@ impl BenchmarkService {
         // An answer recorded with the broken streams of a reconnect in front
         // of it is read again from its sealed turn, and evaluated as the
         // model gave it. Nothing is saved unless the evaluation is.
-        if v.manifest.evaluator.kind != repository::EVALUATOR {
+        let selector = request.uses_selector_panel(&v.manifest);
+        if request.judge_policy.is_some()
+            && v.id != a.version_id
+            && (selector
+                || request.uses_selector_panel(&self.store.version(&a.version_id).await?.manifest))
+        {
+            return Err(BenchmarkError::new(
+                "selection_changed",
+                "A frozen measurement cannot change published versions during judging",
+            ));
+        }
+        if selector {
+            runner::require_frozen_answer(&self.store, &a).await?;
+        } else if v.manifest.evaluator.kind != repository::EVALUATOR {
             if let Some(answer) = runner::reconnect::rebuilt_answer(
                 &self.store.root,
                 &a,
@@ -275,7 +298,6 @@ impl BenchmarkService {
                     "A human review overrides the judge panel",
                 ));
             }
-            let selector = request.uses_selector_panel(&v.manifest);
             if selector && analysis::score(&a).is_some() {
                 return Err(BenchmarkError::new(
                     "validation",
@@ -291,6 +313,10 @@ impl BenchmarkService {
             {
                 Ok(judged) => judged,
                 Err(error) => {
+                    if selector {
+                        let latest = self.store.attempt(id).await?;
+                        runner::require_frozen_answer(&self.store, &latest).await?;
+                    }
                     let error = runner::diagnostics::record(
                         &self.store,
                         &diagnostic_identity,
@@ -305,6 +331,9 @@ impl BenchmarkService {
                     // pre-call copy, and report the original typed error.
                     let recorded = async {
                         let mut latest = self.store.attempt(id).await?;
+                        if selector {
+                            runner::require_frozen_answer(&self.store, &latest).await?;
+                        }
                         latest.reason = Some(runner::judge_error_reason(&error));
                         self.store.save_attempt(&latest).await
                     }
@@ -341,6 +370,9 @@ impl BenchmarkService {
             }
             a.outcome = Some(e.verdict.clone());
             a.evaluations.push(e);
+        }
+        if selector {
+            runner::require_frozen_answer(&self.store, &a).await?;
         }
         self.store.save_attempt(&a).await?;
         Ok(a)

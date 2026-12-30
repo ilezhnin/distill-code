@@ -244,6 +244,37 @@ describe("item settings", () => {
     );
   });
 
+  it("audit_fe_09_regression uses the normalized title and preserves an edit made while saving", async () => {
+    const save = pending();
+    let current = live;
+    mockAction.mockImplementation(async ({ actionId }) =>
+      actionId === "list"
+        ? items
+        : actionId === "read"
+          ? current
+          : save.promise,
+    );
+    draw("x");
+    fireEvent.change(await screen.findByDisplayValue("Local"), {
+      target: { value: "B" },
+    });
+    fireEvent.click(button("Run Save"));
+    await waitFor(() => expect(calls("save")).toHaveLength(1));
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), {
+      target: { value: "Later" },
+    });
+    current = { ...live, title: "C" };
+    await act(async () => save.finish(null));
+    await screen.findByDisplayValue("C");
+    fireEvent.click(button("Run Save"));
+    await waitFor(() =>
+      expect(calls("save")[1]?.args).toMatchObject({
+        title: "C",
+        notes: "Later",
+      }),
+    );
+  });
+
   it("protects edits during delayed reads and rejects stale replies for another item", async () => {
     const first = pending(),
       second = pending();
@@ -269,7 +300,7 @@ describe("item settings", () => {
     expect(button("Run Save")).toBeEnabled();
   });
 
-  it("blocks writes after a failed read and retries without replacing typed values", async () => {
+  it("audit_fe_09_control blocks writes after a failed read and retries without replacing typed values", async () => {
     mockAction
       .mockResolvedValueOnce(items)
       .mockRejectedValueOnce("Read refused");
@@ -281,8 +312,15 @@ describe("item settings", () => {
     });
     fireEvent.click(button("Try again"));
     await screen.findByDisplayValue("Local");
+    mockAction.mockRejectedValueOnce("Save refused");
     fireEvent.click(button("Run Save"));
     await waitFor(() => expect(calls("save")[0].args?.notes).toBe("   "));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Save refused");
+    const notes = screen.getByRole("textbox", { name: "Notes" });
+    expect(notes).toHaveValue("   ");
+    fireEvent.change(notes, { target: { value: "Revised" } });
+    fireEvent.click(button("Run Save"));
+    await waitFor(() => expect(calls("save")[1].args?.notes).toBe("Revised"));
   });
 
   it("filters single files and preserves the path on cancel or picker failure", async () => {

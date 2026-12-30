@@ -35,6 +35,9 @@ mod votes;
 mod waiting;
 
 pub use self::discovery::*;
+pub(in crate::services::benchmarks) use self::selector_judging::{
+    legacy_hold, require_frozen_answer, EVIDENCE_WAIT, HELD,
+};
 pub(in crate::services::benchmarks) use self::waiting::*;
 pub(crate) use self::{documents::*, seating::*, votes::*};
 pub(super) use self::{listings::*, panel::*};

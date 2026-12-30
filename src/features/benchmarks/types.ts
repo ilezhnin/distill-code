@@ -113,7 +113,7 @@ export interface BenchmarkDefinition {
 }
 /**
  * The listed part of a manifest, under the same paths, so a full manifest
- * reads as one too. Of the environment only `authoredBy`, the seats of
+ * reads as one too. Of the environment only `authoredBy`, `judgeSamples`, the seats of
  * `judgePanel.judges` (provider, model, effort), `splitGroup` and
  * `generator.family` are listed; fetch the version for anything else.
  */

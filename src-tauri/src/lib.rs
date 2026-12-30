@@ -107,6 +107,64 @@ pub fn run_helper_if_requested() -> Option<i32> {
         .or_else(services::computer_use::run_proxy_if_requested)
 }
 
+#[cfg(feature = "flockctl")]
+#[tauri::command]
+async fn flockctl_session_grant(
+    app: tauri::AppHandle,
+    session_id: String,
+) -> Result<serde_json::Value, String> {
+    let host = app
+        .state::<services::agent_host::AgentHost>()
+        .get_or_start(&app)
+        .await?;
+    let token = host.flockctl_session_grant(&session_id).await?;
+    Ok(serde_json::json!({"sessionToken":token}))
+}
+
+#[cfg(feature = "flockctl")]
+#[tauri::command]
+fn flockctl_check_request(
+    app: tauri::AppHandle,
+    request_id: String,
+    command: String,
+    args: serde_json::Value,
+    principal: serde_json::Value,
+) -> Result<(), String> {
+    let (verified, group, body) = tauri_plugin_flockctl::checked_request(&app, &request_id)?;
+    if group != command || body != args || serde_json::json!(verified) != principal {
+        return Err("Broker request does not match its authenticated sender.".into());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "flockctl")]
+#[tauri::command]
+async fn flockctl_set_computer_use(
+    app: tauri::AppHandle,
+    request_id: String,
+    session_id: String,
+    enabled: bool,
+) -> Result<bool, String> {
+    let host = app
+        .state::<services::agent_host::AgentHost>()
+        .get_or_start(&app)
+        .await?;
+    let (principal, command, args) = tauri_plugin_flockctl::checked_request(&app, &request_id)?;
+    if command != "sessions"
+        || args["action"] != "configure"
+        || args["session_id"].as_str().map(str::trim) != Some(session_id.as_str())
+        || args["computer_use"] != if enabled { "on" } else { "off" }
+    {
+        return Err("Computer use change does not match the request.".into());
+    }
+    host.flockctl_set_computer_use(
+        &session_id,
+        enabled,
+        matches!(principal, tauri_plugin_flockctl::Principal::Agent { .. }),
+    )
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     install_panic_logging_hook();
@@ -450,6 +508,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature="flockctl")]
+            flockctl_session_grant,
+            #[cfg(feature="flockctl")]
+            flockctl_check_request,
+            #[cfg(feature="flockctl")]
+            flockctl_set_computer_use,
+            commands::plugins::plugin_sidebar_start,
             commands::plugins::plugin_list,
             commands::plugins::plugin_decoration_state,
             commands::plugins::plugin_decoration_pack,
@@ -667,12 +732,15 @@ pub fn run() {
             commands::project_store::write_project_document,
             commands::project_store::list_project_documents,
             commands::project_store::write_project_run_closeout,
+            commands::system::open_local_file_checked,
             commands::system::read_text_file,
             commands::system::stat_file,
             commands::terminal::start_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,
             commands::terminal::stop_terminal,
+            commands::cron::cron_approve_command,
+            commands::cron::cron_command_approved,
             commands::cron::cron_run_command,
             commands::cron::cron_cancel_run,
             commands::agent_skills::list_agent_skills,

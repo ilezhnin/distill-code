@@ -19,6 +19,7 @@ import {
   isConductorGraphHydrated,
   whenConductorGraphHydrated,
 } from "@/features/conductor/conductorGraphStore";
+import { usePluginStore } from "@/features/plugins/stores/pluginStore";
 
 import { detectMemoryFenceCandidates } from "./lib/memoryAgentScan";
 import { messageIdSet } from "./lib/transcriptScan";
@@ -75,12 +76,8 @@ function takeFirstScan(sessionId: string): boolean {
 /**
  * Arms the deep pass again for every session.
  *
- * Called when writing is switched back on, and that is the whole reason it
- * is not test-only any more: while the switch was off nothing was scanned
- * and nothing was tombstoned, so the fences agents wrote during the pause
- * are still sitting in their transcripts — but by now they are usually
- * further back than `MEMORY_SCAN_TAIL` reaches. Re-arming the deep pass is
- * what makes the pause a delay rather than a loss.
+ * Fences left unread while writing was off or history ownership was
+ * unknown may already be further back than `MEMORY_SCAN_TAIL` reaches.
  */
 export function resetMemoryDeepScan(): void {
   deeplyScanned.clear();
@@ -102,6 +99,8 @@ function drainMemoryFences(): void {
   // operator's own chat, so a worker whose node is still on disk would have
   // its fence honoured.
   if (!isConductorGraphHydrated()) return;
+  // Unknown history ownership must not consume a scan or dismiss a fence.
+  if (usePluginStore.getState().loadState !== "ready") return;
   if (draining) return;
   draining = true;
   try {
@@ -190,14 +189,16 @@ export function useMemoryAgentSync(): void {
         drainMemoryFences();
       },
     );
-    // The catch-up. Subscribed rather than wired into the switch itself so
-    // it runs wherever the switch is flipped from, and re-armed on any
-    // preference change while writing is on — an extra deep pass costs one
-    // scan, a missed one costs the operator a memory.
-    const stopWatchingPreferences = subscribeToMemoryPreferenceChanges(() => {
-      if (!getMemoryPreferences().write) return;
+    function catchUp() {
       resetMemoryDeepScan();
       drainMemoryFences();
+    }
+    const stopWatchingPreferences = subscribeToMemoryPreferenceChanges(() => {
+      if (getMemoryPreferences().write) catchUp();
+    });
+    const stopWatchingPlugins = usePluginStore.subscribe((state, previous) => {
+      if (state.loadState === "ready" && previous.loadState !== "ready")
+        catchUp();
     });
     const stopWatchingHydration = useMemoryStore.subscribe(
       (state, previous) => {
@@ -208,6 +209,7 @@ export function useMemoryAgentSync(): void {
     return () => {
       stopWatchingMessages();
       stopWatchingPreferences();
+      stopWatchingPlugins();
       stopWatchingHydration();
     };
   }, []);

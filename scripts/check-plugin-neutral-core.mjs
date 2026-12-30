@@ -51,41 +51,58 @@ const STRING =
 const IDENTIFIER_LIKE = /^[A-Za-z0-9_.:\-/${}]+$/;
 
 /** `source` without its comments, line for line. */
-export function withoutComments(source) {
-  let out = "";
+export function withoutComments(source, onExpression) {
   let index = 0;
-  let quote = null;
-  while (index < source.length) {
-    const char = source[index];
-    const next = source[index + 1];
-    if (quote) {
-      out += char;
-      if (char === "\\") {
-        out += next ?? "";
-        index += 2;
-        continue;
+  let line = 0;
+  function code(nested = false) {
+    let out = "";
+    let depth = 0;
+    let quote = null;
+    while (index < source.length) {
+      const char = source[index++];
+      if (char === "\n") line++;
+      const next = source[index];
+      if (quote) {
+        if (onExpression && quote === "`" && char === "$" && next === "{") {
+          index++;
+          const start = line;
+          const expression = code(true);
+          // Scan the executable part separately. Keep simple substitutions
+          // intact for the exact legacy identifier allowlist.
+          onExpression(expression, start);
+          const body = IDENTIFIER_LIKE.test(expression)
+            ? expression
+            : expression.replace(/[^\n]/g, "");
+          out += `\${${body}}`;
+        } else {
+          out += char;
+          if (char === "\\") {
+            if (next === "\n") line++;
+            out += source[index++] ?? "";
+          } else if (char === quote || (char === "\n" && quote !== "`"))
+            quote = null;
+        }
+      } else if (char === '"' || char === "'" || char === "`") {
+        quote = char;
+        out += char;
+      } else if (char === "/" && next === "/") {
+        while (index < source.length && source[index] !== "\n") index++;
+      } else if (char === "/" && next === "*") {
+        const end = source.indexOf("*/", index + 1);
+        const stop = end === -1 ? source.length : end + 2;
+        const breaks = source.slice(index, stop).replace(/[^\n]/g, "");
+        out += breaks;
+        line += breaks.length;
+        index = stop;
+      } else {
+        if (nested && char === "}" && depth-- === 0) break;
+        if (char === "{") depth++;
+        out += char;
       }
-      if (char === quote || (char === "\n" && quote !== "`")) quote = null;
-      index += 1;
-      continue;
     }
-    if (char === '"' || char === "'" || char === "`") {
-      quote = char;
-      out += char;
-      index += 1;
-    } else if (char === "/" && next === "/") {
-      while (index < source.length && source[index] !== "\n") index += 1;
-    } else if (char === "/" && next === "*") {
-      const end = source.indexOf("*/", index + 2);
-      const stop = end === -1 ? source.length : end + 2;
-      out += source.slice(index, stop).replace(/[^\n]/g, "");
-      index = stop;
-    } else {
-      out += char;
-      index += 1;
-    }
+    return out;
   }
-  return out;
+  return code();
 }
 
 /** A Rust file up to the test module that ends it. */
@@ -100,31 +117,37 @@ function withoutRustTests(source) {
 export function findingsIn(path, source) {
   const key = path.split(sep).join("/");
   const allowed = LEGACY_STORED_MESSAGES[key] ?? [];
-  let code = source;
-  if (key.endsWith(".rs")) code = withoutRustTests(code);
-  if (!key.endsWith(".json")) code = withoutComments(code);
   const findings = [];
-  code.split("\n").forEach((line, index) => {
-    const quoted = [];
-    for (const match of line.matchAll(STRING)) {
-      const literal = match[1] ?? match[2] ?? match[3] ?? "";
-      quoted.push(match[0]);
-      const named =
-        (IDENTIFIER_LIKE.test(literal) && NAME.test(literal)) ||
-        PRODUCT.test(literal);
-      if (named && !allowed.includes(literal)) {
-        findings.push({ path: key, line: index + 1, text: literal });
+  function scan(text, offset = 0) {
+    text.split("\n").forEach((line, index) => {
+      const quoted = [];
+      for (const match of line.matchAll(STRING)) {
+        const literal = match[1] ?? match[2] ?? match[3] ?? "";
+        quoted.push(match[0]);
+        const named =
+          (IDENTIFIER_LIKE.test(literal) && NAME.test(literal)) ||
+          PRODUCT.test(literal);
+        if (named && !allowed.includes(literal)) {
+          findings.push({ path: key, line: offset + index + 1, text: literal });
+        }
       }
-    }
-    const bare = quoted.reduce(
-      (rest, literal) => rest.replace(literal, ""),
-      line,
-    );
-    const product = PRODUCT.exec(bare);
-    if (product) {
-      findings.push({ path: key, line: index + 1, text: product[0] });
-    }
-  });
+      const bare = quoted.reduce(
+        (rest, literal) => rest.replace(literal, ""),
+        line,
+      );
+      const product = PRODUCT.exec(bare);
+      if (product) {
+        findings.push({
+          path: key,
+          line: offset + index + 1,
+          text: product[0],
+        });
+      }
+    });
+  }
+  if (key.endsWith(".rs")) scan(withoutComments(withoutRustTests(source)));
+  else if (key.endsWith(".json")) scan(source);
+  else scan(withoutComments(source, scan));
   return findings;
 }
 

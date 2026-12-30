@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const skipWaveStepSchema = z
@@ -19,7 +19,6 @@ const skipWaveStepSchema = z
       .describe(
         "The step to skip, 1-based as `flockctl wave list` numbers them.",
       ),
-    session_token: sessionTokenField("the chat that conducts this wave"),
   })
   .strict();
 
@@ -46,12 +45,7 @@ Result:
   execute: async (args, ctx) => {
     const { requireWaveForChange, skipWaveStep, waveCommandCaller } =
       await import("../runtime/waves");
-    const wave = await requireWaveForChange(
-      args.wave_id,
-      "skip",
-      ctx,
-      args.session_token,
-    );
+    const wave = await requireWaveForChange(args.wave_id, "skip", ctx);
     skipWaveStep(wave, args.step, waveCommandCaller(ctx));
     return { ok: true, wave_id: wave.waveId, step: args.step };
   },

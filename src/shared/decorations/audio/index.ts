@@ -52,6 +52,7 @@ export function createCompletionAudio() {
     const silent = { ordinary: null, decorationCue: null };
     if (sound === SILENT_NOTIFICATION_SOUND) return silent;
     const state = getDecorationState();
+    if (state.pendingMute) return silent;
     if (
       state.resuming &&
       state.active?.controls.soundEnabled &&

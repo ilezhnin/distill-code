@@ -57,6 +57,7 @@ import { modelDisplayName, providerVendor } from "../lib/benchmarkLabels";
 import {
   hasOptionalPanel,
   plannedTurns,
+  usePreviewGuard,
   REQUIRED_REPETITIONS,
   runWindowCloses,
   runWindowOpen,
@@ -342,7 +343,7 @@ export function BenchmarkModelRunDialog({
     configurations,
     repetitions: REQUIRED_REPETITIONS,
     timeoutSeconds: runTimeLimitSeconds(versions),
-    maxExecutions: Math.max(1, plannedTurns(versions) * REQUIRED_REPETITIONS),
+    maxExecutions: Math.max(1, plannedTurns(versions, 1, REQUIRED_REPETITIONS)),
     preview: false,
     ...(frozen && versions.some(hasOptionalPanel)
       ? { judgePolicy: "frozen_when_declared" }
@@ -379,16 +380,12 @@ export function BenchmarkModelRunDialog({
   }, [run.data, configuration, eligible]);
   // Before a run, the plan names the order: the request key seeds it, and
   // leaving a test out never reorders the rest.
+  const orderingRequest = requestFor(eligible, listed);
   const plan = useQuery({
-    queryKey: [
-      "benchmark-model-run-order",
-      requestKey,
-      frozen,
-      listed.map((entry) => entry.id),
-      eligible.map((version) => version.id),
-    ],
-    queryFn: () => benchmarkApi.previewRun(requestFor(eligible, listed)),
+    queryKey: ["benchmark-model-run-order", orderingRequest],
+    queryFn: () => benchmarkApi.previewRun(orderingRequest),
     enabled:
+      Number.isFinite(orderingRequest.maxExecutions) &&
       listed.length > 0 &&
       eligible.length > 0 &&
       mine.length === 0 &&
@@ -592,7 +589,11 @@ export function BenchmarkModelRunDialog({
       ? []
       : runConfigurations
           .filter((entry) =>
-            stalePin(entry, inventory.data as InventoryModel[]),
+            // A quota handoff keeps the planned profile but changes the account.
+            stalePin(
+              { ...entry, accountId: configuration.accountId },
+              inventory.data as InventoryModel[],
+            ),
           )
           .map((entry) => entry.executionProfile),
   );
@@ -623,7 +624,11 @@ export function BenchmarkModelRunDialog({
   const policyCheckMissing = inventoryFailure?.includes(
     "Linux text policy proof",
   );
+  const fastHistory =
+    configuration.fastMode ||
+    run.data?.request.configurations.some((c) => c.fastMode);
   const dispatchBlocked =
+    fastHistory ||
     countsUnavailable ||
     inventory.data == null ||
     inventory.error != null ||
@@ -661,7 +666,8 @@ export function BenchmarkModelRunDialog({
   // board owes it.
   const chosenByDefault = (versionId: string) =>
     overrides.get(versionId) ?? !measuredOnBoard.has(versionId);
-  const locked = countsUnavailable || (runActive && !over);
+  const [busy, setBusy] = useState(false);
+  const locked = busy || countsUnavailable || (runActive && !over);
   const isChecked = (versionId: string) => {
     if (!following) return chosenByDefault(versionId);
     if (inRunIds.has(versionId)) return true;
@@ -807,7 +813,6 @@ export function BenchmarkModelRunDialog({
     if (runningId && followProgress.current)
       rows.current.get(runningId)?.scrollIntoView?.({ block: "nearest" });
   }, [runningId]);
-  const [busy, setBusy] = useState(false);
   const [renewingPolicy, setRenewingPolicy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const providerId = configuration.providerId;
@@ -835,19 +840,45 @@ export function BenchmarkModelRunDialog({
     policyRenewalStarted.current = true;
     void renewPolicy();
   }, [policyCheckMissing, busy, renewPolicy]);
+  const tests = ordered.filter((version) => isChecked(version.id));
+  const startPlan = (versions: BenchmarkVersionSummary[]) => {
+    const configurations = configurationsFor(versions);
+    if (!configurations || !versions.length) return null;
+    const request = requestFor(versions, configurations);
+    return Number.isFinite(request.maxExecutions) ? request : null;
+  };
+  const selectedPlan = startPlan(tests);
+  const allPlan = startPlan(ordered);
+  const guardPreview = usePreviewGuard(
+    JSON.stringify([
+      selectedPlan,
+      allPlan,
+      ordered.map((v) => v.contentHash),
+      dispatchBlocked,
+      runId,
+      run.data?.revision,
+      activeRunId,
+      complete,
+      finishing,
+      runActive,
+    ]),
+  );
   const start = async (all = false) => {
-    if (dispatchBlocked) return;
-    // The checked tests in list order, so the plan order stays the queue.
-    const tests = ordered.filter(
-      (version) => isChecked(version.id) || (all && eligible.includes(version)),
-    );
-    const configurations = configurationsFor(tests);
-    if (!configurations || tests.length === 0) return;
+    const request = all ? allPlan : selectedPlan;
+    if (busy || dispatchBlocked || !request) return;
+    const current = guardPreview();
     setBusy(true);
     setError(null);
-    const request = requestFor(tests, configurations);
     try {
       const check = await benchmarkApi.previewRun(request);
+      if (
+        !current() ||
+        request.timeoutSeconds !== runTimeLimitSeconds(all ? ordered : tests) ||
+        (check.valid && check.executionCount > request.maxExecutions)
+      ) {
+        setError(t("run.planChanged"));
+        return;
+      }
       if (!check.valid) {
         setError(check.issues.join("\n"));
         return;
@@ -978,6 +1009,16 @@ export function BenchmarkModelRunDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          {fastHistory ? (
+            <BenchmarkAlert tone="warning">
+              {t("run.fastHistory")}
+            </BenchmarkAlert>
+          ) : null}
+          {!Number.isFinite(orderingRequest.maxExecutions) ? (
+            <BenchmarkAlert tone="warning">
+              {t("run.invalidPlan")}
+            </BenchmarkAlert>
+          ) : null}
           {failedRead ? (
             <BenchmarkAlert>
               <p>{benchmarkErrorMessage(failedRead.error)}</p>
@@ -1061,33 +1102,34 @@ export function BenchmarkModelRunDialog({
           ) : null}
           {/* Each profile the checked tests need and today's inventory
               cannot run says why; Start waits for it. */}
-          {profilesOf(chosen).map((profile) => {
-            const resolution = resolutions?.get(profile);
-            if (!resolution || !("issue" in resolution)) return null;
-            if (
-              resolution.issue === "unavailable" &&
-              resolution.reason === inventoryFailure
-            )
-              return null;
-            const model =
-              profile === "protected_repository"
-                ? t("modelRun.repositoryProfile", { model: name })
-                : name;
-            return (
-              <BenchmarkAlert key={profile} tone="warning">
-                {resolution.issue === "unavailable"
-                  ? (resolution.reason ?? t("states.unsupported"))
-                  : t(
-                      resolution.issue === "missing"
-                        ? "run.catchUpMissing"
-                        : resolution.issue === "variantMissing"
-                          ? "run.catchUpVariantMissing"
-                          : "run.catchUpChanged",
-                      { model },
-                    )}
-              </BenchmarkAlert>
-            );
-          })}
+          {!fastHistory &&
+            profilesOf(chosen).map((profile) => {
+              const resolution = resolutions?.get(profile);
+              if (!resolution || !("issue" in resolution)) return null;
+              if (
+                resolution.issue === "unavailable" &&
+                resolution.reason === inventoryFailure
+              )
+                return null;
+              const model =
+                profile === "protected_repository"
+                  ? t("modelRun.repositoryProfile", { model: name })
+                  : name;
+              return (
+                <BenchmarkAlert key={profile} tone="warning">
+                  {resolution.issue === "unavailable"
+                    ? (resolution.reason ?? t("states.unsupported"))
+                    : t(
+                        resolution.issue === "missing"
+                          ? "run.catchUpMissing"
+                          : resolution.issue === "variantMissing"
+                            ? "run.catchUpVariantMissing"
+                            : "run.catchUpChanged",
+                        { model },
+                      )}
+                </BenchmarkAlert>
+              );
+            })}
           <dl
             aria-label={t("modelRun.summary")}
             className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-md border border-border p-4"
@@ -1441,9 +1483,7 @@ export function BenchmarkModelRunDialog({
                   disabled={
                     busy ||
                     dispatchBlocked ||
-                    (finishing
-                      ? joiningFor(missing) == null
-                      : !configurationsFor(eligible))
+                    (finishing ? joiningFor(missing) == null : !allPlan)
                   }
                   onClick={() => void (finishing ? finish(true) : start(true))}
                 >
@@ -1468,12 +1508,7 @@ export function BenchmarkModelRunDialog({
                 <Button
                   type="button"
                   variant="primary"
-                  disabled={
-                    busy ||
-                    dispatchBlocked ||
-                    !configurationsFor(chosen) ||
-                    chosen.length === 0
-                  }
+                  disabled={busy || dispatchBlocked || !selectedPlan}
                   onClick={() => void start()}
                 >
                   {t("modelRun.start")}

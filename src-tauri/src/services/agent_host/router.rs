@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use options::Speed;
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
@@ -458,8 +458,8 @@ struct RunState {
     configuration_changes: Vec<ReportedSelection>,
     changes_truncated: bool,
     /// When the renderer's prompt of this turn reached the host (see
-    /// `frontend::ARRIVALS`); `None` for a turn the host started itself or a
-    /// steered one. A Stop that arrived earlier was not pressed for this turn.
+    /// `frontend::ARRIVALS`); `None` for a turn the host started itself.
+    /// A Stop that arrived earlier was not pressed for this turn.
     arrival: Option<u64>,
 }
 
@@ -489,12 +489,6 @@ struct RecordedPrompt {
     run_id: String,
     event_ids: Vec<i64>,
     undo: SessionTouchUndo,
-}
-
-struct QueuedPrompt {
-    prompt: Value,
-    meta: Value,
-    ids: TurnIds,
 }
 
 /// A model id with an effort tier folded in, read back as the two values a
@@ -559,8 +553,7 @@ struct Selection {
 /// Why a close waits for ordinary chats.
 pub const CHATS_ACTIVE: &str = "Wait for active chats to finish or stop them before closing Flock.";
 
-/// Turns a close would cut among `sessions`: ordinary chats loading, running
-/// or with prompts queued, and owned (benchmark) sessions likewise.
+/// Count loading and running chats separately from owned sessions.
 fn active_turns<'a>(sessions: impl Iterator<Item = &'a SessionRuntime>) -> (usize, usize) {
     sessions
         .filter(|runtime| runtime.has_pending_chat_work())
@@ -573,7 +566,31 @@ fn active_turns<'a>(sessions: impl Iterator<Item = &'a SessionRuntime>) -> (usiz
         })
 }
 
+/// Only the live attachment owns its tool channels. Never copy them into
+/// a snapshot or a new bridge generation.
+#[derive(Default)]
+struct SessionGrants {
+    trello: Option<flock_trello::Launch>,
+    #[cfg(feature = "flockctl")]
+    flockctl: Option<SessionGrant>,
+}
+
+#[cfg(feature = "flockctl")]
+struct SessionGrant {
+    app: tauri::AppHandle,
+    session: String,
+    attachment: String,
+}
+
+#[cfg(feature = "flockctl")]
+impl Drop for SessionGrant {
+    fn drop(&mut self) {
+        tauri_plugin_flockctl::revoke_session_grant(&self.app, &self.session);
+    }
+}
+
 pub struct SessionRuntime {
+    grants: SessionGrants,
     /// The harness and the bridge's own id for this session. Once the runtime
     /// is in a [`SessionTable`] they only change through the table, which
     /// finds a chat by them for every update a bridge streams.
@@ -591,7 +608,6 @@ pub struct SessionRuntime {
     /// The context window as the bridge last counted it, for the compaction
     /// updates that pass (see [`super::context_meter`]).
     context: super::context_meter::ContextMeter,
-    steer_queue: VecDeque<QueuedPrompt>,
     native_steers: Vec<steering::PendingSteer>,
     /// `{ modes, models, configOptions }` as last reported by the bridge.
     snapshot: Value,
@@ -604,13 +620,20 @@ pub struct SessionRuntime {
     available_commands: Option<Arc<Value>>,
     /// When the chat was last used: attached or opened, a turn ending, a
     /// setting written, an update of its transcript arriving. What
-    /// [`Inner::session_is_evictable`] measures an idle chat by. A running or
-    /// queued turn keeps the chat regardless, so a turn only has to count when
+    /// [`Inner::session_is_evictable`] measures an idle chat by. A running
+    /// turn keeps the chat regardless, so a turn only has to count when
     /// it ends.
     last_active: std::time::Instant,
 }
 
 impl SessionRuntime {
+    fn serves(&self, record: &SessionRecord, generation: u64) -> bool {
+        !self.loading
+            && self.generation == generation
+            && self.harness == record.harness
+            && self.account_id == record.account_id
+    }
+
     fn route_key(&self) -> String {
         let key = account_route_key(&self.harness, self.account_id.as_deref());
         self.execution_profile.as_ref().map_or_else(
@@ -654,7 +677,7 @@ impl SessionRuntime {
     }
 
     fn has_pending_chat_work(&self) -> bool {
-        self.loading || self.active_run_id().is_some() || !self.steer_queue.is_empty()
+        self.loading || self.active_run_id().is_some()
     }
 
     #[cfg(windows)]
@@ -669,26 +692,13 @@ impl SessionRuntime {
         self.execution_profile.is_none() && self.harness != "kimi-acp"
     }
 
-    /// Forget the messages steered into the running turn, and report how many
-    /// there were. A queued steer is only persisted and echoed when it is
-    /// actually sent, so a sequence the user stopped — or one the bridge cut
-    /// short with an error — must drop them instead of starting fresh turns
-    /// nobody asked for and recording them as sent.
-    fn drop_queued_steers(&mut self) -> usize {
-        let dropped = self.steer_queue.len();
-        self.steer_queue.clear();
-        dropped
-    }
-
-    /// Stop means stop: the messages steered into the turn being cancelled
-    /// are not started as turns of their own once it returns, and a reply the
-    /// agent continued on its own ends here. Reports the steers dropped and
-    /// the closing update for the reply the host has to settle itself.
+    /// Cancellation stops background replies and clears native echo
+    /// tracking. All unsent input stays in the renderer.
     fn stop(&mut self, session_id: &str) -> (usize, Option<Value>) {
         let ended_background = self.background.finish(session_id);
         self.background.cancel();
         self.native_steers.clear();
-        (self.drop_queued_steers(), ended_background)
+        (0, ended_background)
     }
 }
 
@@ -826,6 +836,13 @@ impl SessionTable {
     }
 
     fn remove(&mut self, session_id: &str) -> Option<SessionRuntime> {
+        let mut runtime = self.take_for_move(session_id)?;
+        runtime.grants = SessionGrants::default();
+        Some(runtime)
+    }
+
+    // A failed move restores the same attachment, including its grants.
+    fn take_for_move(&mut self, session_id: &str) -> Option<SessionRuntime> {
         let runtime = self.runtimes.remove(session_id)?;
         let Some(bridge_ids) = self.by_bridge.get_mut(&runtime.route_key()) else {
             return Some(runtime);
@@ -1017,8 +1034,7 @@ impl AgentHost {
         self.active_chat_count().await > 0
     }
 
-    /// Ordinary chats a close would cut: loading, running, or with steers
-    /// queued. The close asks the operator before stopping them.
+    /// Ask the operator before stopping loading or running chats.
     pub async fn active_chat_count(&self) -> usize {
         let Some(inner) = self.inner.lock().await.clone() else {
             return 0;

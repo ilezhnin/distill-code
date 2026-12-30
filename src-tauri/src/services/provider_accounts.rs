@@ -632,12 +632,16 @@ pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     result.map_err(|error| format!("Cannot save provider account: {error}"))
 }
 
-fn write_store(root: &Path, snapshot: &ProviderAccountsSnapshot) -> Result<(), String> {
+fn prepare_store(root: &Path) -> Result<PathBuf, String> {
     let dir = store_dir(root)?;
     fs::create_dir_all(&dir)
         .map_err(|error| format!("Cannot create provider account store: {error}"))?;
     protect_directory(&dir)?;
-    let path = dir.join("index.json");
+    Ok(dir)
+}
+
+fn write_store(root: &Path, snapshot: &ProviderAccountsSnapshot) -> Result<(), String> {
+    let path = prepare_store(root)?.join("index.json");
     flock_root::reject_document_links(root, &path)?;
     let bytes = serde_json::to_vec_pretty(&StoreDocument {
         schema_version: 2,
@@ -762,11 +766,8 @@ fn clean_secret(key: &str) -> Result<&str, String> {
     Ok(key)
 }
 
-fn write_api_key(root: &Path, account: &ProviderAccount, key: &str) -> Result<(), String> {
-    let key = clean_secret(key)?;
-    prepare_home(root, account)?;
-    let protected = protect_secret(key.as_bytes())?;
-    atomic_write(&secret_path(root, account)?, &protected)
+fn protected_key(key: &str) -> Result<Vec<u8>, String> {
+    protect_secret(clean_secret(key)?.as_bytes())
 }
 
 fn read_api_key(root: &Path, account: &ProviderAccount) -> Result<String, String> {
@@ -1051,22 +1052,42 @@ fn add_account_at(
         created_at: now,
         updated_at: now,
     };
-    if auth_method == AuthMethod::ApiKey {
-        write_api_key(
-            root,
-            &account,
+    let _change = begin_account_change(&account.id)?;
+    let key = if auth_method == AuthMethod::ApiKey {
+        Some(protected_key(
             api_key.as_deref().ok_or("An API key is required")?,
-        )?;
+        )?)
     } else {
-        prepare_home(root, &account)?;
-    }
+        None
+    };
+    // Reserve the new identity exclusively. Until the index commits no
+    // reader can discover it, and cleanup can only touch our new home.
+    prepare_store(root)?;
+    let dir = account_dir(root, &account)?;
+    fs::create_dir(&dir).map_err(|e| format!("Cannot create account directory: {e}"))?;
     snapshot.accounts.push(account.clone());
     snapshot
         .defaults
         .entry(account.provider_id.clone())
         .or_insert_with(|| account.id.clone());
-    write_store(root, &snapshot)?;
+    let added = (|| {
+        prepare_home(root, &account)?;
+        if let Some(bytes) = key {
+            atomic_write(&secret_path(root, &account)?, &bytes)?;
+        }
+        write_store(root, &snapshot)
+    })();
+    if let Err(error) = added {
+        return Err(rollback_error(error, fs::remove_dir_all(&dir)));
+    }
     Ok(account)
+}
+
+fn rollback_error(error: String, cleanup: std::io::Result<()>) -> String {
+    match cleanup {
+        Ok(()) => error,
+        Err(e) => format!("{error}; could not remove staged account material: {e}"),
+    }
 }
 
 pub fn update_account(
@@ -1077,7 +1098,17 @@ pub fn update_account(
 ) -> Result<ProviderAccount, String> {
     let root = flock_root::app_root(app)?;
     let _guard = store_lock()?;
-    let mut snapshot = read_store(&root)?;
+    update_account_at(&root, account_id, label, api_key)
+}
+
+fn update_account_at(
+    root: &Path,
+    account_id: &str,
+    label: Option<String>,
+    api_key: Option<String>,
+) -> Result<ProviderAccount, String> {
+    let previous = read_store(root)?;
+    let mut snapshot = previous.clone();
     let account = snapshot
         .accounts
         .iter_mut()
@@ -1086,16 +1117,45 @@ pub fn update_account(
     if let Some(label) = label {
         account.label = clean_label(label)?;
     }
-    if let Some(key) = api_key {
-        if account.auth_method != AuthMethod::ApiKey {
-            return Err("Only API-key accounts accept a key".into());
-        }
-        write_api_key(&root, account, &key)?;
-    }
     account.updated_at = now_ms();
     let result = account.clone();
-    write_store(&root, &snapshot)?;
+    if let Some(key) = api_key {
+        if result.auth_method != AuthMethod::ApiKey {
+            return Err("Only API-key accounts accept a key".into());
+        }
+        // The command holds the account change guard across draining the
+        // provider and this commit. Keep the active key intact until then.
+        if !account_change_in_progress(account_id) {
+            return Err("Changing a key requires an account change guard".into());
+        }
+        let bytes = protected_key(&key)?;
+        prepare_home(root, &result)?;
+        let active = secret_path(root, &result)?;
+        let staged = active.with_extension(format!("pending-{}", uuid::Uuid::new_v4()));
+        atomic_write(&staged, &bytes)?;
+        if let Err(error) = write_store(root, &snapshot) {
+            return Err(rollback_error(error, fs::remove_file(&staged)));
+        }
+        publish_key(root, &previous, &staged, &active)?;
+    } else {
+        write_store(root, &snapshot)?;
+    }
     Ok(result)
+}
+
+fn publish_key(
+    root: &Path,
+    previous: &ProviderAccountsSnapshot,
+    staged: &Path,
+    active: &Path,
+) -> Result<(), String> {
+    fs::rename(staged, active).map_err(|error| {
+        let mut reason = format!("Cannot activate the new account key: {error}");
+        if let Err(restore) = write_store(root, previous) {
+            reason.push_str(&format!("; could not restore the account index: {restore}"));
+        }
+        rollback_error(reason, fs::remove_file(staged))
+    })
 }
 
 pub fn remove_account(
@@ -1935,6 +1995,87 @@ mod tests {
             .accounts
             .iter()
             .any(|saved| saved.id == account.id));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn audit_native_18_regression() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let add = |label: &str| {
+            add_account_at(
+                root,
+                "claude-acp".into(),
+                label.into(),
+                AuthMethod::ApiKey,
+                Some("synthetic".into()),
+            )
+        };
+        let account = add("Original").unwrap();
+        let store = store_dir(root).unwrap();
+        let index = store.join("index.json");
+        let key = secret_path(root, &account).unwrap();
+        let original = fs::read(&key).unwrap();
+        let permissions = fs::metadata(&index).unwrap().permissions();
+        let mut readonly = permissions.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&index, readonly).unwrap();
+        let _guard = begin_account_change(&account.id).unwrap();
+        let added = add("New");
+        let changed = update_account_at(
+            root,
+            &account.id,
+            Some("Changed".into()),
+            Some("replacement".into()),
+        );
+        assert!(added.is_err() && changed.is_err());
+        let saved = &read_store(root).unwrap().accounts[0];
+        assert_eq!(saved.label, account.label);
+        assert_eq!(saved.updated_at, account.updated_at);
+        assert_eq!(fs::read_dir(store).unwrap().count(), 2);
+        assert!(fs::read(&key).unwrap() == original);
+        assert_eq!(fs::read_dir(key.parent().unwrap()).unwrap().count(), 2);
+
+        let staged = key.with_extension("pending");
+        fs::write(&staged, b"fixture").unwrap();
+        let previous = read_store(root).unwrap();
+        let error = publish_key(root, &previous, &staged, root).unwrap_err();
+        fs::set_permissions(&index, permissions).unwrap();
+        assert!(
+            error.contains("Cannot activate") && error.contains("could not restore"),
+            "{error}"
+        );
+        assert!(!staged.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn audit_native_18_control() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let add = |label: &str| {
+            add_account_at(
+                root,
+                "claude-acp".into(),
+                label.into(),
+                AuthMethod::ApiKey,
+                Some("synthetic".into()),
+            )
+            .unwrap()
+        };
+        let a = add("One");
+        let b = add("Two");
+        let _guard = begin_account_change(&a.id).unwrap();
+        update_account_at(
+            root,
+            &a.id,
+            Some("Edited".into()),
+            Some("replacement".into()),
+        )
+        .unwrap();
+        assert_eq!(read_store(root).unwrap().accounts[0].label, "Edited");
+        assert_eq!(read_api_key(root, &a).unwrap(), "replacement");
+        assert_eq!(read_api_key(root, &b).unwrap(), "synthetic");
     }
 
     #[cfg(windows)]

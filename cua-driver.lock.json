@@ -10,6 +10,7 @@
       "url": "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.41.3/cua-driver-rs-0.41.3-windows-x86_64.zip",
       "sha256": "71d4da25899a9fd89abb6aca9d4986624e2e11ec5179dcb95482f1cf2af010bb",
       "size": 36032256,
+      "executableSha256": "4f98bfd53b52932c55a053168b38d8a447b697707b3aaf13912065107995ee3a",
       "files": {
         "cua-driver.exe": "cua-driver-rs-0.41.3-windows-x86_64/cua-driver.exe",
         "LICENSE": "cua-driver-rs-0.41.3-windows-x86_64/LICENSE",

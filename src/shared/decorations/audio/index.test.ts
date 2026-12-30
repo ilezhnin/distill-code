@@ -151,6 +151,7 @@ describe("completion audio", () => {
     disabled,
     { ...initial, nextChangeMs: Date.now() - 1 },
     { ...initial, pack: { ...pack, completion: null } },
+    { ...muted, pack: { ...pack, completion: null } },
   ])("keeps ordinary choices without an eligible set %#", (active) => {
     publish(active);
     audio.inApp(sound);

@@ -179,6 +179,7 @@ function deriveJobName(input: CreateCronJobInput): string {
 export function createCronJobRecord(
   input: CreateCronJobInput,
   now = Date.now(),
+  id: string = crypto.randomUUID(),
 ): CronJob {
   const activeCount = Object.values(getCronJobs()).filter(
     (job) =>
@@ -194,7 +195,7 @@ export function createCronJobRecord(
   const notifyOn =
     input.notifyOn ?? (input.mode === "prompt" ? "always" : "error");
   const job: CronJob = {
-    id: crypto.randomUUID(),
+    id,
     name: deriveJobName(input),
     ownerSessionId: input.ownerSessionId,
     ...(input.createdBySessionId
@@ -326,6 +327,23 @@ export function whenCronStoreHydrated(callback: () => void): () => void {
 export async function hydrateCronStore(now = Date.now()): Promise<void> {
   if (hydrated) return;
   const stored = await document.read();
+  for (const job of Object.values(stored ?? {})) {
+    if (
+      job.mode === "command" &&
+      (job.status === "active" || job.status === "paused")
+    ) {
+      const { cronCommandApproved } = await import("./cronApi");
+      if (
+        job.createdBySessionId ||
+        !(await cronCommandApproved(job).catch(() => false))
+      ) {
+        job.status = "paused";
+        job.nextRunAt = null;
+        job.pausedReason =
+          "Shell job requires operator review. Review the command and resume it to approve.";
+      }
+    }
+  }
   const live = getCronJobs();
   const merged = pruneJobs({ ...(stored ?? {}), ...live }, now);
   hydrated = true;

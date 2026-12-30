@@ -8,6 +8,43 @@ use tokio::sync::oneshot;
 /// Event emitted to the main window carrying a [`BridgeRequest`].
 pub const REQUEST_EVENT: &str = "flockctl:request";
 
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Principal {
+    Operator,
+    Agent { session_id: String },
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Authority {
+    pub principal: Principal,
+    #[serde(skip)]
+    pub generation: Option<std::sync::Weak<()>>,
+    #[serde(skip)]
+    pub grant: Option<std::sync::Weak<()>>,
+}
+
+impl Authority {
+    pub fn internal() -> Self {
+        Self {
+            principal: Principal::Operator,
+            generation: None,
+            grant: None,
+        }
+    }
+
+    fn live(&self) -> bool {
+        self.generation
+            .iter()
+            .chain(self.grant.iter())
+            .all(|weak| weak.upgrade().is_some())
+    }
+}
+
 /// Request payload emitted to the main-window renderer.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,14 +56,8 @@ pub struct BridgeRequest {
     /// The renderer derives its deadline from this so a request `timeout_ms`
     /// override cannot skew the two sides' deadlines apart.
     pub timeout_ms: u64,
-    /// Calling agent session's identity from the wire envelope, forwarded
-    /// verbatim. Absent for operator calls and app-internal dispatches.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub actor: Option<String>,
-    /// Whether the call was made from an agent session's shell. False for
-    /// the operator's own terminal and for app-internal dispatches.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub agent: bool,
+    #[serde(flatten)]
+    pub authority: Authority,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,10 +86,29 @@ pub enum BridgeError {
     Timeout,
 }
 
+struct Pending {
+    sender: oneshot::Sender<BridgeResult>,
+    authority: Authority,
+    command: String,
+    args: serde_json::Value,
+    deadline: std::time::Instant,
+}
+
+struct Registration<'a> {
+    bridge: &'a Bridge,
+    id: &'a str,
+}
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        self.bridge.pending.lock().unwrap().remove(self.id);
+    }
+}
+
 /// Pending-request map correlating emitted requests with renderer results.
 #[derive(Default)]
 pub struct Bridge {
-    pending: Mutex<HashMap<String, oneshot::Sender<BridgeResult>>>,
+    pending: Mutex<HashMap<String, Pending>>,
 }
 
 impl Bridge {
@@ -93,22 +143,41 @@ impl Bridge {
     {
         let id = req.id.clone();
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().unwrap().insert(id.clone(), tx);
-        if let Err(err) = emit(&req) {
-            self.pending.lock().unwrap().remove(&id);
-            return Err(err);
+        if !req.authority.live() {
+            return Err(BridgeError::RendererDropped);
         }
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(result)) => Ok(result),
-            Ok(Err(_canceled)) => {
-                self.pending.lock().unwrap().remove(&id);
-                Err(BridgeError::RendererDropped)
-            }
-            Err(_elapsed) => {
-                self.pending.lock().unwrap().remove(&id);
-                Err(BridgeError::Timeout)
-            }
-        }
+        self.pending.lock().unwrap().insert(
+            id.clone(),
+            Pending {
+                sender: tx,
+                authority: req.authority.clone(),
+                command: req.command.clone(),
+                args: req.args.clone(),
+                deadline: std::time::Instant::now() + timeout,
+            },
+        );
+        let _registration = Registration {
+            bridge: self,
+            id: &id,
+        };
+        emit(&req)?;
+        tokio::time::timeout(timeout, rx)
+            .await
+            .map_err(|_| BridgeError::Timeout)?
+            .map_err(|_| BridgeError::RendererDropped)
+    }
+
+    pub fn checked(&self, id: &str) -> Result<(Principal, String, serde_json::Value), String> {
+        let pending = self.pending.lock().unwrap();
+        let entry = pending
+            .get(id)
+            .filter(|entry| entry.authority.live() && std::time::Instant::now() < entry.deadline)
+            .ok_or("Request expired or revoked. Refresh the session and retry.")?;
+        Ok((
+            entry.authority.principal.clone(),
+            entry.command.clone(),
+            entry.args.clone(),
+        ))
     }
 
     /// Resolve a pending request. Unknown ids (late results after a timeout)
@@ -116,7 +185,7 @@ impl Bridge {
     pub fn resolve(&self, result: BridgeResult) {
         let sender = self.pending.lock().unwrap().remove(&result.id);
         if let Some(tx) = sender {
-            let _ = tx.send(result);
+            let _ = tx.sender.send(result);
         }
     }
 
@@ -138,8 +207,7 @@ mod tests {
             command: "sessions".to_string(),
             args: json!({ "action": "list" }),
             timeout_ms: 30_000,
-            actor: None,
-            agent: false,
+            authority: Authority::internal(),
         }
     }
 
@@ -162,6 +230,7 @@ mod tests {
                 "command": "sessions",
                 "args": { "action": "list" },
                 "timeoutMs": 30_000,
+                "principal":{"kind":"operator"},
             })
         );
     }
@@ -194,6 +263,57 @@ mod tests {
         let got_b = task_b.await.unwrap().unwrap();
         assert_eq!(got_a.data, Some(json!("result-a")));
         assert_eq!(got_b.data, Some(json!("result-b")));
+        assert_eq!(bridge.pending_len(), 0);
+    }
+
+    #[tokio::test]
+    async fn audit_native_23_control() {
+        let bridge = Arc::new(Bridge::new());
+        let dispatch = |id: &'static str| {
+            let bridge = bridge.clone();
+            let (tx, rx) = oneshot::channel();
+            let task = tokio::spawn(async move {
+                bridge
+                    .dispatch_with(request(id), Duration::from_secs(60), |_| {
+                        tx.send(()).unwrap();
+                        Ok(())
+                    })
+                    .await
+            });
+            (task, rx)
+        };
+        let (first, a) = dispatch("a");
+        let (second, b) = dispatch("b");
+        a.await.unwrap();
+        b.await.unwrap();
+        first.abort();
+        assert!(first.await.unwrap_err().is_cancelled());
+        assert_eq!(bridge.pending_len(), 1);
+        bridge.resolve(result("a", json!("late")));
+        bridge.resolve(result("b", json!("kept")));
+        bridge.resolve(result("b", json!("duplicate")));
+        assert_eq!(second.await.unwrap().unwrap().data, Some(json!("kept")));
+        assert_eq!(bridge.pending_len(), 0);
+    }
+
+    #[tokio::test]
+    async fn audit_native_23_regression() {
+        let bridge = Arc::new(Bridge::new());
+        let dispatcher = bridge.clone();
+        let (tx, rx) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            dispatcher
+                .dispatch_with(request("cancel"), Duration::from_secs(60), |_| {
+                    tx.send(()).unwrap();
+                    Ok(())
+                })
+                .await
+        });
+        rx.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert_eq!(bridge.pending_len(), 0);
+        bridge.resolve(result("cancel", json!("late")));
         assert_eq!(bridge.pending_len(), 0);
     }
 

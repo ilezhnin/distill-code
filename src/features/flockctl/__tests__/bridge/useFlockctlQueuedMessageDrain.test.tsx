@@ -2,6 +2,10 @@ import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionDispatchContentionError } from "@/features/chat/lib/sessionDispatchAcquisition";
+import {
+  collectQueuedMessageBatch,
+  queuedMessageBatchSend,
+} from "@/features/chat/lib/queuedMessageBatch";
 import type { SessionDispatchReleaseWaiter } from "@/features/chat/lib/sessionTargetCoordinator";
 import {
   type QueuedMessageRecord,
@@ -185,6 +189,27 @@ describe("useFlockctlQueuedMessageDrain", () => {
     );
     expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
       1,
+    );
+    view.unmount();
+  });
+
+  it("leaves the next report queued when headings would exceed the turn budget", async () => {
+    const text = "x".repeat(30_000);
+    enqueueFrom("a", text);
+    enqueueFrom("b", "b".repeat(30_000));
+    mocks.sendPromptToExistingSessionInBackground.mockImplementationOnce(
+      async () => {
+        useChatStore.getState().setChatState("session-1", "streaming");
+      },
+    );
+    const view = render(<DrainHarness />);
+    await waitFor(() =>
+      expect(
+        useChatStore.getState().queuedMessageBySession["session-1"],
+      ).toHaveLength(1),
+    );
+    expect(mocks.sendPromptToExistingSessionInBackground.mock.calls[0][1]).toBe(
+      text,
     );
     view.unmount();
   });
@@ -444,6 +469,41 @@ describe("useFlockctlQueuedMessageDrain", () => {
       },
     });
   }
+
+  it.each([
+    ["audit_fe_18_control", 0],
+    ["audit_fe_18_regression", 1],
+  ] as const)("%s drains exactly what fits with %i extra characters", async (_, extra) => {
+    const sender = "s".repeat(120);
+    const queue = () =>
+      useChatStore.getState().queuedMessageBySession["session-1"] ?? [];
+    const prompt = () =>
+      queuedMessageBatchSend("session-1", collectQueuedMessageBatch(queue()))
+        .text;
+    for (let i = 1; i <= 10; i++) enqueueFrom(sender, String(i));
+    const room = 60_000 - prompt().length;
+    resetChatStore();
+    for (let i = 1; i < 10; i++) enqueueFrom(sender, String(i));
+    const tail = `10${"x".repeat(room + extra)}`;
+    enqueueFrom(sender, tail);
+    const selected = prompt();
+    expect(selected.length).toBeLessThanOrEqual(60_000);
+    if (!extra) expect(selected).toHaveLength(60_000);
+    mocks.sendPromptToExistingSessionInBackground.mockImplementationOnce(
+      async () => {
+        useChatStore.getState().setChatState("session-1", "streaming");
+      },
+    );
+    render(<DrainHarness />);
+    await waitFor(() => expect(queue()).toHaveLength(extra));
+    expect(mocks.sendPromptToExistingSessionInBackground).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(mocks.sendPromptToExistingSessionInBackground.mock.calls[0][1]).toBe(
+      selected,
+    );
+    if (extra) expect(prompt()).toBe(tail);
+  });
 
   it("sends the messages other sessions and tools queued as one turn", async () => {
     enqueueFrom("flock-monitor", "build passed", "event-1");

@@ -368,14 +368,163 @@ fn write_new_export(folder: &Path, filename: &str, contents: &str) -> Result<Str
     Err("All export filenames already exist; choose another folder".into())
 }
 
-/// Off the main thread: `exists()` is a metadata call that can wait on a
-/// removable or network drive, and a synchronous `#[tauri::command]` runs inline
-/// in the WebView2 IPC callback, i.e. on the UI thread.
+/// Inspect from the root down. Even a metadata query through a junction
+/// could reach a network share or leave the workspace.
+fn local_metadata(path: &Path) -> io::Result<fs::Metadata> {
+    let unsafe_path = || io::Error::new(io::ErrorKind::InvalidInput, "Expected a plain local path");
+    if !path.is_absolute() || path.to_string_lossy().replace('\\', "/").starts_with("//") {
+        return Err(unsafe_path());
+    }
+    #[cfg(windows)]
+    {
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return Err(unsafe_path());
+        };
+        let std::path::Prefix::Disk(drive) = prefix.kind() else {
+            return Err(unsafe_path());
+        };
+        let root = [drive as u16, 58, 92, 0];
+        // SAFETY: root is a null-terminated drive root. Only local drives qualify.
+        if !matches!(
+            unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) },
+            2 | 3 | 5 | 6
+        ) {
+            return Err(unsafe_path());
+        }
+    }
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => {
+                let name = name.to_str().ok_or_else(unsafe_path)?;
+                let stem = name.split('.').next().unwrap_or_default().trim_end();
+                if name.contains([':', '?', '*', '<', '>', '"', '|'])
+                    || name.chars().any(char::is_control)
+                    || crate::services::windows_names::is_reserved_windows_device_name(stem)
+                    || crate::services::windows_names::has_trailing_windows_dot_or_space(name)
+                {
+                    return Err(unsafe_path());
+                }
+            }
+            Component::ParentDir | Component::CurDir => return Err(unsafe_path()),
+            _ => {}
+        }
+    }
+
+    let mut result = None;
+    for entry in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let info = fs::symlink_metadata(entry)?;
+        if info.is_symlink() {
+            return Err(unsafe_path());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if info.file_attributes() & 0x400 != 0 {
+                return Err(unsafe_path());
+            }
+        }
+        result = Some(info);
+    }
+    result.ok_or_else(unsafe_path)
+}
+
+fn checked_exists(path: &Path, local_only: bool) -> io::Result<bool> {
+    if !local_only {
+        return path.try_exists();
+    }
+    match local_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// A failed lookup or worker is never evidence of absence.
 #[tauri::command]
-pub async fn path_exists(path: String) -> bool {
-    tokio::task::spawn_blocking(move || std::path::Path::new(&path).exists())
-        .await
-        .unwrap_or(false)
+pub async fn path_exists(path: String, local_only: Option<bool>) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || {
+        checked_exists(Path::new(&path), local_only.unwrap_or(false))
+    })
+    .await
+    .map_err(|_| "Path lookup did not finish".to_string())?
+    .map_err(|error| format!("Cannot check path: {error}"))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+pub enum LocalOpen {
+    Inspect { path: PathBuf },
+    Open { path: PathBuf },
+    Downloads {},
+    Logs {},
+}
+
+fn local_open_target(path: &Path) -> Result<fs::Metadata, String> {
+    let info = local_metadata(path).map_err(|e| e.to_string())?;
+    let actual = dunce::canonicalize(path).map_err(|e| e.to_string())?;
+    if actual != path || !(info.is_dir() || info.is_file()) {
+        return Err("Cannot verify the local target".into());
+    }
+    Ok(info)
+}
+
+// Only PDFs need the OS viewer. Other documents are previewed in Flock or revealed.
+fn check_external_file(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if !name
+        .split_once('.')
+        .is_some_and(|(stem, ext)| !stem.trim().is_empty() && ext.eq_ignore_ascii_case("pdf"))
+        || !local_open_target(path)?.is_file()
+    {
+        return Err("This file cannot be opened externally".into());
+    }
+    let mut header = [0; 5];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .map_err(|e| e.to_string())?;
+    if &header != b"%PDF-" {
+        return Err("The file is not a PDF document".into());
+    }
+    Ok(())
+}
+
+fn checked_folder(folder: tauri::Result<PathBuf>) -> Result<PathBuf, String> {
+    let path = folder.map_err(|e| e.to_string())?;
+    if !local_open_target(&path)?.is_dir() {
+        return Err("The application folder is unavailable".into());
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn open_local_file_checked(
+    app: tauri::AppHandle,
+    request: LocalOpen,
+) -> Result<Option<&'static str>, String> {
+    use tauri::Manager;
+    tokio::task::spawn_blocking(move || {
+        let path = match request {
+            LocalOpen::Inspect { path } => {
+                return local_open_target(&path)
+                    .map(|info| Some(if info.is_file() { "file" } else { "directory" }))
+            }
+            LocalOpen::Open { path } => {
+                check_external_file(&path)?;
+                path
+            }
+            LocalOpen::Downloads {} => checked_folder(app.path().download_dir())?,
+            LocalOpen::Logs {} => checked_folder(app.path().app_log_dir())?,
+        };
+        tauri_plugin_opener::open_path(path, None::<&str>)
+            .map(|_| None)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Local file check did not finish".to_string())?
 }
 
 /// One process a renderer record names: its id and the latest moment (seconds
@@ -2049,6 +2198,88 @@ mod tests {
     use std::thread;
     use std::time::Duration;
     use tempfile::tempdir;
+
+    #[test]
+    fn audit_l_1_regression() {
+        let dir = tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        for name in [
+            "file",
+            "macro.xlsm",
+            "link.lnk",
+            "run.exe.pdf",
+            "project.sln",
+            ".pdf",
+            "x.unknown",
+        ] {
+            let file = root.join(name);
+            fs::write(&file, b"%PDF-1.7").unwrap();
+            assert!(super::check_external_file(&file).is_err());
+        }
+        let safe = root.join("report.PDF");
+        fs::write(&safe, b"wrong format").unwrap();
+        assert!(super::check_external_file(&safe).is_err());
+        fs::create_dir(root.join("folder.pdf")).unwrap();
+        assert!(super::check_external_file(&root.join("folder.pdf")).is_err());
+        for path in [r"\\server\share\a.pdf", r"\\?\C:\a.pdf", "relative.pdf"] {
+            assert!(super::local_open_target(Path::new(path)).is_err());
+        }
+        assert!(!include_str!("../../capabilities/default.json").contains("allow-open-path"));
+    }
+
+    #[test]
+    fn audit_l_1_control() {
+        let dir = tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let safe = root.join("report.PDF");
+        fs::write(&safe, b"%PDF-1.7").unwrap();
+        super::check_external_file(&safe).unwrap();
+        let rendered = safe.to_string_lossy().replace('\\', "/");
+        super::check_external_file(Path::new(&rendered)).unwrap();
+        assert_eq!(super::checked_folder(Ok(root.clone())).unwrap(), root);
+        assert!(super::checked_folder(Ok(safe)).is_err());
+        for action in ["downloads", "logs"] {
+            assert!(serde_json::from_value::<super::LocalOpen>(
+                serde_json::json!({"action":action})
+            )
+            .is_ok());
+            assert!(serde_json::from_value::<super::LocalOpen>(
+                serde_json::json!({"action":action,"path":"elsewhere"})
+            )
+            .is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn audit_fe_02_regression() {
+        let root = tempdir().unwrap();
+        let present = root.path().join("found.txt");
+        fs::write(&present, b"here").unwrap();
+        let probe = |name: &str| {
+            super::path_exists(
+                root.path().join(name).to_string_lossy().into_owned(),
+                Some(true),
+            )
+        };
+        assert!(probe("found.txt").await.unwrap());
+        assert!(!probe("missing.txt").await.unwrap());
+        assert!(probe("../outside")
+            .await
+            .unwrap_err()
+            .contains("Cannot check path"));
+    }
+
+    #[tokio::test]
+    async fn audit_fe_02_control() {
+        let root = tempdir().unwrap();
+        let path = root.path().join("file.txt");
+        let probe = || super::path_exists(path.to_string_lossy().into_owned(), Some(true));
+        assert!(!probe().await.unwrap());
+        fs::write(&path, b"here").unwrap();
+        assert!(probe().await.unwrap());
+        fs::remove_file(&path).unwrap();
+        assert!(!probe().await.unwrap());
+    }
 
     #[test]
     fn only_local_absolute_directories_reach_the_asset_scope() {

@@ -62,7 +62,7 @@ export const MAX_REPORT_SUMMARY_LENGTH = 4_000;
 export const MAX_REPORT_ENTRY_LENGTH = 500;
 
 /**
- * Cap on how many decisions, risks or artifacts one report may carry.
+ * Cap on how many decisions or risks one report may carry.
  *
  * A report that named forty risks has a different problem from one that named
  * three, and the count is what says that — the fortieth line does not.
@@ -72,10 +72,22 @@ export const MAX_REPORT_LIST_ENTRIES = 40;
 /** The marker an oversized field ends with, so nothing reads as complete. */
 export const TRUNCATION_MARKER = " […truncated]";
 
+export function displayPrefix(value: string, limit: number): string {
+  const end = /[\uD800-\uDBFF]/.test(value.charAt(limit - 1))
+    ? limit - 1
+    : limit;
+  return value.slice(0, end);
+}
+
 function cappedText(value: string, limit: number): string {
   const trimmed = value.trim();
-  if (trimmed.length <= limit) return trimmed;
-  return `${trimmed.slice(0, limit)}${TRUNCATION_MARKER}`;
+  if (
+    trimmed.length <= limit ||
+    (trimmed.endsWith(TRUNCATION_MARKER) &&
+      trimmed.length <= limit + TRUNCATION_MARKER.length)
+  )
+    return trimmed;
+  return `${displayPrefix(trimmed, limit)}${TRUNCATION_MARKER}`;
 }
 
 function cappedList(values: readonly string[]): string[] {
@@ -111,7 +123,7 @@ export const MISSING_BLOCKED_REASON =
  */
 export function unrecognizedReportStatusRisk(value: unknown): string {
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  const shown = (text ?? String(value)).slice(0, 40);
+  const shown = displayPrefix(text ?? String(value), 40);
   return `The report's "status" ("${shown}") is not one of completed, failed, cancelled or blocked; the run's own outcome was used instead.`;
 }
 
@@ -119,7 +131,7 @@ function blockedReasonOf(value: unknown): string {
   const trimmed = typeof value === "string" ? value.trim() : "";
   if (!trimmed) return MISSING_BLOCKED_REASON;
   return trimmed.length > MAX_BLOCKED_REASON_LENGTH
-    ? `${trimmed.slice(0, MAX_BLOCKED_REASON_LENGTH - 1)}…`
+    ? `${displayPrefix(trimmed, MAX_BLOCKED_REASON_LENGTH - 1)}…`
     : trimmed;
 }
 
@@ -178,6 +190,31 @@ function looksLikePath(text: string): boolean {
   );
 }
 
+function field(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+// A label is display text. The path and URL remain lossless lookup keys.
+export function normalizeArtifacts(
+  value: unknown,
+): StructuredReport["artifacts"] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const bare = field(item);
+    const path = bare && looksLikePath(bare) ? bare : field(item?.path);
+    const url = field(item?.url);
+    const label = bare || field(item?.label) || path || url;
+    if (!label) return [];
+    return [
+      {
+        label: cappedText(label, MAX_REPORT_ENTRY_LENGTH),
+        ...(path ? { path } : {}),
+        ...(url ? { url } : {}),
+      },
+    ];
+  });
+}
+
 export function parseReportFenceBody(
   body: string,
   status: StructuredReport["status"],
@@ -225,49 +262,7 @@ export function parseReportFenceBody(
           )
         : [],
     ),
-    artifacts: (Array.isArray(parsed.artifacts)
-      ? parsed.artifacts.flatMap((item: unknown) => {
-          // A file named as a bare string, or as an object with its path
-          // and no label, names an artifact as well as the declared form
-          // does. Dropping those left a report that listed its files
-          // with none, and the verification gate failed it (11-14).
-          if (typeof item === "string") {
-            const named = item.trim();
-            if (!named) return [];
-            return [
-              {
-                label: cappedText(named, MAX_REPORT_ENTRY_LENGTH),
-                ...(looksLikePath(named)
-                  ? { path: cappedText(named, MAX_REPORT_ENTRY_LENGTH) }
-                  : {}),
-              },
-            ];
-          }
-          if (!item || typeof item !== "object") return [];
-          const artifact = item as StructuredReport["artifacts"][number];
-          const label =
-            typeof artifact.label === "string"
-              ? artifact.label
-              : typeof artifact.path === "string"
-                ? artifact.path
-                : typeof artifact.url === "string"
-                  ? artifact.url
-                  : null;
-          if (label === null) return [];
-          return [
-            {
-              label: cappedText(label, MAX_REPORT_ENTRY_LENGTH),
-              ...(typeof artifact.path === "string"
-                ? { path: cappedText(artifact.path, MAX_REPORT_ENTRY_LENGTH) }
-                : {}),
-              ...(typeof artifact.url === "string"
-                ? { url: cappedText(artifact.url, MAX_REPORT_ENTRY_LENGTH) }
-                : {}),
-            },
-          ];
-        })
-      : []
-    ).slice(0, MAX_REPORT_LIST_ENTRIES),
+    artifacts: normalizeArtifacts(parsed.artifacts),
     risks: [
       ...cappedList(
         Array.isArray(parsed.risks)

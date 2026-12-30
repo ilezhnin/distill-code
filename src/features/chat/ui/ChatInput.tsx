@@ -375,8 +375,8 @@ export function ChatInput({
           );
         }
       })
-      .catch((error) => {
-        console.error("Failed to tell plugins of a changed draft:", error);
+      .catch(() => {
+        console.error("Failed to tell plugins of a changed draft.");
       });
   }, [pluginDraftSessionId, pluginDraftViewId]);
   const setText = useCallback(
@@ -399,28 +399,28 @@ export function ChatInput({
       setTextRaw(shown);
       onDraftChangeRef.current?.(shown);
     };
-    const listening = Promise.all([
-      onPluginDraftSet((dictated) => {
-        if (
-          dictated.sessionId !== pluginDraftSessionId ||
-          dictated.revision <= operatorDraftRevisionRef.current
-        ) {
-          return;
-        }
-        const held =
-          pluginCaptureRef.current?.capture === dictated.capture
-            ? pluginCaptureRef.current
-            : { capture: dictated.capture, base: textRef.current };
-        pluginCaptureRef.current = held;
-        const joined =
-          held.base === "" || dictated.text === "" || /\s$/.test(held.base)
-            ? ""
-            : " ";
-        show(`${held.base}${joined}${dictated.text}`);
-      }),
-    ]).catch((error) => {
-      console.error("Failed to listen for dictation:", error);
-      return [];
+    let closed = false;
+    const listening = onPluginDraftSet((dictated) => {
+      if (
+        closed ||
+        dictated.sessionId !== pluginDraftSessionId ||
+        dictated.revision <= operatorDraftRevisionRef.current
+      ) {
+        return;
+      }
+      const held =
+        pluginCaptureRef.current?.capture === dictated.capture
+          ? pluginCaptureRef.current
+          : { capture: dictated.capture, base: textRef.current };
+      pluginCaptureRef.current = held;
+      const joined =
+        held.base === "" || dictated.text === "" || /\s$/.test(held.base)
+          ? ""
+          : " ";
+      show(`${held.base}${joined}${dictated.text}`);
+    }).catch(() => {
+      console.error("Failed to listen for dictation.");
+      return null;
     });
     const stopOutcomes = onPluginSubmissionOutcome(
       ({ submitted, accepted }) => {
@@ -434,15 +434,14 @@ export function ChatInput({
       },
     );
     return () => {
+      closed = true;
       stopOutcomes();
-      void listening.then((stops) => {
-        for (const stop of stops) stop();
-      });
+      void listening.then((stop) => stop?.());
       void syncPluginDraft(
         pluginDraftSessionId,
         pluginDraftViewId,
         false,
-      ).catch(() => undefined);
+      ).catch(() => console.error("Failed to close the plugin draft."));
     };
   }, [noteOperatorDraftChange, pluginDraftSessionId, pluginDraftViewId]);
   const [isCompact, setIsCompact] = useState(false);

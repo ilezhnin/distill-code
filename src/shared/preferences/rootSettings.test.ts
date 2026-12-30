@@ -58,6 +58,46 @@ afterEach(() => {
 });
 
 describe("Flock root settings", () => {
+  it("audit_fe_12_regression coalesces overlapping reads and waits for the trailing value", async () => {
+    const prefs = await import("./rootSettings");
+    await prefs.initializeRootSettings();
+    let resolve!: (value: string) => void;
+    const delayed = new Promise<string>((done) => {
+      resolve = done;
+    });
+    read.mockClear().mockReturnValueOnce(delayed);
+    const first = prefs.refreshRootSettings();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    disk.locale = "es";
+    const second = prefs.refreshRootSettings();
+    const third = prefs.refreshRootSettings();
+    prefs
+      .getPreferenceStorage()
+      ?.setItem("flock:notifications", '{"enabled":true}');
+    resolve('{"locale":"en"}');
+    await Promise.all([first, second, third]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(prefs.getPreferenceStorage()?.getItem("flock:locale")).toBe("es");
+    expect(prefs.getPreferenceStorage()?.getItem("flock:notifications")).toBe(
+      '{"enabled":true}',
+    );
+  });
+  it("audit_fe_16_regression moves only the chosen disclosure after the root write succeeds", async () => {
+    const prefs = await import("./rootSettings");
+    await prefs.initializeRootSettings();
+    const legacy = "flock:sidebar:preview-expanded:p/v";
+    localStorage.setItem(legacy, "false");
+    update.mockRejectedValueOnce(new Error("read only"));
+    await expect(prefs.saveSidebarDisclosure("p/v")).rejects.toThrow(
+      "read only",
+    );
+    expect(localStorage.getItem(legacy)).toBe("false");
+    expect(prefs.sidebarExpanded("p/v")).toBe(true);
+    await prefs.refreshRootSettings();
+    await prefs.saveSidebarDisclosure("p/v");
+    expect(localStorage.getItem(legacy)).toBeNull();
+    expect(disk["sidebar-disclosures"]).toEqual({ "p/v": false });
+  });
   it("names every browser-era preference key with the flock: prefix", async () => {
     const settings = await import("./rootSettings");
     const storage = settings.getPreferenceStorage();
@@ -96,6 +136,49 @@ describe("Flock root settings", () => {
     expect(localStorage.getItem("flock:locale")).toBeNull();
     expect(localStorage.getItem(`${previous}:locale`)).toBeNull();
     expect(localStorage.getItem("flock:sidebar:layout")).toBe("unchanged");
+  });
+
+  it("audit_fe_12_control reads once when idle and reports a failed trailing read to every caller", async () => {
+    const prefs = await import("./rootSettings");
+    await prefs.initializeRootSettings();
+    read.mockClear();
+    disk.locale = "en";
+    await prefs.refreshRootSettings();
+    expect(read).toHaveBeenCalledTimes(1);
+
+    read
+      .mockResolvedValueOnce('{"locale":"es"}')
+      .mockRejectedValueOnce(new Error("offline"));
+    const results = await Promise.allSettled([
+      prefs.refreshRootSettings(),
+      prefs.refreshRootSettings(),
+    ]);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(results).toEqual([
+      { status: "rejected", reason: new Error("offline") },
+      { status: "rejected", reason: new Error("offline") },
+    ]);
+    expect(prefs.getPreferenceStorage()?.getItem("flock:locale")).toBe("en");
+  });
+
+  it("audit_fe_16_control keeps a root override and migrates only the other selected view", async () => {
+    const prefs = await import("./rootSettings");
+    disk["sidebar-disclosures"] = { "p/v": true };
+    await prefs.initializeRootSettings();
+    const legacy = "flock:sidebar:preview-expanded:";
+    for (const view of ["p/v", "p/desk", "other/view"])
+      localStorage.setItem(legacy + view, "false");
+    await prefs.saveSidebarDisclosure("p/v");
+    await prefs.saveSidebarDisclosure("p/desk");
+    expect(disk["sidebar-disclosures"]).toEqual({
+      "p/v": true,
+      "p/desk": false,
+    });
+    expect(localStorage.getItem(`${legacy}p/desk`)).toBeNull();
+    expect(localStorage.getItem(`${legacy}other/view`)).toBe("false");
+    disk = {};
+    await prefs.refreshRootSettings();
+    expect(prefs.sidebarExpanded("p/desk")).toBe(true);
   });
 
   it("keeps a write accepted while a stale disk refresh is in flight", async () => {

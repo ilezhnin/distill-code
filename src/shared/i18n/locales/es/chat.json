@@ -810,7 +810,7 @@
           "verdictInvalid": "No se pudo leer el veredicto del conductor, así que no se decidió nada.",
           "revisionCapReached": "El conductor pidió otra revisión, pero esta petición ya agotó sus {{max}} revisiones.",
           "digestUndeliverable": "No se pudo entregar al conductor el informe de la brigada.",
-          "acceptedWithoutEvidence": "El conductor aceptó el resultado, pero nada externo lo comprobó, así que no se respetó la aceptación.",
+          "acceptedWithoutEvidence": "El conductor aceptó el resultado, pero Flock no pudo verificar las pruebas. La aceptación queda pendiente.",
           "acceptedWithMissingArtifacts": "El conductor aceptó el resultado, pero los informes nombraron archivos que no están en el disco, así que no se respetó la aceptación.",
           "waveInterrupted": "Esta ola se interrumpió antes de que ningún ejecutor informara, así que no hay nada que juzgar. Su trabajo no se completó.",
           "operatorStopped": "Detuviste esta ola. Se pidió a sus ejecutores que se detuvieran y nada se resumió ni se juzgó.",
@@ -1389,8 +1389,8 @@
     "cancelledTurn": "El agente pidió permiso para ejecutar {{tool}} y solo ofreció respuestas permanentes, que esta aplicación nunca concede. En su lugar se canceló el turno; vuelve a pedirlo o cambia la configuración de permisos del propio agente."
   },
   "openPath": {
-    "revealedInsteadOfRun": "{{name}} es un programa o script, así que se mostró en el Explorador de archivos en lugar de ejecutarse.",
-    "revealedWithoutExtension": "{{name}} no tiene extensión de archivo, así que se mostró en el Explorador de archivos en lugar de abrirse.",
+    "revealed": "Por seguridad, Flock mostró {{name}} en el Explorador de archivos.",
+    "unverified": "Flock no pudo verificar este archivo o carpeta local.",
     "confirmTitle": "¿Abrir un archivo fuera de las carpetas de este chat?",
     "confirmOpen": "Abrir",
     "confirmCancel": "Cancelar"

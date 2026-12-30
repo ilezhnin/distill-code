@@ -810,7 +810,7 @@
           "verdictInvalid": "The conductor's verdict could not be read, so nothing was decided.",
           "revisionCapReached": "The conductor asked for another revision, but this request has already used its {{max}} revisions.",
           "digestUndeliverable": "The brigade's report could not be delivered to the conductor.",
-          "acceptedWithoutEvidence": "The conductor accepted the result, but nothing external checked it, so the acceptance was not honoured.",
+          "acceptedWithoutEvidence": "The conductor accepted the result, but Flock could not verify the evidence. Acceptance is on hold.",
           "acceptedWithMissingArtifacts": "The conductor accepted the result, but the reports named files that are not on disk, so the acceptance was not honoured.",
           "waveInterrupted": "This wave was interrupted before any executor reported back, so there is nothing to judge. Its work was not finished.",
           "operatorStopped": "You stopped this wave. Its executors were told to stop, and nothing was digested or judged.",
@@ -1389,8 +1389,8 @@
     "cancelledTurn": "The agent asked for permission to run {{tool}} and offered only permanent answers, which this app never gives. The turn was cancelled instead; ask again, or change the agent's own permission settings."
   },
   "openPath": {
-    "revealedInsteadOfRun": "{{name}} is a program or script, so it was shown in File Explorer instead of being run.",
-    "revealedWithoutExtension": "{{name}} has no file extension, so it was shown in File Explorer instead of being opened.",
+    "revealed": "Flock showed {{name}} in File Explorer for safety.",
+    "unverified": "Flock could not verify this local file or folder.",
     "confirmTitle": "Open a file outside this chat's folders?",
     "confirmOpen": "Open",
     "confirmCancel": "Cancel"

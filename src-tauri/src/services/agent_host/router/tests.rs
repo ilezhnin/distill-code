@@ -903,7 +903,7 @@ fn a_close_counts_chats_and_benchmark_turns_apart() {
         run: None,
         background: Default::default(),
         context: Default::default(),
-        steer_queue: VecDeque::new(),
+        grants: SessionGrants::default(),
         native_steers: Vec::new(),
         snapshot: json!({}),
         has_model_option: false,
@@ -947,36 +947,6 @@ fn other_xai_updates_and_standard_methods_pass_through_unclaimed() {
     assert_eq!(standard["update"]["sessionUpdate"], "turn_completed");
 }
 
-#[test]
-fn a_steered_prompt_is_recorded_as_a_steer_under_its_acknowledged_ids() {
-    let prompt = json!([
-        { "type": "text", "text": "skill", "annotations": { "audience": ["assistant"] } },
-        { "type": "text", "text": "also check the tests" }
-    ]);
-    let events = Inner::user_prompt_events(
-        "s1",
-        &prompt,
-        &json!({ "personaId": "p1" }),
-        &ids(),
-        "2026-09-11T00:00:00.000Z",
-        true,
-    );
-    assert_eq!(events.len(), 2);
-    for event in &events {
-        assert_eq!(event["sessionId"], "s1");
-        assert_eq!(event["update"]["sessionUpdate"], "user_message_chunk");
-        let distill = &event["update"]["_meta"]["distill"];
-        assert_eq!(distill["messageId"], "user-1");
-        assert_eq!(distill["runId"], "run-1");
-        assert_eq!(distill["steer"], true);
-        assert_eq!(distill["personaId"], "p1");
-    }
-    assert_eq!(
-        events[1]["update"]["content"]["text"],
-        "also check the tests"
-    );
-}
-
 /// Several queued messages sent as one turn answer for each of their
 /// deliveries: the renderer reads the list back from the recorded prompt, so
 /// a sender that repeats a delivery after a restart is still told it arrived.
@@ -992,7 +962,6 @@ fn a_prompt_that_carries_several_deliveries_records_every_delivery_id() {
         }),
         &ids(),
         "2026-09-11T00:00:00.000Z",
-        false,
     );
     let meta = &events[0]["update"]["_meta"];
     assert_eq!(meta["distillDeliveryIds"], json!(["event-1", "event-2"]));
@@ -1175,7 +1144,6 @@ fn an_ordinary_prompt_is_not_marked_as_a_steer() {
         &json!({}),
         &ids(),
         "2026-09-11T00:00:00.000Z",
-        false,
     );
     assert_eq!(events.len(), 1);
     assert!(events[0]["update"]["_meta"]["distill"]
@@ -3219,7 +3187,7 @@ fn runtime_on(bridge_session_id: &str) -> SessionRuntime {
         run: None,
         background: Default::default(),
         context: Default::default(),
-        steer_queue: VecDeque::new(),
+        grants: SessionGrants::default(),
         native_steers: Vec::new(),
         snapshot: claude_session(),
         has_model_option: true,
@@ -3290,7 +3258,7 @@ fn runtime(harness: &str, bridge_session_id: &str, generation: u64) -> SessionRu
         run: None,
         background: Default::default(),
         context: Default::default(),
-        steer_queue: VecDeque::new(),
+        grants: SessionGrants::default(),
         native_steers: Vec::new(),
         snapshot: Value::Null,
         has_model_option: false,
@@ -3925,7 +3893,6 @@ mod self_started {
             &json!({}),
             &turn,
             "now",
-            false,
         ) {
             pending.push(("s1".into(), prompt));
         }
@@ -4332,15 +4299,6 @@ fn a_chat_with_work_in_hand_or_no_way_back_keeps_its_bridge_session() {
     running.run = Some(RunState::start(&ids()));
     assert!(!Inner::session_is_evictable(&running, true, long_after));
 
-    // A message steered in, waiting for its turn.
-    let mut queued = idle_since(last_active);
-    queued.steer_queue.push_back(QueuedPrompt {
-        prompt: json!([{ "type": "text", "text": "also this" }]),
-        meta: json!({}),
-        ids: TurnIds::new(),
-    });
-    assert!(!Inner::session_is_evictable(&queued, true, long_after));
-
     // An attach in flight, which makes the runtime live when it is done.
     let mut loading = idle_since(last_active);
     loading.loading = true;
@@ -4493,23 +4451,62 @@ fn an_answer_goes_to_the_socket_that_asked_and_nowhere_else() {
 }
 
 #[test]
-fn stopping_a_turn_forgets_the_messages_steered_into_it() {
-    let mut live = runtime("claude-acp", "a", 1);
-    live.run = Some(RunState::start(&ids()));
-    for _ in 0..2 {
-        live.steer_queue.push_back(QueuedPrompt {
-            prompt: json!([{ "type": "text", "text": "also this" }]),
-            meta: json!({}),
-            ids: TurnIds::new(),
-        });
-    }
+fn audit_native_24_regression() {
+    let mut live = runtime("codex-acp", "a", 1);
+    Inner::claim_turn(&mut live, &ids()).unwrap();
+    let now = live.last_active + SESSION_IDLE_TIMEOUT * 2;
+    assert!(!Inner::session_is_evictable(&live, true, now));
+    assert!(steering::admit_native_steer(
+        &mut live.native_steers,
+        "run-1"
+    ));
+    live.native_steers.push(steering::PendingSteer::awaiting(
+        "follow-up",
+        "run-1",
+        vec![json!({"type":"text","text":"check"})],
+    ));
+    assert_eq!(live.stop("chat").0, 0);
+    assert!(live.native_steers.is_empty());
+    assert_eq!(live.active_run_id(), Some("run-1"));
+    assert!(Inner::finish_turn(&mut live, "run-1", false));
+    assert!(live.active_run_id().is_none());
+    assert!(Inner::session_is_evictable(&live, true, now));
+}
 
-    assert_eq!(live.drop_queued_steers(), 2);
-    assert!(live.steer_queue.is_empty());
-    // Cancelling does not end the turn itself: its `session/prompt` is
-    // still in flight and its run state still stamps the updates arriving.
-    assert!(live.run.is_some());
-    assert_eq!(live.drop_queued_steers(), 0);
+#[test]
+fn audit_native_24_control() {
+    let mut live = runtime("codex-acp", "a", 1);
+    Inner::claim_turn(&mut live, &ids()).unwrap();
+    let blocks = json!([{"type":"text","text":"check"}]);
+    assert!(steering::admit_native_steer(
+        &mut live.native_steers,
+        "run-1"
+    ));
+    let events =
+        Inner::user_prompt_events("a", &blocks, &json!({"nativeSteering":true}), &ids(), "now");
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0]["update"]["_meta"]["distill"]["delivery"],
+        "steer_unconfirmed"
+    );
+    live.native_steers.push(steering::PendingSteer::awaiting(
+        "follow-up",
+        "run-1",
+        blocks.as_array().unwrap().clone(),
+    ));
+    steering::settle_native_steer(
+        &mut live.native_steers,
+        "codex-acp",
+        "follow-up",
+        Some("injected"),
+    );
+    assert!(!steering::has_unsettled_native_steers(&live.native_steers));
+    assert!(Inner::finish_turn(&mut live, "run-1", true));
+    assert!(live.native_steers.is_empty());
+    let next = TurnIds::new();
+    Inner::claim_turn(&mut live, &next).unwrap();
+    assert!(!Inner::finish_turn(&mut live, "run-1", false));
+    assert_eq!(live.active_run_id(), Some(next.run_id.as_str()));
 }
 
 #[test]
@@ -4639,17 +4636,11 @@ fn a_request_nobody_can_answer_is_cancelled_or_failed() {
 fn a_turn_that_ends_before_its_prompt_lets_go_of_the_chat() {
     let mut chat = runtime("claude-acp", "a", 1);
     Inner::claim_turn(&mut chat, &ids()).expect("an idle chat takes the turn");
-    chat.steer_queue.push_back(QueuedPrompt {
-        prompt: json!([{ "type": "text", "text": "also this" }]),
-        meta: json!({}),
-        ids: TurnIds::new(),
-    });
     // Another run is not this turn's to let go of.
     assert_eq!(Inner::release_claim(&mut chat, "another-run"), None);
     assert_eq!(chat.active_run_id(), Some("run-1"));
-    assert_eq!(Inner::release_claim(&mut chat, "run-1"), Some(1));
+    assert_eq!(Inner::release_claim(&mut chat, "run-1"), Some(0));
     assert_eq!(chat.active_run_id(), None);
-    assert!(chat.steer_queue.is_empty());
     let mut next = ids();
     next.run_id = "run-2".into();
     assert!(
@@ -4709,22 +4700,15 @@ fn a_stop_that_arrived_before_the_running_prompt_leaves_its_turn_alone() {
     let mut chat = runtime("claude-acp", "a", 1);
     Inner::claim_turn(&mut chat, &ids()).expect("an idle chat takes the turn");
     chat.run.as_mut().unwrap().arrival = Some(12);
-    chat.steer_queue.push_back(QueuedPrompt {
-        prompt: json!([{ "type": "text", "text": "also this" }]),
-        meta: json!({}),
-        ids: TurnIds::new(),
-    });
     // The Stop reached the host at 11, before this turn's prompt (12): the
     // operator pressed it for the turn before, which has ended.
     assert_eq!(Inner::stop_runtime(&mut chat, "a", 11), None);
     assert_eq!(chat.active_run_id(), Some("run-1"));
-    assert_eq!(chat.steer_queue.len(), 1, "its steers are kept");
     // Control: a Stop that arrived after the prompt stops this turn.
     assert_eq!(
         Inner::stop_runtime(&mut chat, "a", 13),
-        Some((1, Some("run-1".to_string()), None, false))
+        Some((0, Some("run-1".to_string()), None, false))
     );
-    assert!(chat.steer_queue.is_empty());
     // As does any Stop of a turn whose prompt came from no renderer frame
     // (a steered turn, one the host sent itself).
     let mut steered = runtime("claude-acp", "b", 1);
@@ -4741,6 +4725,210 @@ fn invented_store_session(id: &str, harness: &str) -> SessionRecord {
         "hidden": true, "created_at": now_iso(), "updated_at": now_iso(), "message_count": 0
     }))
     .unwrap()
+}
+
+#[tokio::test]
+async fn audit_native_21_regression() {
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("host.db"))
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    for (chat, surround) in [("alone", false), ("between", true)] {
+        store
+            .insert_session(&invented_store_session(chat, "codex-acp"))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE sessions SET carryover_pending=1 WHERE id=?")
+            .bind(chat)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let good = said(
+            "user_message_chunk",
+            "message",
+            json!({"type":"text","text":"hello"}),
+        );
+        if surround {
+            store
+                .append_events(chat, std::slice::from_ref(&good))
+                .await
+                .unwrap();
+        }
+        let row = sqlx::query(
+            "INSERT INTO session_events (session_id,created_at,payload_json) VALUES (?,?,?)",
+        )
+        .bind(chat)
+        .bind(now_iso())
+        .bind(r#"{"sessionUpdate":"user_message_chunk","text":"private"#)
+        .execute(&store.pool)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+        if surround {
+            store.append_events(chat, &[good]).await.unwrap();
+        }
+        let error = Inner::read_carryover(&store, chat).await.unwrap_err();
+        assert_eq!(error["data"]["dispatchStarted"], false);
+        let invalid = format!("Invalid session event row {row}");
+        assert_eq!(error["message"], invalid);
+        assert_eq!(
+            store.list_carryover_events(chat).await.unwrap_err(),
+            invalid
+        );
+        assert!(!error.to_string().contains("private"));
+        assert!(store.carryover_pending(chat).await.unwrap());
+    }
+    dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_native_21_control() {
+    use super::super::bridge::{prompt_withheld, tests::silent_bridge, OpenTurn};
+    use crate::services::plugin_host::chat_feed::{
+        read_message, read_turns, tests::update, ChatFeed,
+    };
+
+    let dir = crate::test_support::TempRoot::new();
+    let store = SessionStore::open(&dir.path().join("host.db"))
+        .await
+        .unwrap();
+    dir.register(&store.pool);
+    store
+        .insert_session(&invented_store_session("empty", "codex-acp"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET carryover_pending=1 WHERE id='empty'")
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    assert!(Inner::read_carryover(&store, "empty")
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!store.carryover_pending("empty").await.unwrap());
+
+    let chat = "repaired";
+    store
+        .insert_session(&invented_store_session(chat, "codex-acp"))
+        .await
+        .unwrap();
+    let first = update(chat, "user_message_chunk", "one", "first");
+    let reply = update(chat, "agent_message_chunk", "one", "second");
+    let last = update(chat, "user_message_chunk", "two", "third");
+    let rows = store
+        .append_events(
+            chat,
+            &[
+                first.clone(),
+                reply.clone(),
+                update(chat, "agent_thought_chunk", "one", "filtered"),
+                last.clone(),
+            ],
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET carryover_pending=1 WHERE id=?")
+        .bind(chat)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+    let set_reply = |payload: String| {
+        sqlx::query("UPDATE session_events SET payload_json=? WHERE id=?")
+            .bind(payload)
+            .bind(rows[1])
+            .execute(&store.pool)
+    };
+    set_reply(r#"{"sessionUpdate":"agent_message_chunk""#.into())
+        .await
+        .unwrap();
+    let invalid = format!("Invalid session event row {}", rows[1]);
+    assert_eq!(
+        Inner::read_carryover(&store, chat).await.unwrap_err()["message"],
+        invalid
+    );
+    assert_eq!(
+        store.list_carryover_events(chat).await.unwrap_err(),
+        invalid
+    );
+    assert!(store.carryover_pending(chat).await.unwrap());
+
+    set_reply(reply.to_string()).await.unwrap();
+    let block = Inner::read_carryover(&store, chat).await.unwrap().unwrap();
+    let text = block["text"].as_str().unwrap();
+    assert!(text.ends_with(
+        "<conversation_transcript>\n## User\n\nfirst\n\n## Previous agent\n\nsecond\n\n\
+         ## User\n\nthird\n</conversation_transcript>"
+    ));
+    let events = store.list_carryover_events(chat).await.unwrap();
+    assert_eq!(events, [first, reply, last]);
+    let page = read_turns(&ChatFeed::default(), chat, &events, 10, None).unwrap();
+    assert_eq!(page["turns"][0]["messages"][0]["text"], "first");
+    assert_eq!(page["turns"][0]["messages"][1]["text"], "second");
+    assert_eq!(page["turns"][1]["messages"][0]["text"], "third");
+    assert_eq!(read_message(&events, "a-one").unwrap()["text"], "second");
+    assert!(store.carryover_pending(chat).await.unwrap());
+
+    // Exercise a real prompt write without a provider. End the turn after
+    // the write, then acknowledge delivery at the store boundary.
+    let (bridge, mut written) = silent_bridge();
+    let run = "repaired-carryover";
+    let _turn = OpenTurn::open(run);
+    let (answer, ()) = tokio::join!(
+        bridge.prompt(json!({"sessionId": chat, "prompt": [block]}), run.into()),
+        async {
+            let line = tokio::time::timeout(std::time::Duration::from_secs(5), written.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let sent: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(sent["params"]["prompt"][0], block);
+            assert!(store.carryover_pending(chat).await.unwrap());
+            assert!(bridge.abandon_turn(run));
+        }
+    );
+    assert!(!prompt_withheld(&answer.unwrap()));
+    store.clear_carryover(chat).await.unwrap();
+    assert!(!store.carryover_pending(chat).await.unwrap());
+    dir.close().await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn audit_f4_regression() {
+    let dir = crate::test_support::TempRoot::new();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir(dir.path().join("extensions")).unwrap();
+    std::fs::write(dir.path().join("extensions/trello.credentials"), "fixture").unwrap();
+    let launch = flock_trello::add_server(&mut Vec::new(), dir.path(), "first", cwd)
+        .unwrap()
+        .unwrap();
+    assert!(launch.activate("second", cwd).is_err());
+    assert!(launch
+        .activate("first", dir.path().join("extensions").to_str().unwrap())
+        .is_err());
+    drop(launch);
+    dir.close().await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn audit_f4_control() {
+    let dir = crate::test_support::TempRoot::new();
+    let cwd = dir.path().to_str().unwrap();
+    std::fs::create_dir(dir.path().join("extensions")).unwrap();
+    std::fs::write(dir.path().join("extensions/trello.credentials"), "fixture").unwrap();
+    let mut live = runtime("codex-acp", "a", 1);
+    let mut table = SessionTable::default();
+    let launch = flock_trello::add_server(&mut Vec::new(), dir.path(), "first", cwd)
+        .unwrap()
+        .unwrap();
+    launch.activate("first", cwd).unwrap();
+    live.grants.trello = Some(launch);
+    table.insert("first".into(), live);
+    assert!(table.get("first").unwrap().grants.trello.is_some());
+    assert!(table.remove("first").unwrap().grants.trello.is_none());
+    dir.close().await;
 }
 
 #[tokio::test]
@@ -5200,18 +5388,104 @@ fn native_slash_preserves_commands_and_only_antigravity_separates_text_blocks() 
 }
 
 #[test]
-fn the_mark_of_a_plugins_turn_is_read_and_never_passed_on() {
-    let mut meta = json!({ "messageId": "m1", "flockPluginTurn": true });
-    assert!(Inner::take_plugin_turn(&mut meta));
-    assert_eq!(meta, json!({ "messageId": "m1" }));
-    // An operator's prompt carries none, and only `true` is the mark.
-    assert!(!Inner::take_plugin_turn(&mut meta));
-    for not_the_mark in [json!(false), json!("true"), json!(1), Value::Null] {
-        let mut meta = json!({ "flockPluginTurn": not_the_mark });
-        assert!(!Inner::take_plugin_turn(&mut meta));
+fn audit_f_05_plugin_executor_is_bound_to_the_rendered_message() {
+    let mut params = json!({"_meta": {
+        "messageId": "m1",
+        "flockPluginTurn": true,
+        "flockPluginDispatchId": uuid::Uuid::new_v4().to_string(),
+        "executorSelection": {
+            "decisionKey": "chat:a:message:m1",
+            "logicalRunId": "chat:a:message:m1",
+        },
+    }});
+    let ids = TurnIds::for_prompt(&mut params);
+    let meta = &mut params["_meta"];
+    assert!(Inner::take_plugin_turn(meta).unwrap().is_some());
+    assert!(Inner::plugin_executor_matches(meta, "a", &ids.message_id));
+    assert!(!Inner::plugin_executor_matches(meta, "b", &ids.message_id));
+    assert!(!Inner::plugin_executor_matches(meta, "a", "m2"));
+    let key = "chat:a:message:m1";
+    for other in [
+        Value::Null,
+        json!({"decisionKey": key, "logicalRunId": "other"}),
+        json!({"decisionKey": "wave:x", "logicalRunId": "wave:x"}),
+        json!({"decisionKey": "owned-task:x", "logicalRunId": "owned-task:x"}),
+        json!({"decisionKey": key, "logicalRunId": key, "extra": true}),
+    ] {
+        let other = json!({"executorSelection": other});
+        assert!(!Inner::plugin_executor_matches(
+            &other,
+            "a",
+            &ids.message_id
+        ));
+    }
+    assert_eq!(ExecutorLink::take(meta).unwrap().unwrap().decision_key, key);
+    assert!(Inner::plugin_executor_matches(meta, "a", &ids.message_id));
+    assert_eq!(meta, &json!({}));
+}
+
+#[test]
+fn audit_f_05_regression() {
+    let id = uuid::Uuid::new_v4().to_string();
+    for mut meta in [
+        json!({"flockPluginTurn":true}),
+        json!({"flockPluginDispatchId":id}),
+        json!({"flockPluginTurn":false,"flockPluginDispatchId":id}),
+        json!({"flockPluginTurn":true,"flockPluginDispatchId":" "}),
+    ] {
+        let failure = Inner::take_plugin_turn(&mut meta).unwrap_err();
+        assert_eq!(failure["data"]["notStarted"], true);
         assert_eq!(meta, json!({}));
     }
-    assert!(!Inner::take_plugin_turn(&mut Value::Null));
+    let text = json!({"type":"text","text":"once"});
+    assert!(Inner::plugin_text(&json!([text, text])).is_err());
+    assert!(Inner::plugin_text(&json!([{"type":"image"},text])).is_err());
+    assert!(Inner::plugin_text(&json!([])).is_err());
+}
+
+#[test]
+fn audit_f_05_control() {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut meta = json!({"messageId":"m1","flockPluginTurn":true,"flockPluginDispatchId":id});
+    assert_eq!(Inner::take_plugin_turn(&mut meta).unwrap(), Some(id));
+    assert_eq!(meta, json!({"messageId":"m1"}));
+    assert_eq!(Inner::take_plugin_turn(&mut meta).unwrap(), None);
+    let text = json!({"type":"text","text":" once "});
+    assert_eq!(Inner::plugin_text(&json!([text])).unwrap(), " once ");
+    let hidden =
+        json!({"type":"text","text":"instructions","annotations":{"audience":["assistant"]}});
+    assert_eq!(
+        Inner::plugin_text(&json!([hidden, text])).unwrap(),
+        " once "
+    );
+}
+
+#[test]
+fn audit_f1_regression() {
+    let token = format!("v9.{}.{}", "0".repeat(32), "a".repeat(64));
+    let text = format!("command {token} and {token}");
+    let prompt = json!([{"type":"text","text":text,"annotations":{"audience":["assistant"]}}]);
+    let events = Inner::user_prompt_events("a", &prompt, &json!({}), &ids(), "now");
+    assert!(!json!(events).to_string().contains(&token));
+    assert_eq!(prompt[0]["text"], text);
+}
+
+#[test]
+fn audit_f1_control() {
+    let prompt = json!([{"type":"text","text":"release v9.1"}]);
+    let events = Inner::user_prompt_events("a", &prompt, &json!({}), &ids(), "now");
+    assert_eq!(events[0]["update"]["content"], prompt[0]);
+}
+
+#[test]
+fn audit_f3_regression() {
+    assert!(Inner::check_desktop_change(true, true).is_err());
+}
+
+#[test]
+fn audit_f3_control() {
+    assert!(Inner::check_desktop_change(false, true).is_ok());
+    assert!(Inner::check_desktop_change(true, false).is_ok());
 }
 
 #[test]

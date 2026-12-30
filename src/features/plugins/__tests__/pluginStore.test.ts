@@ -42,7 +42,59 @@ describe("pluginStore", () => {
     expect(state().chatEnabled["chat-1"]).toEqual(["sample-plugin"]);
   });
 
-  it("shows no plugin when the host's state cannot be read", async () => {
+  it.each([
+    true,
+    false,
+  ])("audit_fe_04_regression keeps newer ownership after a late list, rejection=%s", async (reject) => {
+    let fail!: (error: Error) => void;
+    let resolve!: (snapshot: api.PluginHostSnapshot) => void;
+    const waiting = new Promise<api.PluginHostSnapshot>((done, refuse) => {
+      resolve = done;
+      fail = refuse;
+    });
+    vi.mocked(api.listPlugins).mockReturnValueOnce(waiting);
+    const load = state().load();
+    state().applySnapshot(
+      sampleSnapshot({
+        snapshotRevision: "10",
+        historyAuthorities: { chat: "owner" },
+        sidebarOwnedChats: { owner: ["chat"] },
+        sidebarVisibility: {
+          "owner/shelf": { hiddenIds: ["x"], hasPin: true, revealed: false },
+        },
+      }),
+    );
+    if (reject) fail(new Error("late"));
+    else resolve(sampleSnapshot({ snapshotRevision: "9" }));
+    expect(await load).toBe(false);
+    expect(state().sidebarOwnedChats).toEqual({ owner: ["chat"] });
+    expect(state().sidebarVisibility["owner/shelf"].revealed).toBe(false);
+    expect(state().loadState).toBe("ready");
+    expect(state().historyAuthorities).toEqual({ chat: "owner" });
+  });
+
+  it("audit_fe_04_control restores access only for chats released by a newer snapshot", async () => {
+    state().applySnapshot(
+      sampleSnapshot({
+        snapshotRevision: "10",
+        historyAuthorities: { kept: "owner", released: "owner" },
+        sidebarOwnedChats: { owner: ["kept", "released"] },
+      }),
+    );
+    vi.mocked(api.listPlugins).mockResolvedValueOnce(
+      sampleSnapshot({
+        snapshotRevision: "11",
+        historyAuthorities: { kept: "owner" },
+        sidebarOwnedChats: { owner: ["kept"] },
+      }),
+    );
+    expect(await state().load()).toBe(true);
+    expect(state().historyAuthorities).toEqual({ kept: "owner" });
+    expect(state().sidebarOwnedChats).toEqual({ owner: ["kept"] });
+    expect(state().loadState).toBe("ready");
+  });
+
+  it("keeps confirmed plugin state when the host cannot be read", async () => {
     state().applySnapshot(sampleSnapshot());
     vi.mocked(api.listPlugins).mockRejectedValue("registry is locked");
 
@@ -50,8 +102,8 @@ describe("pluginStore", () => {
 
     expect(state().loadState).toBe("error");
     expect(state().loadError).toBe("registry is locked");
-    expect(state().plugins).toEqual([]);
-    expect(state().chatEnabled).toEqual({});
+    expect(state().plugins).toHaveLength(1);
+    expect(state().chatEnabled).toEqual(sampleSnapshot().chatEnabled);
   });
 
   it("adds an installed plugin and keeps a refused install's reason", async () => {

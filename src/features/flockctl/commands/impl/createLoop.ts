@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { CommandError, defineCommand } from "../types";
 
 const createLoopSchema = z
@@ -29,9 +29,6 @@ const createLoopSchema = z
       .describe(
         "Fixed interval (e.g. '5m', '2h', minimum 1m). Omit for a self-paced loop.",
       ),
-    session_token: sessionTokenField(
-      "the target session or an ancestor in its tree",
-    ),
   })
   .strict();
 
@@ -65,10 +62,11 @@ export const createLoopCommand = defineCommand({
     const targetSessionId = await resolveAuthorizedTargetSession({
       ctx,
       sessionId: args.session_id,
-      sessionToken: args.session_token,
+
       actionDescription: "create a loop",
     });
     await prepareLoopDispatch();
+    await ctx.recheck?.();
 
     let intervalMs: number | undefined;
     if (args.interval) {

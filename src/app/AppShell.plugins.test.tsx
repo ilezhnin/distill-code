@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
+import { setStoredModelPreference } from "@/features/chat/lib/modelPreferences";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
@@ -34,6 +35,12 @@ import {
 } from "@/features/plugins/stores/pluginStore";
 import { PluginSidebarView } from "@/features/plugins/ui/PluginSidebarView";
 import { useProjectStore } from "@/features/projects/stores/projectStore";
+import { acpPrepareSession } from "@/shared/api/acp";
+import { setModel, setProvider } from "@/shared/api/acpApi";
+import {
+  isSessionPrepared,
+  requireSessionInvocationSelection,
+} from "@/shared/api/acpSessionRegistry";
 import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStore";
 import { DEFAULT_RUNTIME_CONFIG } from "@/shared/runtime-config/schema";
 import { AppShell } from "./AppShell";
@@ -41,6 +48,7 @@ import { persistHomeSessionId } from "./lib/homeSessionStorage";
 import type { AppShellContent as AppShellContentType } from "./ui/AppShellContent";
 
 const mockAcpCreateSession = vi.hoisted(() => vi.fn());
+const mockAcpGetSessionInfo = vi.hoisted(() => vi.fn());
 const mockAcpListSessionsPage = vi.hoisted(() => vi.fn());
 const mockAcpLoadSession = vi.hoisted(() => vi.fn());
 const mockAcpArchiveSession = vi.hoisted(() => vi.fn());
@@ -56,6 +64,8 @@ const mockSendPromptInBackground = vi.hoisted(() => vi.fn());
 const mockStopPluginStateSync = vi.hoisted(() => vi.fn());
 // What the plugin host tells the window, as the app shell listens for it.
 const pluginHost = vi.hoisted(() => ({
+  reject: "",
+  registration: null as Promise<void> | null,
   notices: new Set<(notification: never) => void>(),
   sends: new Set<(sent: never) => void>(),
 }));
@@ -73,16 +83,30 @@ vi.mock("@/features/plugins/api/plugins", async (importOriginal) => {
   return {
     ...actual,
     restorePluginChat: vi.fn().mockResolvedValue(true),
+    sidebarStart: async (request: {
+      op: string;
+      itemId?: string;
+      sessionId?: string;
+    }) =>
+      request.op === "created"
+        ? { state: "pending", ticket: "ticket", sessionId: request.sessionId }
+        : request.itemId === "a"
+          ? { state: "bound", sessionId: "session-1" }
+          : { state: "create", ticket: "ticket" },
     lockSidebarVisibility: vi.fn(),
     invokePluginAction: vi.fn(),
     setPluginChatEnabled: vi.fn(),
     onPluginNotification: async (
       shown: (notification: PluginNotification) => void,
     ) => {
+      if (pluginHost.reject === "notices") throw new Error("No notices");
+      await pluginHost.registration;
       pluginHost.notices.add(shown);
       return () => pluginHost.notices.delete(shown);
     },
     onPluginChatSend: async (sent: (sent: PluginChatSend) => void) => {
+      if (pluginHost.reject === "sends") throw new Error("No sends");
+      await pluginHost.registration;
       pluginHost.sends.add(sent);
       return () => pluginHost.sends.delete(sent);
     },
@@ -139,24 +163,27 @@ vi.mock("@/features/sessions/capabilities/SessionListCapability", () => ({
   SessionListCapability: () => null,
 }));
 
-vi.mock("@/shared/api/acp", () => ({
-  acpGetSessionInfo: async (sessionId: string) => ({
-    sessionId,
-    title: "Calling chat",
-    messageCount: 1,
-  }),
-  acpPrepareSession: vi.fn().mockResolvedValue({}),
-  acpCreateSession: (...args: unknown[]) => mockAcpCreateSession(...args),
-  acpListSessionsPage: (...args: unknown[]) => mockAcpListSessionsPage(...args),
-  acpLoadSession: (...args: unknown[]) => mockAcpLoadSession(...args),
-  discoverAcpProviders: vi.fn().mockResolvedValue([]),
-}));
+vi.mock("@/shared/api/acp", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/acp")>();
+  return {
+    acpGetSessionInfo: mockAcpGetSessionInfo,
+    acpPrepareSession: vi.fn(actual.acpPrepareSession),
+    acpCreateSession: (...args: unknown[]) => mockAcpCreateSession(...args),
+    acpListSessionsPage: (...args: unknown[]) =>
+      mockAcpListSessionsPage(...args),
+    acpLoadSession: (...args: unknown[]) => mockAcpLoadSession(...args),
+    discoverAcpProviders: vi.fn().mockResolvedValue([]),
+  };
+});
 
 vi.mock("@/shared/api/acpApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/shared/api/acpApi")>();
   return {
     ...actual,
     archiveSession: (...args: unknown[]) => mockAcpArchiveSession(...args),
+    loadSession: mockAcpLoadSession,
+    setProvider: vi.fn(),
+    setModel: vi.fn(),
   };
 });
 
@@ -238,7 +265,12 @@ function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
   return {
     id: "session-1",
     title: "Calling chat",
-    executionTarget: { harnessId: "claude-acp" },
+    executionTarget: {
+      harnessId: "claude-acp",
+      modelProviderId: "claude-acp",
+      modelId: "pinned",
+      modelName: "Pinned",
+    },
     workingDir: "/tmp/session-1",
     createdAt: now,
     updatedAt: now,
@@ -277,10 +309,17 @@ describe("AppShell plugin notices and plugin turns", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
     window.localStorage.clear();
+    pluginHost.reject = "";
+    pluginHost.registration = null;
     pluginHost.notices.clear();
     pluginHost.sends.clear();
     mockAcpCreateSession.mockReset();
     mockAcpCreateSession.mockResolvedValue({ sessionId: "created-session" });
+    mockAcpGetSessionInfo.mockReset().mockImplementation(async (sessionId) => ({
+      sessionId,
+      title: "Calling chat",
+      messageCount: 1,
+    }));
     mockAcpListSessionsPage.mockReset();
     mockAcpListSessionsPage.mockResolvedValue({
       sessions: [],
@@ -382,6 +421,8 @@ describe("AppShell plugin notices and plugin turns", () => {
       sampleSnapshot({
         plugins: [plugin],
         chatEnabled: { "session-1": [plugin.id] },
+        sidebarOwnedChats: { [plugin.id]: ["session-1"] },
+        sidebarLinks: { "sample-plugin/shelf": { a: "session-1" } },
       }),
     );
   }
@@ -546,9 +587,10 @@ describe("AppShell plugin notices and plugin turns", () => {
       expect(screen.getByTestId("active-view")).toHaveTextContent("home"),
     );
     expect(mockAcpListSessionsPage).toHaveBeenCalled();
+    // Only the refreshed host row can confirm an archive.
     expect(
       useChatSessionStore.getState().getSession("session-1")?.archivedAt,
-    ).toBeTruthy();
+    ).toBeFalsy();
   });
 
   it("leaves a private profile as soon as its item is hidden", async () => {
@@ -596,6 +638,7 @@ describe("AppShell plugin notices and plugin turns", () => {
       pluginId: "sample-plugin",
       actionId: "open",
       sessionId: "created-session",
+      sidebarTicket: "ticket",
       args: { id: "b", bindChat: true },
     });
   });
@@ -683,10 +726,31 @@ describe("AppShell plugin notices and plugin turns", () => {
     expect(mockToastMessage).not.toHaveBeenCalled();
   });
 
-  it("sends a plugin's turn into its chat as a background message of the chat's agent", async () => {
+  it("audit_f_05_regression rejects missing dispatch ids and suppresses replay without merging equal texts", async () => {
+    await renderShell();
+    const base = { sessionId: "session-1", text: "same" };
+    await chatSend(base as PluginChatSend);
+    await chatSend({ ...base, dispatchId: "invalid" });
+    expect(mockSendPromptInBackground).not.toHaveBeenCalled();
+    const first = "10000000-0000-4000-8000-000000000001";
+    const second = "10000000-0000-4000-8000-000000000002";
+    for (const dispatchId of [first, first, second])
+      await chatSend({ ...base, dispatchId });
+    expect(
+      mockSendPromptInBackground.mock.calls.map(
+        (call) => call[4].acpPromptMetadata.flockPluginDispatchId,
+      ),
+    ).toEqual([first, second]);
+  });
+
+  it("audit_f_05_control forwards the exact dispatch id once with the plugin turn", async () => {
     await renderShell();
 
-    await chatSend({ sessionId: "session-1", text: "Good morning" });
+    await chatSend({
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      sessionId: "session-1",
+      text: "Good morning",
+    });
 
     expect(mockSendPromptInBackground).toHaveBeenCalledTimes(1);
     expect(mockSendPromptInBackground).toHaveBeenCalledWith(
@@ -695,17 +759,337 @@ describe("AppShell plugin notices and plugin turns", () => {
       "claude-acp",
       undefined,
       // The host tells a plugin's turn from the operator's by this mark.
-      { acpPromptMetadata: { flockPluginTurn: true } },
+      {
+        acpPromptMetadata: {
+          flockPluginTurn: true,
+          flockPluginDispatchId: "10000000-0000-4000-8000-000000000001",
+        },
+      },
     );
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  it("says so when a plugin's turn names a chat that is not open", async () => {
+  describe("plugin sends after restart", () => {
+    const first = "10000000-0000-4000-8000-000000000001";
+    const second = "10000000-0000-4000-8000-000000000002";
+    const admitted = vi.fn();
+
+    beforeEach(async () => {
+      await renderShell();
+      vi.mocked(acpPrepareSession).mockClear();
+      mockAcpGetSessionInfo.mockClear();
+      admitted.mockClear();
+      // Exercise the same registry gate as a real prompt before counting a send.
+      mockSendPromptInBackground.mockImplementation(
+        async (id, text, harness, _, options) => {
+          admitted({
+            session: useChatSessionStore.getState().getSession(id),
+            selection: requireSessionInvocationSelection(id),
+            text,
+            harness,
+            dispatchId: options.acpPromptMetadata.flockPluginDispatchId,
+          });
+        },
+      );
+      setStoredModelPreference("codex-acp", {
+        providerId: "codex-acp",
+        modelId: "other",
+        modelName: "Other",
+      });
+    });
+
+    function member(id: string) {
+      return makeSession({
+        id,
+        messageCount: 0,
+        accountId: `account-${id}`,
+        workingDir: `/tmp/${id}`,
+        executionTargetSource: "acp",
+        executionTarget: {
+          harnessId: "codex-acp",
+          modelProviderId: "codex-acp",
+          modelId: `saved-${id}`,
+          modelName: `saved-${id}`,
+        },
+      });
+    }
+
+    function listMembers(...members: ChatSession[]) {
+      act(() => {
+        useChatSessionStore.setState((state) => ({
+          sessions: [...state.sessions, ...members],
+        }));
+      });
+    }
+
+    function expectOpening(id: string, dispatchId: string) {
+      expect(acpPrepareSession).toHaveBeenCalledWith(
+        id,
+        "codex-acp",
+        `/tmp/${id}`,
+        { modelId: `saved-${id}` },
+      );
+      expect(admitted).toHaveBeenCalledWith({
+        session: expect.objectContaining({
+          id,
+          accountId: `account-${id}`,
+          workingDir: `/tmp/${id}`,
+          executionTarget: member(id).executionTarget,
+        }),
+        selection: { providerId: "codex-acp", modelId: `saved-${id}` },
+        text: "Open",
+        harness: "codex-acp",
+        dispatchId,
+      });
+    }
+
+    it("prepares the listed chat's saved model once and reuses the warm selection", async () => {
+      const sessionId = "listed-member";
+      listMembers(member(sessionId));
+      expect(isSessionPrepared(sessionId)).toBe(false);
+      for (const dispatchId of [first, first, second])
+        await chatSend({ sessionId, dispatchId, text: "Open" });
+
+      expect(mockAcpGetSessionInfo).not.toHaveBeenCalledWith(sessionId);
+      expect(acpPrepareSession).toHaveBeenCalledTimes(1);
+      expect(admitted).toHaveBeenCalledTimes(2);
+      expectOpening(sessionId, first);
+      expectOpening(sessionId, second);
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("hydrates and prepares the saved target of a chat outside the first page", async () => {
+      const sessionId = "off-page";
+      const active = useChatSessionStore.getState().activeSessionId;
+      expect(
+        useChatSessionStore.getState().getSession(sessionId),
+      ).toBeUndefined();
+      expect(isSessionPrepared(sessionId)).toBe(false);
+      mockAcpGetSessionInfo.mockResolvedValueOnce({
+        sessionId,
+        providerId: "codex-acp",
+        modelId: "saved-off-page",
+        accountId: "account-off-page",
+        workingDir: "/tmp/off-page",
+        messageCount: 0,
+      });
+      await chatSend({ sessionId, dispatchId: first, text: "Open" });
+
+      expect(mockAcpGetSessionInfo).toHaveBeenCalledExactlyOnceWith(sessionId);
+      expectOpening(sessionId, first);
+      expect(admitted).toHaveBeenCalledTimes(1);
+      expect(useChatSessionStore.getState().activeSessionId).toBe(active);
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("keeps two unopened council members on their own models and accounts", async () => {
+      listMembers(member("left"), member("right"));
+      expect(isSessionPrepared("left")).toBe(false);
+      expect(isSessionPrepared("right")).toBe(false);
+      await chatSend({ sessionId: "left", dispatchId: first, text: "Open" });
+      await chatSend({ sessionId: "right", dispatchId: second, text: "Open" });
+
+      expectOpening("left", first);
+      expectOpening("right", second);
+      expect(acpPrepareSession).toHaveBeenCalledTimes(2);
+      expect(admitted).toHaveBeenCalledTimes(2);
+      expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed model apply and retries a provider-only selection on a fresh dispatch", async () => {
+      const sessionId = "retry";
+      listMembers(member(sessionId));
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failure = new Error("Model unavailable");
+      vi.mocked(setModel).mockRejectedValueOnce(failure);
+      await chatSend({ sessionId, dispatchId: first, text: "Open" });
+
+      expect(mockSendPromptInBackground).not.toHaveBeenCalled();
+      expect(logged).toHaveBeenCalledWith(
+        "A plugin's message was not sent:",
+        failure,
+      );
+      expect(mockToastError).toHaveBeenCalledExactlyOnceWith(
+        "A plugin could not send its message.",
+      );
+      expect(() => requireSessionInvocationSelection(sessionId)).toThrow(
+        "configured provider and model",
+      );
+      await chatSend({ sessionId, dispatchId: first, text: "Open" });
+      expect(acpPrepareSession).toHaveBeenCalledTimes(1);
+      await chatSend({ sessionId, dispatchId: second, text: "Open" });
+
+      expect(acpPrepareSession).toHaveBeenCalledTimes(2);
+      expectOpening(sessionId, second);
+      expect(admitted).toHaveBeenCalledTimes(1);
+      expect(mockToastError).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("shares cold plugin chat preparation and forwards each distinct dispatch once", async () => {
+    await renderShell();
+    const sessionId = "unopened";
+    const first = "10000000-0000-4000-8000-000000000001";
+    const second = "10000000-0000-4000-8000-000000000002";
+    const active = useChatSessionStore.getState().activeSessionId;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockAcpGetSessionInfo.mockClear().mockImplementationOnce(async () => {
+      await pending;
+      return {
+        sessionId,
+        providerId: "codex-acp",
+        modelId: null,
+        workingDir: "/tmp/unopened",
+        accountId: "bound-account",
+        messageCount: 0,
+      };
+    });
+    setStoredModelPreference("codex-acp", {
+      providerId: "codex-acp",
+      modelId: "preferred",
+      modelName: "Preferred",
+    });
+    const atSend: (ChatSession | undefined)[] = [];
+    mockSendPromptInBackground.mockImplementation(async (id) => {
+      atSend.push(useChatSessionStore.getState().getSession(id));
+    });
+    for (const dispatchId of [first, first, second])
+      await chatSend({ sessionId, dispatchId, text: "Good morning" });
+    expect(mockSendPromptInBackground).not.toHaveBeenCalled();
+    await act(async () => release());
+    await chatSend({ sessionId, dispatchId: first, text: "Good morning" });
+
+    expect(mockAcpGetSessionInfo).toHaveBeenCalledExactlyOnceWith(sessionId);
+    expect(
+      vi
+        .mocked(acpPrepareSession)
+        .mock.calls.filter(([id]) => id === sessionId),
+    ).toEqual([
+      [sessionId, "codex-acp", "/tmp/unopened", { modelId: "preferred" }],
+    ]);
+    expect(
+      mockSendPromptInBackground.mock.calls.map(
+        ([id, text, harness, , options]) => [
+          id,
+          text,
+          harness,
+          options.acpPromptMetadata,
+        ],
+      ),
+    ).toEqual(
+      [first, second].map((flockPluginDispatchId) => [
+        sessionId,
+        "Good morning",
+        "codex-acp",
+        { flockPluginTurn: true, flockPluginDispatchId },
+      ]),
+    );
+    for (const session of atSend)
+      expect(session).toMatchObject({
+        accountId: "bound-account",
+        messageCount: 0,
+        executionTarget: { harnessId: "codex-acp", modelId: "preferred" },
+      });
+    expect(useChatSessionStore.getState().activeSessionId).toBe(active);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("keeps a concrete model selected while plugin chat metadata was in flight", async () => {
+    await renderShell();
+    const sessionId = "restored";
+    const selected = makeSession({ id: sessionId });
+    mockAcpGetSessionInfo.mockImplementationOnce(async () => {
+      useChatSessionStore.setState((state) => ({
+        sessions: [...state.sessions, selected],
+      }));
+      return { sessionId, providerId: "codex-acp", modelId: "stale" };
+    });
+    await chatSend({
+      sessionId,
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      text: "Hello",
+    });
+    expect(
+      useChatSessionStore.getState().getSession(sessionId)?.executionTarget,
+    ).toEqual(selected.executionTarget);
+    expect(mockSendPromptInBackground).toHaveBeenCalledExactlyOnceWith(
+      sessionId,
+      "Hello",
+      "claude-acp",
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it("prepares an empty listed plugin chat on its harness's reported model without a saved preference", async () => {
+    await renderShell();
+    const sessionId = "listed";
+    act(() => {
+      useChatSessionStore.setState((state) => ({
+        sessions: [
+          ...state.sessions,
+          makeSession({
+            id: sessionId,
+            messageCount: 0,
+            executionTarget: { harnessId: "codex-acp" },
+          }),
+        ],
+      }));
+    });
+    vi.mocked(setProvider).mockResolvedValueOnce({
+      model: { modelId: "reported", modelName: "Reported" },
+      reasoningEffort: null,
+    });
+    await chatSend({
+      sessionId,
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      text: "Hello",
+    });
+
+    expect(mockAcpGetSessionInfo).not.toHaveBeenCalledWith(sessionId);
+    expect(
+      useChatSessionStore.getState().getSession(sessionId)?.executionTarget,
+    ).toMatchObject({ harnessId: "codex-acp", modelId: "reported" });
+    expect(mockSendPromptInBackground).toHaveBeenCalledTimes(1);
+    expect(mockSendPromptInBackground.mock.calls[0][2]).toBe("codex-acp");
+  });
+
+  it("refuses a plugin send if neither preferences nor ACP resolve a model", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await renderShell();
+    act(() =>
+      useChatSessionStore
+        .getState()
+        .replaceSessionExecutionTarget("session-1", {
+          harnessId: "codex-acp",
+        }),
+    );
+    await chatSend({
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      sessionId: "session-1",
+      text: "Hello",
+    });
+    expect(mockSendPromptInBackground).not.toHaveBeenCalled();
+    expect(mockToastError).toHaveBeenCalledWith(
+      "A plugin could not send its message.",
+    );
+  });
+
+  it("says so when the host cannot find the plugin's chat", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await renderShell();
+    mockAcpGetSessionInfo.mockRejectedValueOnce(new Error("Unknown session"));
 
-    await chatSend({ sessionId: "gone", text: "Good morning" });
+    await chatSend({
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      sessionId: "gone",
+      text: "Good morning",
+    });
 
+    expect(mockAcpGetSessionInfo).toHaveBeenCalledWith("gone");
     expect(mockSendPromptInBackground).not.toHaveBeenCalled();
     expect(mockToastError).toHaveBeenCalledWith(
       "A plugin could not send its message.",
@@ -718,7 +1102,11 @@ describe("AppShell plugin notices and plugin turns", () => {
     mockSendPromptInBackground.mockRejectedValue(new Error("agent is busy"));
     await renderShell();
 
-    await chatSend({ sessionId: "session-1", text: "Good morning" });
+    await chatSend({
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      sessionId: "session-1",
+      text: "Good morning",
+    });
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith(
@@ -728,15 +1116,56 @@ describe("AppShell plugin notices and plugin turns", () => {
     expect(logged).toHaveBeenCalled();
   });
 
-  it("stops listening and following plugin state when the shell goes", async () => {
-    const shell = await renderShell();
-
+  it.each([
+    ["notices", false],
+    ["sends", false],
+    ["notices", true],
+    ["sends", true],
+  ] as const)("audit_fe_11_regression disposes the surviving listener when %s fails (late %s)", async (rejected, late) => {
+    pluginHost.reject = rejected;
+    let finish!: () => void;
+    if (late)
+      pluginHost.registration = new Promise((resolve) => {
+        finish = resolve;
+      });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const live = rejected === "notices" ? pluginHost.sends : pluginHost.notices;
+    const dispose = vi.spyOn(live, "delete");
+    const shell = render(<AppShell />);
+    const diagnostic = rejected === "notices" ? "notices" : "turns";
+    await waitFor(() =>
+      expect(errors).toHaveBeenCalledWith(
+        `Failed to listen for plugin ${diagnostic}`,
+        expect.any(Error),
+      ),
+    );
+    expect(live.size).toBe(late ? 0 : 1);
     shell.unmount();
+    if (late) await act(async () => finish());
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(live.size).toBe(0);
+    expect(
+      errors.mock.calls.filter(([message]) =>
+        String(message).startsWith("Failed to listen for plugin"),
+      ),
+    ).toHaveLength(1);
+  });
 
-    await waitFor(() => {
-      expect(pluginHost.notices.size).toBe(0);
-      expect(pluginHost.sends.size).toBe(0);
+  it("audit_fe_11_control forwards once after remount and disposes both registrations each time", async () => {
+    const notices = vi.spyOn(pluginHost.notices, "delete");
+    const sends = vi.spyOn(pluginHost.sends, "delete");
+    const first = await renderShell();
+    first.unmount();
+    const shell = await renderShell();
+    notify({ pluginId: "echo", name: "Echo", text: "Ready", tone: "neutral" });
+    expect(mockToastMessage).toHaveBeenCalledExactlyOnceWith("Echo", {
+      description: "Ready",
     });
-    expect(mockStopPluginStateSync).toHaveBeenCalledTimes(1);
+    shell.unmount();
+    expect(pluginHost.notices.size).toBe(0);
+    expect(pluginHost.sends.size).toBe(0);
+    expect(notices).toHaveBeenCalledTimes(2);
+    expect(sends).toHaveBeenCalledTimes(2);
+    expect(mockStopPluginStateSync).toHaveBeenCalledTimes(2);
   });
 });

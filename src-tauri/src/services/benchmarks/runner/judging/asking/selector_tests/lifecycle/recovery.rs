@@ -119,6 +119,20 @@ async fn restart_rechecks_a_partial_failure_against_its_seal() {
 }
 
 impl Trial {
+    async fn reopen(&self) -> BenchmarkService {
+        let store = Store::open(&self.service.store.root).await.unwrap();
+        self.dir.register(&store.pool);
+        store.recover().await.unwrap();
+        BenchmarkService {
+            store,
+            backend: self.provider.clone(),
+            wake: tokio::sync::Notify::new(),
+            active: Default::default(),
+            queries: Default::default(),
+            app: None,
+        }
+    }
+
     fn evidence_file(&self, saved: &Attempt) -> std::path::PathBuf {
         self.service
             .store
@@ -163,7 +177,7 @@ impl Trial {
             assert_eq!(*self.provider.sent.lock().unwrap(), self.seats[..paid]);
             let kept = s.store.attempt(&saved.id).await.unwrap();
             assert_eq!(kept.phase, "terminal");
-            assert!(selector_judging::held(&kept));
+            assert!(s.store.evidence_hold(&kept.id).await.unwrap().is_some());
             assert_eq!(generation(&kept), generation(saved));
             assert_eq!(kept.outcome, saved.outcome);
             assert_eq!(json!(kept.evaluations), json!(saved.evaluations));
@@ -296,5 +310,313 @@ async fn restoring_a_failed_turn_allows_one_explicit_retry_after_exhaustion() {
         assert!(a.evaluations.is_empty());
     }
     t.check_panel(&fresh.id, 4, false).await;
+    t.dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_native_02_frozen_evidence_survives_diagnostics_rescore_and_reopen() {
+    for mismatch in [false, true] {
+        let t = Trial::start(false).await;
+        let paid = &t.seats[..usize::from(mismatch)];
+        if mismatch {
+            t.provider.pause_after_first.store(true, SeqCst);
+        } else {
+            t.provider
+                .quota_after_answer
+                .store(now() + 3_600_000, SeqCst);
+        }
+        t.tick().await;
+        let s = &t.service;
+        let mut saved = t.rubric().await;
+        saved.phase = "terminal".into();
+        saved.reason = Some("Original diagnostic".into());
+        s.store.save_attempt(&saved).await.unwrap();
+        s.store.set_run_state(&t.run.id, "paused").await.unwrap();
+        exhaust(&t.run.id, ACCOUNT, now() - 1);
+        let file = t.evidence_file(&saved);
+        let away = file.with_extension("away");
+        std::fs::rename(&file, &away).unwrap();
+        if mismatch {
+            std::fs::write(&file, b"{}").unwrap();
+        }
+        s.control(&t.run.id, "resume").await.unwrap();
+        t.tick().await;
+        t.tick().await;
+        assert_eq!(
+            s.store.run_state(&t.run.id).await.unwrap(),
+            "needs_attention"
+        );
+        let id = &saved.id;
+        assert_eq!(t.rubric().await.reason, saved.reason);
+        assert!(s.rescore(id).await.is_err());
+        sqlx::query("UPDATE attempts SET data_json=json_set(data_json,'$.reason','Updated diagnostic') WHERE id=?")
+            .bind(id).execute(&s.store.pool).await.unwrap();
+        let before = t.rubric().await;
+        for _ in 0..2 {
+            assert!(s.rescore(id).await.is_err());
+            assert!(s
+                .review(id, 1.0, "Human review".into(), None)
+                .await
+                .is_err());
+            assert_eq!(json!(t.rubric().await), json!(before));
+        }
+        let restarted = t.reopen().await;
+        let reopened = &restarted.store;
+        assert!(reopened.evidence_hold(id).await.unwrap().is_some());
+        assert!(reopened.save_attempt(&saved).await.is_err());
+        assert!(restarted.rescore(id).await.is_err());
+        assert_eq!(json!(reopened.attempt(id).await.unwrap()), json!(before));
+        t.check_calls(1, paid).await;
+        if mismatch {
+            std::fs::remove_file(&file).unwrap();
+        }
+        std::fs::rename(away, file).unwrap();
+        // A restart or an extension must not release a retained answer.
+        for restart in [
+            crate::services::benchmarks::Restart::Automatic,
+            crate::services::benchmarks::Restart::Extension,
+        ] {
+            let current = reopened.run(&t.run.id).await.unwrap();
+            let holds = restarted
+                .selector_restart_holds(&current, std::slice::from_ref(&t.version), restart)
+                .await
+                .unwrap();
+            assert!(holds.contains(id));
+            assert_eq!(json!(reopened.attempt(id).await.unwrap()), json!(before));
+        }
+        assert!(restarted.rescore(id).await.is_err());
+        t.check_calls(1, paid).await;
+        restarted.control(&t.run.id, "resume").await.unwrap();
+        assert!(reopened.evidence_hold(id).await.unwrap().is_none());
+        t.finish().await;
+        t.check_panel(id, 1, false).await;
+        t.dir.close().await;
+    }
+}
+
+#[tokio::test]
+async fn audit_native_02_regression() {
+    let t = Trial::start(false).await;
+    let run = t.finish().await;
+    let judged = t.rubric().await;
+    let id = &judged.id;
+    t.check_panel(id, 1, false).await;
+    let file = t.evidence_file(&judged);
+    let original = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        t.service.rescore(id).await.unwrap_err().code,
+        "evidence_missing"
+    );
+    let restarted = t.reopen().await;
+    for replacement in [None, Some(b"{}".as_slice())] {
+        if let Some(bytes) = replacement {
+            std::fs::write(&file, bytes).unwrap();
+        }
+        assert!(restarted.control(&run.id, "resume").await.is_err());
+        assert_eq!(
+            restarted.store.evidence_hold(id).await.unwrap(),
+            Some(crate::services::benchmarks::store::EvidenceHold::Seal)
+        );
+        assert_eq!(json!(t.rubric().await), json!(judged));
+    }
+    std::fs::write(&file, original).unwrap();
+    let restarted = t.reopen().await;
+    assert_eq!(
+        restarted.rescore(id).await.unwrap_err().code,
+        "evidence_mismatch"
+    );
+    // A settled run has no work to resume, even when the seal is restored.
+    assert_eq!(
+        restarted.control(&run.id, "resume").await.unwrap_err().code,
+        "validation"
+    );
+    restarted.store.require_unheld(id).await.unwrap();
+    assert_eq!(
+        restarted.rescore(id).await.unwrap_err().message,
+        "The declared panel already scored this answer"
+    );
+    t.tick().await;
+    let kept = t.rubric().await;
+    assert_eq!(generation(&kept), generation(&judged));
+    assert_eq!(kept.reason, judged.reason);
+    assert_eq!(json!(kept.evaluations), json!(judged.evaluations));
+    t.check_panel(id, 1, false).await;
+    t.dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_native_02_control() {
+    for completed in [false, true] {
+        let t = Trial::start(false).await;
+        let s = &t.service;
+        let mut request = t.run.request.clone();
+        request.execution_limits = Some(RunExecutionLimits {
+            retry_policy: RunRetryPolicy::None,
+            dispatch_not_after_ms: None,
+        });
+        s.store.set_run_request(&t.run.id, &request).await.unwrap();
+        let saved = if completed {
+            let mut candidate = t.rubric().await;
+            candidate.started_at = Some(now());
+            t.provider
+                .execute(
+                    &s.store,
+                    candidate,
+                    t.version.clone(),
+                    request.timeout_seconds,
+                    watch::channel(false).1,
+                )
+                .await
+                .unwrap()
+        } else {
+            t.failed_turn().await
+        };
+        s.store.save_attempt(&saved).await.unwrap();
+        s.store.recover().await.unwrap();
+        let file = t.evidence_file(&saved);
+        let away = file.with_extension("away");
+        std::fs::rename(&file, &away).unwrap();
+        let missing = if completed {
+            // Native recovery verifies the seal before local evaluation.
+            let interrupted = t.rubric().await;
+            assert_eq!(interrupted.phase, "interrupted");
+            assert_eq!(interrupted.outcome.as_deref(), Some("completed"));
+            let lock = crate::services::benchmarks::evaluation_lock(&saved.id);
+            let _guard = lock.lock().await;
+            selector_judging::require_frozen_answer(&s.store, &interrupted)
+                .await
+                .unwrap_err()
+        } else {
+            s.control(&t.run.id, "resume").await.unwrap_err()
+        };
+        assert_eq!(missing.code, "evidence_missing");
+        assert!(s.store.evidence_hold(&saved.id).await.unwrap().is_some());
+        if completed {
+            std::fs::write(&file, b"{}").unwrap();
+            assert!(s.control(&t.run.id, "resume").await.is_err());
+            assert!(s.store.evidence_hold(&saved.id).await.unwrap().is_some());
+            assert_eq!(t.rubric().await.phase, "terminal");
+            std::fs::remove_file(&file).unwrap();
+        }
+        std::fs::rename(away, file).unwrap();
+        let resumed = s.control(&t.run.id, "resume").await;
+        if completed {
+            assert_eq!(resumed.unwrap().state, "running");
+            s.store.require_unheld(&saved.id).await.unwrap();
+            assert_eq!(t.rubric().await.phase, "interrupted");
+        } else {
+            assert_eq!(resumed.unwrap_err().code, "retry_forbidden");
+        }
+        t.tick().await;
+        t.tick().await;
+        let kept = t.rubric().await;
+        assert_eq!(kept.phase, "terminal");
+        assert_eq!(generation(&kept), generation(&saved));
+        if completed {
+            assert_eq!(kept.outcome.as_deref(), Some("pending_review"));
+            assert_eq!(kept.evaluations.len(), 1);
+            assert_eq!(kept.evaluations[0].verdict, "pending_review");
+        } else {
+            assert_eq!(kept.outcome, saved.outcome);
+            assert!(kept.evaluations.is_empty());
+        }
+        t.check_calls(1, &[]).await;
+        t.dir.close().await;
+    }
+}
+
+#[tokio::test]
+async fn audit_native_25_regression() {
+    let t = Trial::start(false).await;
+    let s = &t.service;
+    let a = t.rubric().await;
+    let mut run = t.run.clone();
+    for n in [1, 2] {
+        if n == 2 {
+            run = s
+                .extend_run(&run.id, std::slice::from_ref(&t.objective), &[])
+                .await
+                .unwrap();
+        }
+        let before = s.store.version_metadata_reads();
+        for _ in 0..n {
+            let budget = s.judge_budget(&run, &t.version).await;
+            s.check_selector_dispatch(&run, &a, &t.version, budget.as_ref())
+                .await
+                .unwrap();
+            ordinary_judging::for_attempt(&s.store, &a, &t.version)
+                .await
+                .unwrap();
+        }
+        // Extension already validated its two versions at restart. Neither
+        // candidate nor judge admission should scan them again.
+        assert_eq!(
+            s.store.version_metadata_reads() - before,
+            usize::from(n == 1)
+        );
+        assert_eq!(s.planned_executions(&run.request).await.unwrap(), n + 2);
+    }
+    let before = s.store.version_metadata_reads();
+    sqlx::query("UPDATE benchmark_versions SET content_hash='changed' WHERE id=?")
+        .bind(&t.objective)
+        .execute(&s.store.pool)
+        .await
+        .unwrap();
+    assert_eq!(s.planned_executions(&run.request).await.unwrap(), 4);
+    assert_eq!(s.store.version_metadata_reads(), before + 2);
+    run.request.version_ids.push("missing".into());
+    assert!(s.planned_executions(&run.request).await.is_err());
+    run.request.version_ids.pop();
+    assert_eq!(s.planned_executions(&run.request).await.unwrap(), 4);
+    assert_eq!(s.store.version_metadata_reads(), before + 7);
+    assert_eq!(t.provider.fake.calls.load(SeqCst), 0);
+    assert!(t.provider.sent.lock().unwrap().is_empty());
+    t.dir.close().await;
+}
+
+#[tokio::test]
+async fn audit_native_25_control() {
+    let t = Trial::start(false).await;
+    let s = &t.service;
+    let a = t.rubric().await;
+    let run = &t.run;
+    let budget = s.judge_budget(run, &t.version).await;
+    s.check_selector_dispatch(run, &a, &t.version, budget.as_ref())
+        .await
+        .unwrap();
+    let before = s.store.version_metadata_reads();
+    exhaust(&run.id, ACCOUNT, now() + 3_600_000);
+    assert_eq!(
+        s.check_selector_dispatch(run, &a, &t.version, budget.as_ref())
+            .await
+            .unwrap_err()
+            .code,
+        JUDGE_QUOTA_WAIT
+    );
+    exhaust(&run.id, ACCOUNT, now() - 1);
+    s.check_selector_dispatch(run, &a, &t.version, budget.as_ref())
+        .await
+        .unwrap();
+    let mut unreserved = a.clone();
+    unreserved.repetition = run.request.repetitions;
+    assert!(s
+        .check_selector_dispatch(run, &unreserved, &t.version, budget.as_ref())
+        .await
+        .is_err());
+    let mut expired = run.clone();
+    expired.request.execution_limits = Some(RunExecutionLimits {
+        retry_policy: RunRetryPolicy::Automatic,
+        dispatch_not_after_ms: Some(now() - 1),
+    });
+    assert_eq!(
+        s.check_selector_dispatch(&expired, &a, &t.version, budget.as_ref())
+            .await
+            .unwrap_err()
+            .code,
+        "dispatch_deadline"
+    );
+    assert_eq!(s.store.version_metadata_reads(), before);
+    t.check_calls(0, &[]).await;
     t.dir.close().await;
 }

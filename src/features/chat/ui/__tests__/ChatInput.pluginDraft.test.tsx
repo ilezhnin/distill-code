@@ -17,6 +17,7 @@ type Heard = (dictated: PluginDraftText) => void;
 
 const host = vi.hoisted(() => ({
   sync: vi.fn(),
+  listen: vi.fn(),
   revision: 0,
   draftSet: new Set<(dictated: never) => void>(),
 }));
@@ -27,10 +28,7 @@ vi.mock("@/features/plugins/api/plugins", async (importOriginal) => {
   return {
     ...actual,
     syncPluginDraft: (...args: unknown[]) => host.sync(...args),
-    onPluginDraftSet: async (heard: Heard) => {
-      host.draftSet.add(heard);
-      return () => host.draftSet.delete(heard);
-    },
+    onPluginDraftSet: (heard: Heard) => host.listen(heard),
   };
 });
 vi.mock("@/features/providers/hooks/useAccountModels", () => ({
@@ -46,6 +44,10 @@ vi.mock("@/features/providers/hooks/useAgentProviderStatus", () => ({
 
 beforeEach(() => {
   host.revision = 0;
+  host.listen.mockReset().mockImplementation(async (heard: Heard) => {
+    host.draftSet.add(heard);
+    return () => host.draftSet.delete(heard);
+  });
   host.sync.mockReset();
   // The host counts every change of the text, and answers none for a close.
   host.sync.mockImplementation(
@@ -282,4 +284,42 @@ it("keeps dictation the app did not send, as text the operator may send or chang
   // The capture is over: what is heard next stands after the kept text.
   dictate({ sessionId: "c1", capture: "k2", text: "and more", revision: 12 });
   expect(screen.getByRole("textbox")).toHaveValue("Draft keep this and more");
+});
+
+it("audit_fe_20_control ignores a late listener and disposes it exactly once after remount", async () => {
+  let finish!: (stop: () => void) => void;
+  host.listen.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const stop = vi.fn();
+  const changed = vi.fn();
+  renderComposer("c1", changed).unmount();
+  renderComposer("c1", changed);
+  await settled();
+  const event = { sessionId: "c1", capture: "k", text: "hello", revision: 10 };
+  host.listen.mock.calls[0][0](event);
+  dictate(event);
+  expect(changed).toHaveBeenCalledTimes(1);
+  await act(async () => finish(stop));
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(viewsTold(false)).toEqual([viewsTold(true)[0]]);
+});
+
+it("audit_fe_20_regression diagnoses failed registration and close without leaking draft contents", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    host.listen.mockRejectedValueOnce(new Error("private draft"));
+    const view = renderComposer();
+    await act(async () => {});
+    host.sync.mockRejectedValueOnce(new Error("private draft"));
+    view.unmount();
+    await act(async () => {});
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/listen/i));
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/close/i));
+    expect(JSON.stringify(log.mock.calls)).not.toContain("private draft");
+  } finally {
+    log.mockRestore();
+  }
 });

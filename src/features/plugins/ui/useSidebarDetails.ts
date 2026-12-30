@@ -117,6 +117,8 @@ export function useSidebarDetails(
     blocked,
     unavailable,
     pluginId,
+    plugin.activationId,
+    plugin.version,
     sessionId,
     idKey,
     id,

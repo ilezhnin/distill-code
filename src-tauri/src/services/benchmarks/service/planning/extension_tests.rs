@@ -233,3 +233,22 @@ async fn extending_cannot_overflow_or_repair_a_short_saved_budget() {
     }
     dir.close().await;
 }
+
+#[tokio::test]
+async fn audit_native_01_extension_counts_sampled_rubrics_and_checks_overflow() {
+    let (dir, s, mut request) = service().await;
+    let mut draft = seeds::definitions()
+        .into_iter()
+        .find(|d| d.evaluator.kind == "rubric")
+        .unwrap();
+    draft.environment["judgeSamples"] = json!(3);
+    let added = publish(&s, draft).await;
+    request.max_executions = 1;
+    let run = s.start_run(request.clone()).await.unwrap();
+    let grown = s.extend_run(&run.id, &[added], &[]).await.unwrap();
+    assert_eq!(grown.request.max_executions, 11);
+    let mut overflow = grown.request;
+    overflow.repetitions = u32::MAX;
+    assert!(s.planned_executions(&overflow).await.is_err());
+    dir.close().await;
+}

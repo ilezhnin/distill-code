@@ -28,10 +28,10 @@ export function sidebarPrivacy(
     plugins,
     sidebarOwnedChats,
     sidebarVisibility,
-    historyAuthorities,
+    sidebarLinks,
   }: Pick<
     PluginStore,
-    "plugins" | "sidebarOwnedChats" | "sidebarVisibility" | "historyAuthorities"
+    "plugins" | "sidebarOwnedChats" | "sidebarVisibility" | "sidebarLinks"
   >,
   entries: Entries,
 ) {
@@ -44,9 +44,6 @@ export function sidebarPrivacy(
     )
       continue;
     const chats = new Set(sidebarOwnedChats[plugin.id]);
-    for (const [chat, owner] of Object.entries(historyAuthorities)) {
-      if (owner === plugin.id) chats.add(chat);
-    }
     let pendingPrivateList = false;
     for (const view of plugin.contributions.sidebarViews) {
       const key = sidebarViewKey(plugin.id, view.id);
@@ -55,14 +52,11 @@ export function sidebarPrivacy(
       if (
         visibility?.hiddenIds.length &&
         !visibility.revealed &&
-        !entry?.items.length &&
         entry?.state !== "ready"
       )
         pendingPrivateList = true;
-      for (const item of entry?.items ?? []) {
-        if (!item.chatId) continue;
-        chats.add(item.chatId);
-        if (isHidden(visibility, item.id)) hidden.add(item.chatId);
+      for (const [itemId, chat] of Object.entries(sidebarLinks[key] ?? {})) {
+        if (chats.has(chat) && isHidden(visibility, itemId)) hidden.add(chat);
       }
     }
     for (const chat of chats) {
@@ -85,27 +79,21 @@ export function useSidebarPrivacy() {
   const plugins = usePluginStore((s) => s.plugins);
   const sidebarOwnedChats = usePluginStore((s) => s.sidebarOwnedChats);
   const sidebarVisibility = usePluginStore((s) => s.sidebarVisibility);
-  const historyAuthorities = usePluginStore((s) => s.historyAuthorities);
+  const sidebarLinks = usePluginStore((s) => s.sidebarLinks);
   const entries = usePluginSidebarViewStore((s) => s.entries);
   return useMemo(
     () =>
       sidebarPrivacy(
-        { plugins, sidebarOwnedChats, sidebarVisibility, historyAuthorities },
+        { plugins, sidebarOwnedChats, sidebarVisibility, sidebarLinks },
         entries,
       ),
-    [
-      plugins,
-      sidebarOwnedChats,
-      sidebarVisibility,
-      historyAuthorities,
-      entries,
-    ],
+    [plugins, sidebarOwnedChats, sidebarVisibility, sidebarLinks, entries],
   );
 }
 
 export function useGeneralChatFilter() {
   const { owned } = useSidebarPrivacy();
-  const loading = usePluginStore((s) => s.loadState === "loading");
+  const loading = usePluginStore((s) => s.loadState !== "ready");
   return useMemo(
     () => (id: string) => !loading && !owned.has(id),
     [owned, loading],

@@ -2,7 +2,7 @@
 //! the pending revision and the published one. No package or pipe I/O runs
 //! inside that lock.
 use super::super::decoration_pack::{self, PackError, ValidatedPack};
-use super::super::types::Permission;
+use super::super::types::{is_file_slug, Permission};
 use super::*;
 use serde::Deserialize;
 use tokio::sync::watch;
@@ -250,10 +250,7 @@ impl Reply {
         }
         let reply: Self = serde_json::from_value(value).ok()?;
         if &reply.key != key
-            || reply
-                .pack_id
-                .as_ref()
-                .is_some_and(|id| PluginId::parse(id).is_none())
+            || reply.pack_id.as_ref().is_some_and(|id| !is_file_slug(id))
             || reply.pack_id.is_some() != reply.current_label.is_some()
             || reply.next_change_ms.is_none() && reply.next_label.is_some()
             || reply
@@ -274,10 +271,16 @@ impl Reply {
     }
 }
 
-const RESOLVE_ERROR: &str =
-    "The plugin did not return a valid decoration within 5 seconds. Restart it to retry.";
-const PACK_ERROR: &str =
-    "The decoration could not be verified within 10 seconds. Restart the plugin to retry.";
+const RESOLVE_TIMEOUT: &str =
+    "The plugin did not select a decoration within 5 seconds. Restart it to retry.";
+const PACK_TIMEOUT: &str =
+    "Decoration verification exceeded 10 seconds. Restart the plugin to retry.";
+const MALFORMED: &str =
+    "The plugin returned an invalid decoration selection. Check for a plugin update.";
+const BACKEND: &str = "The plugin could not select a decoration. Restart the plugin to retry.";
+const INVALID_PACK: &str = "The selected decoration pack is invalid. Check for a plugin update.";
+const VERIFY_STOPPED: &str =
+    "The decoration verification task stopped. Restart the plugin to retry.";
 const EXPIRED: &str = "The plugin repeatedly selected an expired decoration. Restart it to retry.";
 
 fn wall_ms() -> u64 {
@@ -639,7 +642,7 @@ impl PluginManager {
         kind: ResourceKind,
         id: &str,
     ) -> Result<Vec<u8>, DecorationError> {
-        if PluginId::parse(id).is_none() {
+        if !is_file_slug(id) {
             return Err(DecorationError::INVALID);
         }
         let cue = kind == ResourceKind::Cue;
@@ -823,6 +826,51 @@ impl Inner {
     }
 }
 
+async fn select_pack(
+    orders: &mpsc::UnboundedSender<Order>,
+    params: Map<String, Value>,
+    key: &Key,
+    now: u64,
+) -> Result<Reply, &'static str> {
+    let deadline = Tick::now() + Duration::from_secs(5);
+    match ask(orders, "decoration.resolve", params, deadline).await {
+        Err(Failure::Timeout(_)) => Err(RESOLVE_TIMEOUT),
+        Err(_) => Err(BACKEND),
+        Ok(_) if Tick::now() > deadline => Err(RESOLVE_TIMEOUT),
+        Ok(value) => Reply::parse(value, key, now).ok_or(MALFORMED),
+    }
+}
+
+enum VerificationError {
+    Tampered,
+    Failed(&'static str),
+}
+
+async fn verify_pack(
+    validation: Arc<Mutex<()>>,
+    load: impl FnOnce() -> Result<ValidatedPack, PackError> + Send + 'static,
+) -> Result<ValidatedPack, VerificationError> {
+    use VerificationError::{Failed, Tampered};
+    let deadline = Tick::now() + Duration::from_secs(10);
+    // Include queuing in the limit. A superseded blocking decoder
+    // keeps the permit until it exits, even if its waiter is gone.
+    let task = async {
+        let permit = validation.lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            load()
+        })
+        .await
+    };
+    match tokio::time::timeout_at(deadline, task).await {
+        Ok(Ok(Err(PackError::Tampered))) => Err(Tampered),
+        Ok(Ok(Err(PackError::Invalid))) => Err(Failed(INVALID_PACK)),
+        Ok(Err(_)) => Err(Failed(VERIFY_STOPPED)),
+        Ok(Ok(Ok(pack))) if Tick::now() <= deadline => Ok(pack),
+        _ => Err(Failed(PACK_TIMEOUT)),
+    }
+}
+
 async fn resolve(weak: &Weak<Inner>, id: &str, attempt: Attempt) {
     let revision = attempt.revision;
     if attempt.after > Tick::now() {
@@ -840,18 +888,16 @@ async fn resolve(weak: &Weak<Inner>, id: &str, attempt: Attempt) {
         ("nowMs".into(), now.into()),
         ("settings".into(), Value::Object(call.settings)),
     ]);
-    let deadline = Tick::now() + Duration::from_secs(5);
-    let reply = ask(&call.orders, "decoration.resolve", params, deadline)
-        .await
-        .ok()
-        .filter(|_| Tick::now() <= deadline)
-        .and_then(|v| Reply::parse(v, &call.key, now));
+    let reply = select_pack(&call.orders, params, &call.key, now).await;
     let Some(inner) = weak.upgrade() else { return };
     let load = inner
         .update(id, revision, |s| {
-            let Some(reply) = reply else {
-                s.refuse(RESOLVE_ERROR);
-                return None;
+            let reply = match reply {
+                Ok(reply) => reply,
+                Err(reason) => {
+                    s.refuse(reason);
+                    return None;
+                }
             };
             if reply.expired(wall_ms()) {
                 s.clear();
@@ -886,33 +932,25 @@ async fn resolve(weak: &Weak<Inner>, id: &str, attempt: Attempt) {
     };
     let validation = inner.decoration_validation.clone();
     let contribution = call.key.contribution_id;
-    let deadline = Tick::now() + Duration::from_secs(10);
-    let checked = tokio::time::timeout_at(deadline, async {
-        // Include queuing in the limit. A superseded blocking decoder
-        // keeps the permit until it exits, even if its waiter is gone.
-        let permit = validation.lock_owned().await;
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            decoration_pack::load(&root, &sums, &contribution, &pack_id, completion)
-        })
-        .await
+    let checked = verify_pack(validation, move || {
+        decoration_pack::load(&root, &sums, &contribution, &pack_id, completion)
     })
     .await;
     let tamper = inner
         .update(id, revision, |s| {
             s.resolving = false;
             match checked {
-                Ok(Ok(Ok(pack))) if Tick::now() <= deadline => {
+                Ok(pack) => {
                     if !s.conflict && s.selects() {
                         s.pack = Some(Arc::new(pack))
                     }
                 }
-                Ok(Ok(Err(PackError::Tampered))) => {
+                Err(VerificationError::Tampered) => {
                     s.tampered = true;
                     s.refuse("Decoration package verification failed. Reinstall the plugin.");
                     return Some(s.activation);
                 }
-                _ => s.refuse(PACK_ERROR),
+                Err(VerificationError::Failed(reason)) => s.refuse(reason),
             }
             None
         })
@@ -1072,14 +1110,79 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_exact_echoes_with_a_valid_future_and_plain_labels_are_accepted() {
-        let key = Key {
+    #[tokio::test]
+    async fn audit_native_28_regression() {
+        let key = paper_key();
+        let (orders, mut queue) = mpsc::unbounded_channel();
+        for (answer, expected) in [
+            (Ok(json!({})), MALFORMED),
+            (Err(Failure::Plugin("decoration.resolve", None)), BACKEND),
+        ] {
+            let (reply, ()) = tokio::join!(select_pack(&orders, Map::new(), &key, 10), async {
+                let Some(Order::Call { answer: tx, .. }) = queue.recv().await else {
+                    panic!()
+                };
+                tx.send(answer).unwrap();
+            });
+            assert_eq!(reply.unwrap_err(), expected);
+        }
+        let lock = Arc::new(Mutex::new(()));
+        for (panic, expected) in [(false, INVALID_PACK), (true, VERIFY_STOPPED)] {
+            let result = verify_pack(lock.clone(), move || {
+                assert!(!panic, "synthetic verification task failure");
+                Err(PackError::Invalid)
+            })
+            .await;
+            assert!(matches!(result, Err(VerificationError::Failed(reason)) if reason == expected));
+        }
+        let errors = BTreeSet::from([MALFORMED, BACKEND, INVALID_PACK, VERIFY_STOPPED]);
+        assert_eq!(errors.len(), 4);
+        assert!(errors.iter().all(|message| !message.contains("seconds")));
+    }
+
+    #[tokio::test]
+    async fn audit_native_28_control() {
+        let key = paper_key();
+        let (orders, _queue) = mpsc::unbounded_channel();
+        let lock = Arc::new(Mutex::new(()));
+        let permit = lock.lock().await;
+        let start = Tick::now();
+        let (reply, pack) = tokio::join!(
+            select_pack(&orders, Map::new(), &key, 10),
+            verify_pack(lock.clone(), || panic!("blocked by the decoder permit")),
+        );
+        assert!(start.elapsed() >= Duration::from_secs(10));
+        assert_eq!(reply.unwrap_err(), RESOLVE_TIMEOUT);
+        assert!(matches!(pack, Err(VerificationError::Failed(PACK_TIMEOUT))));
+        drop(permit);
+        assert!(matches!(
+            verify_pack(lock, || Err(PackError::Tampered)).await,
+            Err(VerificationError::Tampered)
+        ));
+    }
+
+    fn paper_key() -> Key {
+        Key {
             plugin_id: "paper-demo".into(),
             contribution_id: "paper".into(),
             activation_id: "17".into(),
             revision: "31".into(),
-        };
+        }
+    }
+
+    #[test]
+    fn audit_native_27_control() {
+        let key = paper_key();
+        for &(id, _, file) in super::super::super::types::SLUG_CASES {
+            let reply = json!({"key":key,"packId":id,"currentLabel":"Blue","nextChangeMs":null,"nextLabel":null});
+            assert_eq!(Reply::parse(reply, &key, 10).is_some(), file, "{id}");
+            assert_eq!(PluginId::parse(id).is_some(), file);
+        }
+    }
+
+    #[test]
+    fn only_exact_echoes_with_a_valid_future_and_plain_labels_are_accepted() {
+        let key = paper_key();
         let good = json!({"key":key,"packId":"blue","currentLabel":"Blue","nextChangeMs":11,"nextLabel":null});
         assert!(Reply::parse(good.clone(), &key, 10).unwrap().expired(11));
         for (member, value) in [

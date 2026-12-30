@@ -38,7 +38,7 @@ enum Access {
 /// Some rows have a check of their own beside the table: a call that names a
 /// message ([`Authority::use_of`]), `chat.revoked` ([`ABOUT_A_CHAT`]) and
 /// `chat.send` ([`STARTS_WORK`]).
-const METHODS: [(&str, Direction, ApiVersion, Access, bool); 28] = {
+const METHODS: [(&str, Direction, ApiVersion, Access, bool); 29] = {
     use Access::{Implicit, Lifecycle, Needs, Teardown};
     use Direction::{ToHost, ToPlugin};
     use Permission::{ChatEvents, ChatHistory, ChatInput, ChatMessage, ChatSend, Notify, Ui};
@@ -87,6 +87,13 @@ const METHODS: [(&str, Direction, ApiVersion, Access, bool); 28] = {
         ("context.bind", ToHost, V1_2, Needs(ChatHistory), true),
         ("context.release", ToHost, V1_2, Needs(ChatHistory), true),
         ("context.set", ToHost, V1_2, Needs(ChatHistory), true),
+        (
+            "chat.sendGuard",
+            ToHost,
+            ApiVersion(1, 5),
+            Needs(ChatSend),
+            true,
+        ),
     ]
 };
 
@@ -109,7 +116,7 @@ const MESSAGE_GRANT: Duration = Duration::from_secs(30);
 /// Calls that start new work in a chat on the plugin's own account. After the
 /// operator stopped a turn there they are refused until the operator goes on.
 /// `chat.submitAsOperator` is not one of them: it is the operator's dictation.
-const STARTS_WORK: [&str; 1] = ["chat.send"];
+const STARTS_WORK: [&str; 2] = ["chat.send", "chat.sendGuard"];
 
 /// Params in which a plugin could say who it is. The host knows that from the
 /// pipe, so a message with one is refused even when it tells the truth.
@@ -234,13 +241,21 @@ pub struct Authority {
     /// Whether the current process gets more than lifecycle calls.
     serving: bool,
     /// The chats the plugin is switched on for, each with its grant's number.
-    chats: HashMap<String, u64>,
+    chats: HashMap<String, Arc<u64>>,
     /// The open runs of its actions on messages, one for each action and
     /// message. Behind a lock because a read is used up by
     /// [`Authority::confirm`], which only reads everything else.
     uses: Mutex<Uses>,
     /// The chats in which the operator stopped a turn and has not gone on.
     stopped: HashSet<String>,
+}
+
+/// A dispatch holds neither the activation nor the chat grant alive.
+pub(super) struct DispatchPermit {
+    pub call: u64,
+    pub deadline: std::time::Instant,
+    pub epoch: Weak<u64>,
+    pub grant: Weak<u64>,
 }
 
 impl Authority {
@@ -308,7 +323,9 @@ impl Authority {
     }
 
     pub fn enable_chat(&mut self, chat: &str) {
-        self.chats.entry(chat.to_string()).or_insert_with(unique);
+        self.chats
+            .entry(chat.to_string())
+            .or_insert_with(|| Arc::new(unique()));
     }
 
     /// Switches the plugin off for `chat`. Switching it on again gives a new
@@ -316,6 +333,28 @@ impl Authority {
     pub fn disable_chat(&mut self, chat: &str) {
         self.chats.remove(chat);
         self.uses().retain(|on, _| on.chat != chat);
+    }
+
+    pub(super) fn grant(&self, chat: &str) -> Option<u64> {
+        self.chats.get(chat).map(|g| **g)
+    }
+    pub(super) fn dispatch_permit(
+        &self,
+        chat: &str,
+        call: u64,
+        deadline: std::time::Instant,
+    ) -> Option<DispatchPermit> {
+        Some(DispatchPermit {
+            call,
+            deadline,
+            epoch: self.epoch_witness(),
+            grant: Arc::downgrade(self.chats.get(chat)?),
+        })
+    }
+    pub(super) fn supports_guard(&self) -> bool {
+        self.api.includes(ApiVersion(1, 5))
+            && self.granted.contains(&Permission::ChatSend)
+            && self.granted.contains(&Permission::ChatHistory)
     }
 
     pub fn chat_enabled(&self, chat: &str) -> bool {
@@ -525,6 +564,14 @@ impl Authority {
                 }
             }
         }
+        if method == "chat.sendGuard" || (method == "chat.send" && params.contains_key("guard")) {
+            if !self.api.includes(ApiVersion(1, 5)) {
+                return Err(Refusal::ApiVersion);
+            }
+            if !self.granted.contains(&Permission::ChatHistory) {
+                return Err(Refusal::PermissionDenied);
+            }
+        }
         let scope = self.scope(method, in_chat, params)?;
         Ok(Admission {
             method,
@@ -551,7 +598,7 @@ impl Authority {
                 return Ok(scope);
             }
         }
-        let grant = *self.chats.get(chat).ok_or(Refusal::ChatNotEnabled)?;
+        let grant = self.grant(chat).ok_or(Refusal::ChatNotEnabled)?;
         if STARTS_WORK.contains(&method) && self.stopped.contains(chat) {
             return Err(Refusal::Stopped);
         }
@@ -636,7 +683,7 @@ impl Authority {
         match &admission.scope {
             Scope::Plugin => Ok(()),
             Scope::Chat { chat, grant } => {
-                if self.chats.get(chat) != Some(grant) {
+                if self.grant(chat) != Some(*grant) {
                     return Err(Refusal::ChatNotEnabled);
                 }
                 if STARTS_WORK.contains(&admission.method) && self.stopped.contains(chat) {
@@ -826,9 +873,10 @@ mod tests {
                     "context.bind",
                     "context.release",
                     "context.set",
+                    "chat.sendGuard",
                 ],
             ),
-            (Permission::ChatSend, &["chat.send"]),
+            (Permission::ChatSend, &["chat.send", "chat.sendGuard"]),
             (Permission::DecorationRender, &["decoration.resolve"]),
             (Permission::DecorationCompletion, &[]),
             (Permission::Notify, &["notify.show"]),
@@ -897,7 +945,7 @@ mod tests {
     }
 
     #[test]
-    fn a_method_starts_with_the_api_version_that_brought_it() {
+    fn audit_native_10_control() {
         let missing = |api| {
             let (authority, pipe) = served(api, &all());
             methods(&authority, &pipe, Err(Refusal::ApiVersion))
@@ -922,15 +970,22 @@ mod tests {
         let since_1_4 = ["decoration.resolve", "settings.check"];
         assert_eq!(
             missing(ApiVersion(1, 0)),
-            [&since_1_4[..], &since_1_1, &since_1_2].concat()
+            [&since_1_4[..], &since_1_1, &since_1_2, &["chat.sendGuard"]].concat()
         );
         assert_eq!(
             missing(ApiVersion(1, 1)),
-            [&since_1_4[..], &since_1_2].concat()
+            [&since_1_4[..], &since_1_2, &["chat.sendGuard"]].concat()
         );
-        assert_eq!(missing(ApiVersion(1, 2)), since_1_4);
-        assert_eq!(missing(ApiVersion(1, 3)), since_1_4);
-        assert_eq!(missing(ApiVersion(1, 4)), ["decoration.resolve"]);
+        for minor in [2, 3] {
+            assert_eq!(
+                missing(ApiVersion(1, minor)),
+                ["decoration.resolve", "settings.check", "chat.sendGuard"]
+            );
+        }
+        assert_eq!(
+            missing(ApiVersion(1, 4)),
+            ["decoration.resolve", "chat.sendGuard"]
+        );
         assert_eq!(missing(ApiVersion(1, 5)), ["decoration.resolve"]);
         assert_eq!(missing(ApiVersion(1, 6)), [""; 0]);
         // A new major has nothing until a row says so.
@@ -1105,7 +1160,8 @@ mod tests {
                 "chat.send",
                 "context.bind",
                 "context.release",
-                "context.set"
+                "context.set",
+                "chat.sendGuard"
             ]
         );
         for chat in [json!(null), json!(1), json!(["c1"]), json!({ "id": "c1" })] {

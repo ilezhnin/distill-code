@@ -20,6 +20,7 @@ import {
   useConductorGraphStore,
 } from "@/features/conductor/conductorGraphStore";
 import type { SessionManagedBy, SessionRole } from "@/features/conductor/types";
+import { usePluginStore } from "@/features/plugins/stores/pluginStore";
 
 import { MEMORY_SCAN_TAIL } from "./lib/memoryAgentScan";
 import { setMemoryWriteEnabled } from "./lib/memoryPreferences";
@@ -27,7 +28,19 @@ import {
   resetWaveExecutorWatchForTests,
   useMemoryStore,
 } from "./stores/memoryStore";
-import { useMemoryAgentSync } from "./useMemoryAgentSync";
+import { resetMemoryDeepScan, useMemoryAgentSync } from "./useMemoryAgentSync";
+
+function confirmPlugins(historyAuthorities: Record<string, string> = {}) {
+  act(() => {
+    usePluginStore.getState().applySnapshot({
+      plugins: [],
+      chatEnabled: {},
+      statusPills: [],
+      messageActionStates: [],
+      historyAuthorities,
+    });
+  });
+}
 
 function assistant(id: string, body: string): Message {
   return {
@@ -125,6 +138,7 @@ describe("useMemoryAgentSync", () => {
     window.localStorage.clear();
     resetWaveExecutorWatchForTests();
     useMemoryStore.setState({
+      applyAgentRequest: useMemoryStore.getInitialState().applyAgentRequest,
       entries: [],
       archived: [],
       appliedMessageIds: [],
@@ -135,10 +149,77 @@ describe("useMemoryAgentSync", () => {
     useChatSessionStore.setState({ sessions: [] } as never);
     useConductorGraphStore.setState({ nodesById: {} });
     useAgentStore.setState({ personas: [] });
+    resetMemoryDeepScan();
+    confirmPlugins();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    "idle",
+    "loading",
+    "error",
+  ] as const)("defers a fence from %s until plugins are ready", (loadState) => {
+    usePluginStore.setState({ loadState });
+    putSession("chat", "p-1");
+    renderHook(() => useMemoryAgentSync());
+    putMessages("chat", [assistant("m", '{"remember":["Pending fact"]}')]);
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual([]);
+    expect(useMemoryStore.getState().entries).toEqual([]);
+
+    confirmPlugins();
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual(["m"]);
+    expect(useMemoryStore.getState().entries.map((e) => e.text)).toEqual([
+      "Pending fact",
+    ]);
+  });
+
+  it.each([
+    "loading",
+    "error",
+  ] as const)("rescans beyond the tail after %s returns to ready", (loadState) => {
+    putSession("chat", "p-1");
+    putMessages("chat", [filler("first")]);
+    renderHook(() => useMemoryAgentSync());
+    usePluginStore.setState({ loadState });
+    putMessages("chat", [
+      assistant("buried", '{"remember":["During refresh"]}'),
+      ...Array.from({ length: MEMORY_SCAN_TAIL + 1 }, (_, i) =>
+        filler(`later-${i}`),
+      ),
+    ]);
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual([]);
+    expect(useMemoryStore.getState().entries).toEqual([]);
+
+    confirmPlugins();
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual(["buried"]);
+    expect(useMemoryStore.getState().entries.map((e) => e.text)).toEqual([
+      "During refresh",
+    ]);
+  });
+
+  it.each([
+    "loading",
+    "error",
+  ] as const)("dismisses after %s only for a confirmed keeper", (loadState) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const apply = vi.spyOn(useMemoryStore.getState(), "applyAgentRequest");
+    usePluginStore.setState({ loadState });
+    putSession("chat", "p-1");
+    renderHook(() => useMemoryAgentSync());
+    putMessages("chat", [assistant("m", '{"remember":["Private fact"]}')]);
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+
+    confirmPlugins({ chat: "keeper" });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("keeps this chat's history"),
+    );
+    expect(useMemoryStore.getState().appliedMessageIds).toEqual(["m"]);
+    expect(apply).not.toHaveBeenCalled();
+    expect(useMemoryStore.getState().entries).toEqual([]);
   });
 
   it("does not re-read settled text for every background stream event", () => {

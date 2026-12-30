@@ -35,7 +35,7 @@ Result:
     const { refuseRunningTarget } = await import("../runtime/sessions");
     refuseRunningTarget(args.session_id, "move");
   },
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [
       { moveSessionToProject },
       { findProjectOrThrow },
@@ -50,6 +50,7 @@ Result:
       findProjectOrThrow(args.project_id),
     ]);
     requireSession(args.session_id);
+    await ctx.recheck?.();
     await moveSessionToProject(args.session_id, args.project_id);
     return { ok: true as const };
   },

@@ -19,6 +19,7 @@ import {
   conductorDocument,
 } from "./conductorDocuments";
 import type { WaveStepBudget } from "./flockWave";
+import { displayPrefix, normalizeArtifacts } from "./orchestratorReport";
 import { notePersistFailure } from "./persistHealth";
 import { conductorProcessStartedAt } from "./processClock";
 import {
@@ -326,13 +327,13 @@ function parseStep(value: unknown): WaveStepState | null {
     ...(raw.phase === "failed" &&
     typeof raw.failureReason === "string" &&
     raw.failureReason
-      ? { failureReason: raw.failureReason.slice(0, 2000) }
+      ? { failureReason: displayPrefix(raw.failureReason, 2000) }
       : {}),
     ...(typeof raw.executorKey === "string" && raw.executorKey
       ? { executorKey: raw.executorKey.slice(0, 300) }
       : {}),
     ...(typeof raw.dispatchNote === "string" && raw.dispatchNote
-      ? { dispatchNote: raw.dispatchNote.slice(0, 1000) }
+      ? { dispatchNote: displayPrefix(raw.dispatchNote, 1000) }
       : {}),
     ...(typeof raw.resumeCount === "number" &&
     Number.isInteger(raw.resumeCount) &&
@@ -383,7 +384,7 @@ function parseClosure(value: unknown): WaveState["closure"] | undefined {
   const raw = value as Record<string, unknown>;
   if (typeof raw.reason !== "string" || !raw.reason) return undefined;
   const text = (input: unknown) =>
-    typeof input === "string" && input ? input.slice(0, 4000) : undefined;
+    typeof input === "string" && input ? displayPrefix(input, 4000) : undefined;
   const note = text(raw.note);
   const detail = text(raw.detail);
   return {
@@ -438,13 +439,7 @@ function parseStructuredReport(value: unknown): StructuredReport | null {
       : {}),
     summary: raw.summary,
     decisions: strings(raw.decisions),
-    artifacts: Array.isArray(raw.artifacts)
-      ? raw.artifacts.flatMap((item) =>
-          item && typeof item === "object" && typeof item.label === "string"
-            ? [item]
-            : [],
-        )
-      : [],
+    artifacts: normalizeArtifacts(raw.artifacts),
     risks: strings(raw.risks),
     needsOperator: raw.needsOperator === true,
     nextSuggestedTask:
@@ -563,19 +558,7 @@ function parseWave(value: unknown): WaveState | null {
       ? { gitDirtyAtDigest: raw.gitDirtyAtDigest }
       : {}),
     ...(raw.gitDigestProbed === true ? { gitDigestProbed: true } : {}),
-    ...(isDirtyCount(raw.checkedArtifacts)
-      ? { checkedArtifacts: raw.checkedArtifacts }
-      : {}),
-    ...(parseMissingArtifacts(raw.missingArtifacts).length > 0
-      ? { missingArtifacts: parseMissingArtifacts(raw.missingArtifacts) }
-      : {}),
-    ...(raw.artifactSource === "native"
-      ? { artifactSource: "native" as const }
-      : {}),
-    ...(isDirtyCount(raw.nativeChangedFiles)
-      ? { nativeChangedFiles: raw.nativeChangedFiles }
-      : {}),
-    ...(raw.artifactsProbed === true ? { artifactsProbed: true } : {}),
+    ...parseArtifactProbe(raw),
     ...(typeof raw.lastProgressAt === "number" && raw.lastProgressAt > 0
       ? { lastProgressAt: raw.lastProgressAt }
       : {}),
@@ -588,21 +571,50 @@ function parseWave(value: unknown): WaveState | null {
   };
 }
 
-/**
- * The E3b paths a persisted wave was carrying, keeping only the readable ones.
- *
- * Same discipline as every other salvage in this module: a wave with one
- * unreadable entry is still a wave, and dropping the whole record over it
- * would orphan its children.
- */
-function parseMissingArtifacts(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0,
-  );
+// Never reuse the old 40-path snapshot or a partially written result.
+function parseArtifactProbe(raw: Partial<WaveState>): Partial<WaveState> {
+  const counts = raw.artifactCounts;
+  const {
+    presentArtifacts: present,
+    missingArtifacts: missing = [],
+    unknownArtifacts: unknown = [],
+    excludedArtifacts: excluded = [],
+  } = raw;
+  if (
+    raw.artifactsProbed !== true ||
+    raw.artifactProbeRevision !== 1 ||
+    !counts ||
+    ![present, missing, unknown, excluded].every(
+      (list) =>
+        Array.isArray(list) &&
+        list.every((path) => typeof path === "string" && path.trim()),
+    ) ||
+    !present ||
+    raw.checkedArtifacts !== present.length + missing.length ||
+    counts.missing !== missing.length ||
+    counts.unknown !== unknown.length ||
+    counts.excluded !== excluded.length
+  ) {
+    return {};
+  }
+  return {
+    artifactProbeRevision: 1,
+    artifactsProbed: !(raw.phase === "digestPending" && unknown.length > 0),
+    checkedArtifacts: raw.checkedArtifacts,
+    artifactCounts: counts,
+    presentArtifacts: present,
+    ...(missing.length ? { missingArtifacts: missing } : {}),
+    ...(unknown.length ? { unknownArtifacts: unknown } : {}),
+    ...(excluded.length ? { excludedArtifacts: excluded } : {}),
+    ...(raw.artifactSource === "native"
+      ? { artifactSource: "native" as const }
+      : {}),
+    ...(isDirtyCount(raw.nativeChangedFiles)
+      ? { nativeChangedFiles: raw.nativeChangedFiles }
+      : {}),
+  };
 }
 
-/** A salvageable E3a git measurement: a non-negative integer. */
 /**
  * A revision's native lineage. It is all-or-nothing: a lineage with an
  * unreadable entry would no longer be the exact prefix the host committed,

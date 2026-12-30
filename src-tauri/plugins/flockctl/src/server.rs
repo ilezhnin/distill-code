@@ -1,13 +1,12 @@
 //! Loopback-only HTTP broker for the flockctl CLI.
 //!
 //! Serves `GET /v1/ping` (generation/protocol handshake, and proof of the
-//! discovery file's token for the caller's nonce) and `POST /v1/call`
-//! (command dispatch over the renderer bridge). There is no application auth
-//! in v1; the header rejection below (any `Origin`, any `Sec-Fetch-*`, `Host`
-//! mismatch) is the sole defense against browser-JS-to-localhost and DNS
+//! selected credential for the caller's nonce) and `POST /v1/call`
+//! (command dispatch over the renderer bridge). The browser header filter (any `Origin`, any `Sec-Fetch-*`, `Host`
+//! mismatch) is a defense against browser-JS-to-localhost and DNS
 //! rebinding, so it applies to every route.
 
-use crate::bridge::{Bridge, BridgeError, BridgeRequest, BridgeResult};
+use crate::bridge::{Authority, Bridge, BridgeError, BridgeRequest, BridgeResult, Principal};
 use crate::discovery::PROTOCOL_VERSION;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -16,6 +15,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -110,7 +110,103 @@ impl TimeoutStore {
     }
 }
 
+struct Grant {
+    id: [u8; 16],
+    session: String,
+    attachment: String,
+    lifetime: Arc<()>,
+}
+
+pub struct Grants {
+    generation: u64,
+    lifetime: Arc<()>,
+    key: [u8; 32],
+    live: HashMap<String, Grant>,
+}
+
+pub fn random<const N: usize>() -> Result<[u8; N], String> {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes)
+        .map_err(|_| "Cannot obtain randomness for broker authentication".to_owned())?;
+    Ok(bytes)
+}
+
+impl Grants {
+    fn new(generation: u64) -> Result<Self, String> {
+        Ok(Self {
+            generation,
+            lifetime: Arc::new(()),
+            key: random()?,
+            live: HashMap::new(),
+        })
+    }
+
+    fn mac(&self, g: &Grant) -> Hmac<Sha256> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("fixed key size");
+        mac.update(b"flockctl/session/v9\0");
+        mac.update(&self.generation.to_be_bytes());
+        mac.update(&(g.session.len() as u32).to_be_bytes());
+        mac.update(g.session.as_bytes());
+        mac.update(&g.id);
+        mac
+    }
+
+    fn credential(&self, id: &str, g: &Grant) -> String {
+        format!(
+            "v9.{id}.{}",
+            hex::encode(self.mac(g).finalize().into_bytes())
+        )
+    }
+
+    pub fn revoke(&mut self, session: &str) {
+        self.live.retain(|_, g| g.session != session);
+    }
+
+    pub fn issue(&mut self, session: &str, attachment: &str) -> Result<String, String> {
+        if session.is_empty() || attachment.is_empty() || session.len() > u32::MAX as usize {
+            return Err("Missing session attachment".into());
+        }
+        if let Some((id, g)) = self
+            .live
+            .iter()
+            .find(|(_, g)| g.session == session && g.attachment == attachment)
+        {
+            return Ok(self.credential(id, g));
+        }
+        self.revoke(session);
+        let g = Grant {
+            id: random()?,
+            session: session.into(),
+            attachment: attachment.into(),
+            lifetime: Arc::new(()),
+        };
+        let id = hex::encode(g.id);
+        let token = self.credential(&id, &g);
+        self.live.insert(id, g);
+        Ok(token)
+    }
+
+    fn verify(&self, token: &str) -> Option<Authority> {
+        let (id, tag) = token.strip_prefix("v9.")?.split_once('.')?;
+        let g = self.live.get(id)?;
+        if tag.len() != 64 || tag.bytes().any(|c| c.is_ascii_uppercase()) {
+            return None;
+        }
+        self.mac(g).verify_slice(&hex::decode(tag).ok()?).ok()?;
+        Some(Authority {
+            principal: Principal::Agent {
+                session_id: g.session.clone(),
+            },
+            generation: Some(Arc::downgrade(&self.lifetime)),
+            grant: Some(Arc::downgrade(&g.lifetime)),
+        })
+    }
+}
+
+pub type GrantStore = Arc<std::sync::Mutex<Option<Grants>>>;
+
 pub struct ServerContext<D> {
+    pub grants: GrantStore,
     dispatcher: D,
     timeouts: Arc<TimeoutStore>,
     // Global in-flight cap: the bridge holds a permit for the full command
@@ -134,15 +230,16 @@ impl<D: CommandDispatcher> ServerContext<D> {
         inflight: Arc<Semaphore>,
         generation: u64,
         token: String,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, String> {
+        Ok(Self {
+            grants: Arc::new(std::sync::Mutex::new(Some(Grants::new(generation)?))),
             dispatcher,
             timeouts,
             inflight,
             generation,
             token,
             port: OnceLock::new(),
-        }
+        })
     }
 }
 
@@ -216,26 +313,37 @@ fn forbidden_header_response<D>(ctx: &ServerContext<D>, headers: &HeaderMap) -> 
 /// The header a call carries the discovery file's token in.
 pub const TOKEN_HEADER: &str = "x-flock-token";
 
-/// Refuse a call that does not carry this broker's token. Loopback is
-/// reachable by every account on the machine, and a call starts sessions
-/// that run commands as the operator; the token is in a file only the
-/// operator's own processes read. An empty token never matches: a broker
-/// without one answers nobody.
-fn missing_token_response<D>(ctx: &ServerContext<D>, headers: &HeaderMap) -> Option<Response> {
-    let given = headers
-        .get(TOKEN_HEADER)
-        .map(|value| value.as_bytes())
-        .unwrap_or_default();
-    if !ctx.token.is_empty() && same_bytes(ctx.token.as_bytes(), given) {
-        return None;
-    }
-    log::warn!("[flockctl] rejected a call without this app's control token");
-    Some(error_response(
+const SESSION_HEADER: &str = "x-flock-session-token";
+const GRANT_HEADER: &str = "x-flock-grant";
+
+fn unauthorized() -> Response {
+    error_response(
         StatusCode::UNAUTHORIZED,
         "unauthorized",
-        "the call does not carry this app's control token; flockctl reads it from \
-         the discovery file the app names in FLOCKCTL_LOCK",
-    ))
+        "Invalid or expired credential. Refresh the session and use the current session token.",
+    )
+}
+
+fn authenticate<D>(ctx: &ServerContext<D>, headers: &HeaderMap) -> Option<Authority> {
+    if headers.contains_key(GRANT_HEADER)
+        || headers.get_all(TOKEN_HEADER).iter().count()
+            + headers.get_all(SESSION_HEADER).iter().count()
+            != 1
+    {
+        return None;
+    }
+    let store = ctx.grants.lock().unwrap();
+    let grants = store.as_ref()?;
+    if let Some(value) = headers.get(SESSION_HEADER) {
+        return grants.verify(value.to_str().ok()?);
+    }
+    (!ctx.token.is_empty()
+        && same_bytes(ctx.token.as_bytes(), headers.get(TOKEN_HEADER)?.as_bytes()))
+    .then(|| Authority {
+        principal: Principal::Operator,
+        generation: Some(Arc::downgrade(&grants.lifetime)),
+        grant: None,
+    })
 }
 
 /// Compares without stopping at the first difference, so the time a
@@ -252,10 +360,7 @@ fn same_bytes(expected: &[u8], given: &[u8]) -> bool {
 /// The header a ping carries the caller's nonce in.
 pub const NONCE_HEADER: &str = "x-flock-nonce";
 
-/// Bounds of a nonce in hex digits. The CLI sends 64; the proof is only
-/// ever computed over the shape it sends.
-const MIN_NONCE_HEX_DIGITS: usize = 32;
-const MAX_NONCE_HEX_DIGITS: usize = 128;
+const NONCE_HEX_DIGITS: usize = 64;
 
 /// What only a holder of `token` can answer to `nonce`: lowercase hex
 /// SHA-256 of `<token>:<nonce>`. The CLI checks it before it sends the token
@@ -277,27 +382,43 @@ async fn handle_ping<D: CommandDispatcher>(
         "generation": ctx.generation,
         "protocolVersion": PROTOCOL_VERSION,
     });
-    // A ping without a nonce still answers, so an older CLI learns the
-    // version and says the app was updated; it just proves nothing.
+    if headers.contains_key(TOKEN_HEADER)
+        || headers.contains_key(SESSION_HEADER)
+        || headers.get_all(GRANT_HEADER).iter().count() > 1
+        || headers.get_all(NONCE_HEADER).iter().count() > 1
+    {
+        return unauthorized();
+    }
+    let store = ctx.grants.lock().unwrap();
+    let Some(grants) = store.as_ref() else {
+        return unauthorized();
+    };
+    let credential = if let Some(value) = headers.get(GRANT_HEADER) {
+        let Some((id, g)) = value
+            .to_str()
+            .ok()
+            .and_then(|id| grants.live.get_key_value(id))
+        else {
+            return unauthorized();
+        };
+        grants.credential(id, g)
+    } else {
+        ctx.token.clone()
+    };
     if let Some(value) = headers.get(NONCE_HEADER) {
-        let nonce = value.to_str().ok().filter(|nonce| {
-            (MIN_NONCE_HEX_DIGITS..=MAX_NONCE_HEX_DIGITS).contains(&nonce.len())
-                && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
-        });
-        let Some(nonce) = nonce else {
+        let Some(nonce) = value.to_str().ok().filter(|n| {
+            n.len() == NONCE_HEX_DIGITS
+                && n.bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        }) else {
             return error_response(
                 StatusCode::BAD_REQUEST,
                 "bad_request",
-                &format!(
-                    "the {NONCE_HEADER} header must be {MIN_NONCE_HEX_DIGITS} to \
-                     {MAX_NONCE_HEX_DIGITS} hex digits"
-                ),
+                "Expected 64 lowercase hex digits for the nonce",
             );
         };
-        // A broker without a token answers nobody, and a proof over an
-        // empty token is one anybody could make.
-        if !ctx.token.is_empty() {
-            answer["proof"] = Value::String(ping_proof(&ctx.token, nonce));
+        if !credential.is_empty() {
+            answer["proof"] = Value::String(ping_proof(&credential, nonce));
         }
     }
     Json(answer).into_response()
@@ -312,16 +433,7 @@ struct CallBody {
     args: Value,
     #[serde(default)]
     timeout_ms: Option<u64>,
-    /// Calling agent session's identity. Transport-opaque: the broker never
-    /// reads it, never logs it, and never validates it — policy on who may
-    /// do what lives in the renderer commands, keeping this crate free of
-    /// command knowledge.
-    #[serde(default)]
-    actor: Option<String>,
-    /// Whether the CLI ran in an agent session's shell. Transport-opaque
-    /// like `actor`: what an agent's call may do is the renderer's policy.
-    #[serde(default)]
-    agent: bool,
+    // Ignore all outer identity claims. Only the authenticated headers count.
 }
 
 fn empty_object() -> Value {
@@ -336,20 +448,33 @@ async fn handle_call<D: CommandDispatcher>(
     if let Some(rejection) = forbidden_header_response(&ctx, &headers) {
         return rejection;
     }
-    if let Some(rejection) = missing_token_response(&ctx, &headers) {
-        return rejection;
-    }
+    let Some(authority) = authenticate(&ctx, &headers) else {
+        return unauthorized();
+    };
 
     let call = match serde_json::from_slice::<CallBody>(&body) {
         Ok(call) => call,
-        Err(err) => {
+        Err(_) => {
             return error_response(
                 StatusCode::BAD_REQUEST,
                 "bad_request",
-                &format!("invalid request body: {err}"),
+                "invalid request body",
             );
         }
     };
+    if [
+        "session_token",
+        "sessionToken",
+        "actor",
+        "agent",
+        "principal",
+        "fromAgent",
+    ]
+    .iter()
+    .any(|key| call.args.get(key).is_some())
+    {
+        return unauthorized();
+    }
     if !call.args.is_object() {
         return error_response(
             StatusCode::BAD_REQUEST,
@@ -381,8 +506,7 @@ async fn handle_call<D: CommandDispatcher>(
         // The renderer derives its deadline from the same resolved timeout
         // the broker waits on, so a request override cannot skew them apart.
         timeout_ms: timeout.as_millis() as u64,
-        actor: call.actor,
-        agent: call.agent,
+        authority,
     };
     let outcome = ctx.dispatcher.dispatch(request, timeout).await;
 
@@ -397,15 +521,27 @@ async fn handle_call<D: CommandDispatcher>(
                 .error
                 .map(|err| (err.code, err.message))
                 .unwrap_or_else(|| ("error".to_string(), "Command failed".to_string()));
-            log_call(&command, &code, started);
+            if code == "unauthorized" {
+                return unauthorized();
+            }
+            let (code, message) = match code.as_str() {
+                "session_not_allowed" => ("forbidden", message.as_str()),
+                "unknown_command" => ("unknown_command", "Unknown command"),
+                "invalid_args" => (
+                    "invalid_args",
+                    "Invalid command arguments. Check the command help.",
+                ),
+                _ => (code.as_str(), message.as_str()),
+            };
+            log_call(&command, code, started);
             // Command-level failures are a successful broker exchange: 200.
-            error_response(StatusCode::OK, &code, &message)
+            error_response(StatusCode::OK, code, message)
         }
         Err(BridgeError::Timeout) => {
             log_call(&command, "timeout", started);
             error_response(
                 StatusCode::GATEWAY_TIMEOUT,
-                "app_timeout",
+                "timeout",
                 "App did not respond (renderer busy or closed)",
             )
         }
@@ -499,8 +635,7 @@ mod tests {
                             "args": req.args,
                             "timeoutMs": timeout.as_millis() as u64,
                             "requestTimeoutMs": req.timeout_ms,
-                            "actor": req.actor,
-                            "agent": req.agent,
+                            "principal":req.authority.principal,
                         })),
                         error: None,
                     }),
@@ -536,6 +671,7 @@ mod tests {
     struct TestServer {
         base: String,
         _handle: ServerHandle,
+        grants: GrantStore,
     }
 
     struct Limits {
@@ -553,17 +689,22 @@ mod tests {
     async fn spawn_server(behavior: StubBehavior, limits: Limits) -> TestServer {
         let timeouts = Arc::new(TimeoutStore::new());
         timeouts.set(HashMap::from([("sessions".to_string(), 60_000)]));
-        let ctx = Arc::new(ServerContext::new(
-            StubDispatcher(behavior),
-            timeouts,
-            Arc::new(Semaphore::new(limits.permits)),
-            TEST_GENERATION,
-            TEST_TOKEN.to_string(),
-        ));
+        let ctx = Arc::new(
+            ServerContext::new(
+                StubDispatcher(behavior),
+                timeouts,
+                Arc::new(Semaphore::new(limits.permits)),
+                TEST_GENERATION,
+                TEST_TOKEN.to_string(),
+            )
+            .unwrap(),
+        );
+        let grants = ctx.grants.clone();
         let handle = start_server(ctx).await.unwrap();
         TestServer {
             base: format!("http://127.0.0.1:{}", handle.port),
             _handle: handle,
+            grants,
         }
     }
 
@@ -636,9 +777,9 @@ mod tests {
         for nonce in [
             String::new(),
             "not-hex".to_string(),
-            "a".repeat(MIN_NONCE_HEX_DIGITS - 1),
+            "a".repeat(NONCE_HEX_DIGITS - 1),
             "g".repeat(64),
-            "a".repeat(MAX_NONCE_HEX_DIGITS + 1),
+            "a".repeat(NONCE_HEX_DIGITS + 1),
         ] {
             let response = client
                 .get(format!("{}/v1/ping", server.base))
@@ -723,13 +864,16 @@ mod tests {
     #[tokio::test]
     async fn a_broker_without_a_token_answers_no_call() {
         let timeouts = Arc::new(TimeoutStore::new());
-        let ctx = Arc::new(ServerContext::new(
-            StubDispatcher(StubBehavior::Echo),
-            timeouts,
-            Arc::new(Semaphore::new(IN_FLIGHT_LIMIT)),
-            TEST_GENERATION,
-            String::new(),
-        ));
+        let ctx = Arc::new(
+            ServerContext::new(
+                StubDispatcher(StubBehavior::Echo),
+                timeouts,
+                Arc::new(Semaphore::new(IN_FLIGHT_LIMIT)),
+                TEST_GENERATION,
+                String::new(),
+            )
+            .unwrap(),
+        );
         let handle = start_server(ctx).await.unwrap();
         let base = format!("http://127.0.0.1:{}", handle.port);
         let body = call_body("sessions", json!({ "action": "list" }));
@@ -793,7 +937,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn call_round_trips_through_dispatcher() {
+    async fn audit_f1_control() {
         let server = spawn_server(StubBehavior::Echo, Limits::default()).await;
         let response = post_call(
             &server.base,
@@ -804,56 +948,87 @@ mod tests {
         let body: Value = response.json().await.unwrap();
         assert_eq!(body["ok"], true);
         assert_eq!(body["result"]["command"], "sessions");
+        assert_eq!(body["result"]["principal"], json!({"kind":"operator"}));
         assert_eq!(body["result"]["args"]["action"], "list");
         assert_eq!(body["result"]["args"]["limit"], 5);
     }
 
-    /// The actor envelope field is forwarded verbatim and absent means
-    /// absent — the broker neither invents nor strips caller identity.
     #[tokio::test]
-    async fn actor_passes_through_untouched() {
+    async fn audit_f1_regression() {
         let server = spawn_server(StubBehavior::Echo, Limits::default()).await;
-        let response = post_call(
-            &server.base,
-            &json!({
-                "command": "sessions",
-                "args": { "action": "list" },
-                "actor": "20260830_7",
-            }),
-        )
-        .await;
-        assert_eq!(response.status(), 200);
-        let body: Value = response.json().await.unwrap();
-        assert_eq!(body["result"]["actor"], "20260830_7");
-
-        let response = post_call(
-            &server.base,
-            &call_body("sessions", json!({ "action": "list" })),
-        )
-        .await;
-        let body: Value = response.json().await.unwrap();
-        assert_eq!(body["result"]["actor"], Value::Null);
-        assert_eq!(body["result"]["agent"], false);
-    }
-
-    /// The agent-shell mark is forwarded as sent, and a call that carries
-    /// none is not an agent's.
-    #[tokio::test]
-    async fn agent_mark_passes_through_untouched() {
-        let server = spawn_server(StubBehavior::Echo, Limits::default()).await;
-        let response = post_call(
-            &server.base,
-            &json!({
-                "command": "sessions",
-                "args": { "action": "list" },
-                "agent": true,
-            }),
-        )
-        .await;
-        assert_eq!(response.status(), 200);
-        let body: Value = response.json().await.unwrap();
-        assert_eq!(body["result"]["agent"], true);
-        assert_eq!(body["result"]["actor"], Value::Null);
+        let client = reqwest::Client::new();
+        let issue = |attachment| {
+            server
+                .grants
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .issue("worker", attachment)
+                .unwrap()
+        };
+        let token = issue("first");
+        assert_eq!(token, issue("first"));
+        assert_eq!(token.len(), 100);
+        let nonce = "b".repeat(64);
+        let ping = client
+            .get(format!("{}/v1/ping", server.base))
+            .header(GRANT_HEADER, &token[3..35])
+            .header(NONCE_HEADER, &nonce)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        assert_eq!(ping["proof"], ping_proof(&token, &nonce));
+        let call = |credential: &str| {
+            client
+                .post(format!("{}/v1/call", server.base))
+                .header(SESSION_HEADER, credential)
+        };
+        for claims in [
+            json!({}),
+            json!({"actor":"other","agent":false}),
+            json!({"agent":true,"principal":{"kind":"operator"}}),
+        ] {
+            let mut body = claims;
+            body["command"] = json!("sessions");
+            body["args"] = json!({"action":"list"});
+            let agent = call(&token)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            assert_eq!(
+                agent["result"]["principal"],
+                json!({"kind":"agent","sessionId":"worker"})
+            );
+            let op = post_call(&server.base, &body)
+                .await
+                .json::<Value>()
+                .await
+                .unwrap();
+            assert_eq!(op["result"]["principal"], json!({"kind":"operator"}));
+        }
+        let body = call_body("sessions", json!({"action":"list"}));
+        let mut altered = token.clone();
+        altered.replace_range(99.., if token.ends_with('0') { "1" } else { "0" });
+        for req in [
+            call(&altered),
+            call(&token[..52]),
+            call("old.0123456789abcdef"),
+            call(&token).header(TOKEN_HEADER, TEST_TOKEN),
+            call(&token).header(SESSION_HEADER, &token),
+            call(&token).header(GRANT_HEADER, &token[3..35]),
+        ] {
+            assert_eq!(req.json(&body).send().await.unwrap().status(), 401);
+        }
+        assert_ne!(token, issue("second"));
+        assert_eq!(call(&token).json(&body).send().await.unwrap().status(), 401);
     }
 
     #[tokio::test]
@@ -879,6 +1054,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn audit_f1_policy_refusal_is_a_v9_command_result() {
+        let server = spawn_server(
+            StubBehavior::CommandError {
+                code: "session_not_allowed".into(),
+                message: "Operator only".into(),
+            },
+            Limits::default(),
+        )
+        .await;
+        let response = post_call(
+            &server.base,
+            &call_body("projects", json!({"action":"create"})),
+        )
+        .await;
+        assert_eq!(response.status(), 200);
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(
+            body,
+            json!({"ok":false,"error":{"code":"forbidden","message":"Operator only"}})
+        );
+    }
+
+    #[tokio::test]
     async fn call_maps_bridge_timeout_to_504() {
         let server = spawn_server(StubBehavior::BridgeTimeout, Limits::default()).await;
         let response = post_call(
@@ -889,7 +1087,7 @@ mod tests {
         assert_eq!(response.status(), 504);
         let body: Value = response.json().await.unwrap();
         assert_eq!(body["ok"], false);
-        assert_eq!(body["error"]["code"], "app_timeout");
+        assert_eq!(body["error"]["code"], "timeout");
         assert_eq!(
             body["error"]["message"],
             "App did not respond (renderer busy or closed)"

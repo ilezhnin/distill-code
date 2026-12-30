@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { FLOCKCTL_BOUNDS, sessionTokenField } from "../helpers";
+import { FLOCKCTL_BOUNDS } from "../helpers";
 import { defineCommand } from "../types";
 
 const restartWaveStepSchema = z
@@ -27,7 +27,6 @@ const restartWaveStepSchema = z
       .describe(
         "Optional correction appended to the step's brief, after a blank line (1-20000 chars).",
       ),
-    session_token: sessionTokenField("the chat that conducts this wave"),
   })
   .strict();
 
@@ -62,17 +61,13 @@ Result:
   execute: async (args, ctx) => {
     const { requireWaveForChange, restartWaveStep, waveCommandCaller } =
       await import("../runtime/waves");
-    const wave = await requireWaveForChange(
-      args.wave_id,
-      "restart",
-      ctx,
-      args.session_token,
-    );
+    const wave = await requireWaveForChange(args.wave_id, "restart", ctx);
     const stopped = await restartWaveStep(
       wave,
       args.step,
       args.text,
       waveCommandCaller(ctx),
+      ctx,
     );
     return {
       ok: true,

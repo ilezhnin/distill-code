@@ -31,7 +31,7 @@ Example:
 Result:
   {"ok": true} — the project disappears from the app's project list.`,
   schema: archiveProjectSchema,
-  execute: async (args) => {
+  execute: async (args, ctx) => {
     const [
       { archiveProject },
       { findProjectOrThrow, loadProjectsForFlockctl },
@@ -40,6 +40,7 @@ Result:
       import("../runtime/projects"),
     ]);
     await findProjectOrThrow(args.project_id);
+    await ctx.recheck?.();
     try {
       await archiveProject(args.project_id);
     } catch {
