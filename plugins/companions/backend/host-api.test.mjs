@@ -908,6 +908,7 @@ describe("speaking first", () => {
     assert.equal(claimed.delivered, "chat");
     const { params } = host.calls.find(({ method }) => method === "chat.send");
     assert.deepEqual(Object.keys(params), ["chat", "text", "guard"]);
+    assert.equal(params.guard.activity, undefined);
     assert.equal(params.chat, CHAT);
     assert.match(params.text, /^\[Sent by the Companions plugin, not by/);
     assert.match(params.text, /\[\[annotation:emotion=neutral\]\]/);
@@ -1095,6 +1096,7 @@ describe("a council set up from one chat", () => {
       ({ method }) => method === "chat.send",
     );
     assert.equal(params.chat, CHAT);
+    assert.equal(params.guard.activity, true);
     assert.match(params.text, /Where to plant\?/);
 
     const held = {
@@ -1467,6 +1469,7 @@ describe("automatic sleep", () => {
     const result = await host.command("sleep-run", {}, CHAT);
     assert.equal(result.batches, 2);
     assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "busy");
+    assert.equal(sends(host)[0].guard.activity, true);
     assert.match(
       sends(host)[0].text,
       /^\[Sent [^\n]+\n\[companions:internal=sleep\]/,
@@ -1669,6 +1672,7 @@ describe("automatic councils", () => {
 
   it("keeps openings blind, critiques, discusses and cites the synthesis", async () => {
     const { host, status, council } = await room(true);
+    assert.equal(sends(host)[0].guard.activity, true);
     assert.match(
       sends(host)[0].text,
       /^\[Sent [^\n]+\n\[companions:internal=council\]/,
@@ -2132,10 +2136,11 @@ async function freshSleep(host, id) {
     revision: host.revisions.get(CHAT),
     ...ACCOUNT,
     attemptId: attempt,
+    activity: true,
   });
   assert.doesNotMatch(packOf(host), /First source/);
   const exchange = await answer(host, { summaries: ["Fresh"] });
-  assert.equal(host.turns.get(exchange.turn).attemptId, undefined);
+  assert.equal(host.turns.get(exchange.turn).attemptId, attempt);
   assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
   assert.deepEqual(state(id).attempts, []);
   assert.deepEqual(state(id).excluded, [

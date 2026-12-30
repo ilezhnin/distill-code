@@ -206,12 +206,13 @@ export class TestHost {
 
   /** Delivers the end of a turn and waits until the plugin is done with it. */
   async endTurn(chat, exchange) {
-    // The host returns the attempt ID at admission, never by matching text.
-    const sent = this.accepted.some(
+    // Only the owner of a background turn gets the durable correlation.
+    const sent = this.accepted.find(
       (one) => one.chat === chat && one.turn === exchange.turn,
     );
     this.turns.set(exchange.turn, {
       ...(!sent && { origin: "operator" }),
+      ...(sent?.guard.activity && { attemptId: sent.guard.attemptId }),
       ...exchange,
     });
     this.event("turn.ended", chat, { turn: exchange.turn });

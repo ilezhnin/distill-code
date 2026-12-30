@@ -254,6 +254,21 @@ describe("the list of companions", () => {
     })),
   });
 
+  it("keeps the explicitly selected chat first across restart without dropping older bindings", () => {
+    const folder = mkdtempSync(join(TEMPORARY, "rebind-"));
+    store = CompanionStore.open(folder);
+    add("Mira");
+    add("Otto");
+    submit("companion-bind", { companion: "Mira", bindChat: true });
+    submit("companion-bind", { companion: "Mira", bindChat: true }, "new");
+    store = CompanionStore.open(folder);
+    assert.equal(list().items[0].chatId, "new");
+    assert.deepEqual(list().companions[0].chats, ["new", CHAT]);
+    assert.throws(() => submit("companion-bind", { companion: "Otto", bindChat: true }, "new"), { code: "chat_taken" });
+    submit("companion-bind", { companion: "Mira", bindChat: true });
+    assert.deepEqual(list().companions[0].chats, [CHAT, "new"]);
+  });
+
   it("has what a view shows, beside all that it had before", () => {
     add("Mira", "provider-a");
     submit("companion-create", { name: "Otto" });

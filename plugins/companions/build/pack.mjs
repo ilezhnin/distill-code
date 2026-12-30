@@ -1,7 +1,7 @@
 // Builds companions-<version>.flockplugin: a zip with plugin.json, the modules
 // that the backend runs, and SHA256SUMS over them.
 //
-//   node build/pack.mjs <folder outside the plugin> [--version 0.5.3]
+//   node build/pack.mjs <folder outside the plugin> [--version 0.5.4]
 //
 // Historical manifest transformations are only for in-memory test fixtures.
 //
@@ -255,7 +255,7 @@ export function pack(folder, { version } = {}) {
     throw new Error("The package goes to a folder outside the plugin.");
   }
   if (version !== undefined && !VERSION.test(version))
-    throw new Error("A version looks like 0.5.3.");
+    throw new Error("A version looks like 0.5.4.");
   const { zip, manifest } = build(collect());
   if (version !== undefined && version !== manifest.version)
     throw new Error("Only the current version can be packed.");
@@ -285,7 +285,7 @@ if (import.meta.main) {
   );
   if (!isKnown || positionals.length !== 1 || version === true) {
     console.error(
-      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.5.3]",
+      "Usage: node build/pack.mjs <folder outside the plugin> [--version 0.5.4]",
     );
     process.exitCode = 2;
   } else {

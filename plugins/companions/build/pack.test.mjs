@@ -87,7 +87,7 @@ describe("the package", () => {
 
   it("has the modules, the manifest and their sums, and nothing else", () => {
     const { path } = pack(TEMPORARY);
-    assert.equal(path, join(TEMPORARY, "companions-0.5.3.flockplugin"));
+    assert.equal(path, join(TEMPORARY, "companions-0.5.4.flockplugin"));
     const zip = readFileSync(path);
     assert.deepEqual(verify(zip), manifest);
     assert.equal(
@@ -139,7 +139,7 @@ describe("the package", () => {
     assert.equal(previous.hostApi, "^1.4");
     assert.equal(previous.dataSchema, 3);
     assert.equal(manifest.hostApi, "^1.5");
-    assert.equal(manifest.minApp, "0.6.2");
+    assert.equal(manifest.minApp, "0.6.3");
     assert.equal(manifest.dataSchema, 4);
   });
 
@@ -2296,7 +2296,7 @@ it("preserves the 0.5.0 contract independently of the current manifest", () => {
   assert.equal(createHash("sha256").update(previousManifest).digest("hex"), "e2eb32a521cdc2a805c33433f62cdfed44d55bd3a371708981173f6b354d2a5d");
   const previous = JSON.parse(previousManifest);
   assert.equal(previous.dataSchema, 3);
-  assert.deepEqual(previous.permissions, manifest.permissions);
+  assert.deepEqual([...previous.permissions, "chat.send:activity"], manifest.permissions);
   assert.equal(previous.hostApi, manifest.hostApi);
 });
 
@@ -4298,9 +4298,9 @@ const manifest052 = manifest051.replace(
   '"version": "0.5.1"',
   '"version": "0.5.2"',
 );
-const frozenVersions = ["0.5.0", "0.5.1", "0.5.2"];
+const frozenVersions = ["0.5.0", "0.5.1", "0.5.2", "0.5.3"];
 
-it("preserves the 0.5.1 and 0.5.2 descriptors and changes only the version for 0.5.3", () => {
+it("keeps older descriptors frozen and requires activity delivery for 0.5.4", () => {
   assert.equal(
     createHash("sha256").update(manifest051).digest("hex"),
     "0dd79c5e94f21f18ebf25d705b1f38cf002954068139c58a375852591596ed38",
@@ -4312,7 +4312,12 @@ it("preserves the 0.5.1 and 0.5.2 descriptors and changes only the version for 0
   assert.equal(JSON.parse(manifest051).version, "0.5.1");
   const previous = JSON.parse(manifest052);
   assert.equal(previous.version, "0.5.2");
-  assert.deepEqual(manifest, { ...previous, version: "0.5.3" });
+  assert.deepEqual(manifest, {
+    ...previous,
+    version: "0.5.4",
+    minApp: "0.6.3",
+    permissions: [...previous.permissions, "chat.send:activity"],
+  });
   for (const version of frozenVersions) {
     assert.throws(() => pack(TEMPORARY, { version }), /Only the current/);
     assert.equal(

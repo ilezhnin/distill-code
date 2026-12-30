@@ -290,6 +290,8 @@ export function createJobs(host) {
         revision: job.revision,
         ...job.pair,
         attemptId: attempt,
+        // Structured replies are consumed by capture, including held openings.
+        ...(job.kind === "sleep" || job.kind === "council" ? { activity: true } : {}),
       };
       const fits = (text) =>
         [...text].length <= 32000 &&

@@ -748,7 +748,13 @@ const COMMANDS = {
       if (bound !== undefined && bound !== id) {
         throw new CommandError("chat_taken", { companion: bound });
       }
-      if (bound === undefined) chats = [...chats, { chat, companion: id }];
+      // The sidebar uses the first binding. An explicit selection moves it
+      // there without unbinding earlier chats or touching their history.
+      if (args.bindChat === true) {
+        chats = [{ chat, companion: id }, ...chats.filter((one) => one.chat !== chat)];
+      } else if (bound === undefined) {
+        chats = [...chats, { chat, companion: id }];
+      }
     }
     store.saveIndex({ companions, chats });
     return {

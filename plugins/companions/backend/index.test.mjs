@@ -728,7 +728,7 @@ describe("the host's own protocol", () => {
     };
     assert.deepEqual(await host.call("initialize", hello), {
       id: "companions",
-      version: "0.5.3",
+      version: "0.5.4",
       hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("activate", {}), { active: true });
@@ -887,7 +887,7 @@ describe("the life of the process", () => {
     );
     assert.deepEqual(await host.call("initialize"), {
       id: "companions",
-      version: "0.5.3",
+      version: "0.5.4",
       hostApi: "^1.5",
     });
     assert.deepEqual(await host.call("ping"), { active: false });

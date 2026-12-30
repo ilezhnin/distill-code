@@ -1,10 +1,10 @@
 {
   "id": "companions",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
   "hostApi": "^1.5",
-  "minApp": "0.6.2",
+  "minApp": "0.6.3",
   "dataSchema": 4,
   "backend": {
     "kind": "node",
@@ -15,7 +15,8 @@
     "chat.events:text",
     "chat.history:read",
     "chat.send",
-    "notify"
+    "notify",
+    "chat.send:activity"
   ],
   "contributes": {
     "chat.toggle": [
