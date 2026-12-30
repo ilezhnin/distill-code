@@ -120,6 +120,7 @@ interface PluginStoreActions {
     pluginId: string,
     sessionId: string,
     enabled: boolean,
+    sidebarTicket?: string,
   ) => Promise<boolean>;
   /**
    * Runs or stops an action on a message. It waits for no other operation of
@@ -445,11 +446,14 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         }),
       ),
 
-    setChatEnabled: (pluginId, sessionId, enabled) =>
+    setChatEnabled: (pluginId, sessionId, enabled, sidebarTicket) =>
       run(
         pluginId,
         "chatToggle",
-        () => setPluginChatEnabled(pluginId, sessionId, enabled),
+        () =>
+          sidebarTicket
+            ? setPluginChatEnabled(pluginId, sessionId, enabled, sidebarTicket)
+            : setPluginChatEnabled(pluginId, sessionId, enabled),
         (state) => {
           const others = (state.chatEnabled[sessionId] ?? []).filter(
             (id) => id !== pluginId,

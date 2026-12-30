@@ -258,6 +258,11 @@ impl ChatFeed {
             return;
         }
         let stamp = &meta["distill"];
+        // The requester consumes the stored result on turn.ended. No reply
+        // segment is opened, even for a listener attached mid-turn.
+        if stamp["pluginActivity"].is_string() {
+            return;
+        }
         let (Some(turn), Some(text)) =
             (stamp["runId"].as_str(), update["content"]["text"].as_str())
         else {
@@ -503,6 +508,7 @@ fn segment_members(segment: &Segment) -> Map<String, Value> {
 
 /// One message of a stored chat: who wrote it, in which turn, and its text.
 struct Message {
+    attempt: Option<String>,
     id: String,
     role: &'static str,
     turn: String,
@@ -523,7 +529,7 @@ fn said_by_operator(content: &Value) -> bool {
 
 /// The messages of a chat's stored updates, oldest first. Reasoning, tool
 /// calls and what the app told the agent alone are left out.
-fn messages(events: &[Value]) -> Vec<Message> {
+fn messages(events: &[Value], reader: &str) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     for event in events {
         let update = &event["update"];
@@ -552,8 +558,14 @@ fn messages(events: &[Value]) -> Vec<Message> {
             continue;
         };
         match messages.last_mut() {
-            Some(last) if last.id == id && last.role == role => last.text.push_str(text),
+            Some(last) if last.id == id && last.role == role && last.turn == turn => {
+                last.text.push_str(text)
+            }
             _ => messages.push(Message {
+                attempt: stamp["pluginAttempt"]
+                    .as_str()
+                    .filter(|_| role == "user" && stamp["pluginActivity"] == reader)
+                    .map(str::to_owned),
                 id: id.to_string(),
                 role,
                 turn: turn.to_string(),
@@ -636,11 +648,12 @@ fn fitting(read: Value) -> Result<Value, Unread> {
 /// that does not fit one answer is refused whole.
 pub fn read_turn(
     feed: &ChatFeed,
+    reader: &str,
     chat: &str,
     events: &[Value],
     turn: Option<&str>,
 ) -> Result<Value, Unread> {
-    let messages = messages(events);
+    let messages = messages(events, reader);
     let groups = grouped(&messages);
     let id = turn
         .or_else(|| {
@@ -681,7 +694,7 @@ fn turn_json(feed: &ChatFeed, chat: &str, groups: &Groups<'_>, turn: &str) -> Op
         Some(Some(outcome)) => outcome.name(),
         None => "unknown",
     };
-    Some(json!({
+    let mut result = json!({
         "lineage": chat,
         "turn": turn,
         "ordinal": ordinal,
@@ -703,7 +716,12 @@ fn turn_json(feed: &ChatFeed, chat: &str, groups: &Groups<'_>, turn: &str) -> Op
                 read
             })
             .collect::<Vec<_>>(),
-    }))
+    });
+    // A late receipt can settle only the originating plugin's own attempt.
+    if let Some(attempt) = of_turn.first().and_then(|m| m.attempt.as_deref()) {
+        result["attemptId"] = json!(attempt);
+    }
+    Some(result)
 }
 
 /// The most turns one `chat.turns` answers.
@@ -721,12 +739,13 @@ pub const MAX_TURNS_REPLY_BYTES: usize = 200 * 1024;
 /// newest turn asked for when that one alone does not fit an answer.
 pub fn read_turns(
     feed: &ChatFeed,
+    reader: &str,
     chat: &str,
     events: &[Value],
     limit: usize,
     before: Option<&str>,
 ) -> Result<Value, Unread> {
-    let messages = messages(events);
+    let messages = messages(events, reader);
     let groups = grouped(&messages);
     let mut seen = std::collections::HashSet::new();
     let mut ids: Vec<&str> = Vec::new();
@@ -775,7 +794,7 @@ pub fn read_turns(
 /// The message `message` out of a chat's stored `events`, with its turn. A
 /// message that does not fit one answer is refused.
 pub fn read_message(events: &[Value], message: &str) -> Result<Value, Unread> {
-    let messages = messages(events);
+    let messages = messages(events, "");
     let found = messages
         .iter()
         .find(|known| known.id == message)
@@ -875,7 +894,7 @@ pub mod tests {
         let feed = ChatFeed::default();
         let (mut read, mut longest, mut before) = (Vec::new(), 0, None::<String>);
         loop {
-            let page = read_turns(&feed, "c1", events, limit, before.as_deref()).unwrap();
+            let page = read_turns(&feed, "reader", "c1", events, limit, before.as_deref()).unwrap();
             longest = longest.max(serde_json::to_string(&page).unwrap().len());
             let turns = page["turns"].as_array().unwrap();
             assert!(!turns.is_empty(), "a page with more to come holds a turn");
@@ -899,11 +918,11 @@ pub mod tests {
             if turn == "r3" {
                 events.push(update("c1", "user_message_chunk", turn, "new"));
             }
-            let page = read_turns(&feed, "c1", &events, 1, None).unwrap();
+            let page = read_turns(&feed, "reader", "c1", &events, 1, None).unwrap();
             assert_eq!(page["turns"][0]["turn"], turn);
             assert_eq!(
                 page["turns"][0],
-                read_turn(&feed, "c1", &events, Some(turn)).unwrap()
+                read_turn(&feed, "reader", "c1", &events, Some(turn)).unwrap()
             );
         }
     }
@@ -918,7 +937,7 @@ pub mod tests {
             events.push(update("c1", "agent_message_chunk", "r2", "again"));
             let feed = ChatFeed::default();
             GROUPING_PASSES.with(|passes| passes.set(0));
-            let page = read_turns(&feed, "c1", &events, MAX_TURNS, None).unwrap();
+            let page = read_turns(&feed, "reader", "c1", &events, MAX_TURNS, None).unwrap();
             GROUPING_PASSES.with(|passes| assert_eq!(passes.get(), 1));
             assert_eq!(page["more"], true);
             let rows = page["turns"].as_array().unwrap();
@@ -946,31 +965,31 @@ pub mod tests {
         ]);
         assert_eq!(read_message(&events, "a-big"), Err(Unread::TooLong(None)));
         assert_eq!(
-            read_turn(&feed, "c1", &events, Some("big")),
+            read_turn(&feed, "reader", "c1", &events, Some("big")),
             Err(Unread::TooLong(None))
         );
         // What is short is read as before, and what is not there is missing.
         assert_eq!(read_message(&events, "u-big").unwrap()["text"], "question");
         assert_eq!(read_message(&events, "nope"), Err(Unread::Missing));
         assert_eq!(
-            read_turn(&feed, "c1", &events, Some("nope")),
+            read_turn(&feed, "reader", "c1", &events, Some("nope")),
             Err(Unread::Missing)
         );
         assert_eq!(
-            read_turns(&feed, "c1", &events, 50, Some("nope")),
+            read_turns(&feed, "reader", "c1", &events, 50, Some("nope")),
             Err(Unread::Missing)
         );
 
         // The pages stop before the long turn, name it, and go on behind it.
-        let newest = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        let newest = read_turns(&feed, "reader", "c1", &events, 50, None).unwrap();
         assert_eq!(newest["turns"].as_array().unwrap().len(), 1);
         assert_eq!(newest["turns"][0]["turn"], "r3");
         assert_eq!(newest["more"], true);
         assert_eq!(
-            read_turns(&feed, "c1", &events, 50, Some("r3")),
+            read_turns(&feed, "reader", "c1", &events, 50, Some("r3")),
             Err(Unread::TooLong(Some("big".into())))
         );
-        let oldest = read_turns(&feed, "c1", &events, 50, Some("big")).unwrap();
+        let oldest = read_turns(&feed, "reader", "c1", &events, 50, Some("big")).unwrap();
         assert_eq!(oldest["turns"][0]["turn"], "r1");
         assert_eq!(oldest["more"], false);
 
@@ -1061,6 +1080,56 @@ pub mod tests {
 
     fn kinds(events: &[(String, Value)]) -> Vec<&str> {
         events.iter().map(|(kind, _)| kind.as_str()).collect()
+    }
+
+    #[test]
+    fn plugin_activity_keeps_completion_and_history_without_speech_segments() {
+        let feed = ChatFeed::default();
+        let (orders, mut inbox) = unbounded_channel();
+        feed.subscribe("reader", "c", orders);
+        assert_eq!(kinds(&heard(&mut inbox)), ["feed.state"]);
+        let text = "[companions:internal=sleep]";
+        for activity in [true, false] {
+            let id = if activity { "job" } else { "chat" };
+            feed.own_turn_started("c", id);
+            let mut events = vec![
+                update("c", "user_message_chunk", id, text),
+                update("c", "agent_message_chunk", id, text),
+                update("c", "agent_message_chunk", id, "more"),
+            ];
+            if activity {
+                events[0]["update"]["_meta"]["distill"]["pluginAttempt"] = json!("a1");
+            }
+            for event in &mut events {
+                if activity {
+                    event["update"]["_meta"]["distill"]["pluginActivity"] = json!("example");
+                }
+                feed.session_update(event);
+            }
+            feed.turn_ended("c", id, Outcome::Completed);
+            let read = read_turn(&feed, "reader", "c", &events, Some(id)).unwrap();
+            assert_eq!(read["messages"][0]["text"], text);
+            assert_eq!(read["messages"][1]["text"], format!("{text}more"));
+            assert_eq!(read["outcome"], "completed");
+            assert!(read.get("attemptId").is_none());
+            let owner = read_turns(&ChatFeed::default(), "example", "c", &events, 1, None).unwrap();
+            let sent = heard(&mut inbox);
+            if activity {
+                assert_eq!(owner["turns"][0]["attemptId"], "a1");
+                assert_eq!(kinds(&sent), ["turn.ended"]);
+            } else {
+                assert_eq!(
+                    kinds(&sent),
+                    [
+                        "segment.open",
+                        "text.delta",
+                        "text.delta",
+                        "segment.closed",
+                        "turn.ended"
+                    ]
+                );
+            }
+        }
     }
 
     #[test]
@@ -1175,7 +1244,7 @@ pub mod tests {
             ),
             update("c1", "agent_message_chunk", "r1", " Sorry."),
         ];
-        let turn = read_turn(&feed, "c1", &events, None).unwrap();
+        let turn = read_turn(&feed, "reader", "c1", &events, None).unwrap();
         // What the operator wrote is theirs, marker or not.
         assert_eq!(
             turn["messages"][0]["text"],
@@ -1362,7 +1431,7 @@ pub mod tests {
             update("c1", "user_message_chunk", "r2", "second question"),
             update("c1", "agent_message_chunk", "r2", "second answer"),
         ];
-        let newest = read_turn(&feed, "c1", &events, None).unwrap();
+        let newest = read_turn(&feed, "reader", "c1", &events, None).unwrap();
         assert_eq!(
             newest,
             json!({
@@ -1379,15 +1448,18 @@ pub mod tests {
                 ],
             })
         );
-        let first = read_turn(&feed, "c1", &events, Some("r1")).unwrap();
+        let first = read_turn(&feed, "reader", "c1", &events, Some("r1")).unwrap();
         assert_eq!(first["ordinal"], 1);
         assert_eq!(first["messages"][1]["text"], "first answer");
         assert!(!first.to_string().contains("secret reasoning"));
         assert_eq!(
-            read_turn(&feed, "c1", &events, Some("r9")),
+            read_turn(&feed, "reader", "c1", &events, Some("r9")),
             Err(Unread::Missing)
         );
-        assert_eq!(read_turn(&feed, "c1", &[], None), Err(Unread::Missing));
+        assert_eq!(
+            read_turn(&feed, "reader", "c1", &[], None),
+            Err(Unread::Missing)
+        );
 
         let message = read_message(&events, "a-r1").unwrap();
         assert_eq!(
@@ -1416,9 +1488,9 @@ pub mod tests {
         let companion =
             json!({ "id": "a-r1", "author": "companion", "revision": 1, "text": "reply" });
 
-        let turn = read_turn(&feed, "c1", &events, Some("r1")).unwrap();
+        let turn = read_turn(&feed, "reader", "c1", &events, Some("r1")).unwrap();
         assert_eq!(turn["messages"], json!([operator, companion]));
-        let page = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        let page = read_turns(&feed, "reader", "c1", &events, 50, None).unwrap();
         assert_eq!(page["turns"].as_array().unwrap().len(), 1);
         assert_eq!(page["turns"][0]["messages"], json!([operator, companion]));
         let message = read_message(&events, "u-r1").unwrap();
@@ -1438,7 +1510,7 @@ pub mod tests {
             "one two three"
         );
         assert_eq!(
-            read_turn(&feed, "c1", &events, None).unwrap()["messages"][0]["text"],
+            read_turn(&feed, "reader", "c1", &events, None).unwrap()["messages"][0]["text"],
             "one two three"
         );
 
@@ -1449,11 +1521,14 @@ pub mod tests {
         ];
         assert_eq!(read_message(&events, "u-r2"), Err(Unread::Missing));
         assert_eq!(
-            read_turn(&feed, "c1", &events, Some("r2")),
+            read_turn(&feed, "reader", "c1", &events, Some("r2")),
             Err(Unread::Missing)
         );
-        assert_eq!(read_turn(&feed, "c1", &events, None).unwrap()["turn"], "r1");
-        let page = read_turns(&feed, "c1", &events, 50, None).unwrap();
+        assert_eq!(
+            read_turn(&feed, "reader", "c1", &events, None).unwrap()["turn"],
+            "r1"
+        );
+        let page = read_turns(&feed, "reader", "c1", &events, 50, None).unwrap();
         assert_eq!(page["turns"].as_array().unwrap().len(), 1);
     }
 }

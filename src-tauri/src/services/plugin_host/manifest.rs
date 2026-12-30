@@ -1289,7 +1289,9 @@ mod tests {
             read_on(name, ApiVersion(1, 5)).unwrap_err();
             read_on(name, ApiVersion(1, 6)).unwrap_err();
         }
-        assert_eq!(listed + 2, Permission::ALL.len());
+        read_on("chat.send:activity", ApiVersion(1, 4)).unwrap_err();
+        read_on("chat.send:activity", ApiVersion(1, 5)).unwrap();
+        assert_eq!(listed + 3, Permission::ALL.len());
 
         for name in ["", "UI", "chat.events", "chat.*", "operator"] {
             refusal(

@@ -108,6 +108,9 @@ pub(super) struct ChatSendGuard {
     pub provider: String,
     pub account: String,
     pub attempt_id: String,
+    /// Show the host's activity label instead of conversational text.
+    #[serde(default)]
+    pub activity: bool,
 }
 
 impl<'de> Deserialize<'de> for ChatSendGuard {
@@ -172,6 +175,7 @@ pub enum Permission {
     ChatInput,
     ChatHistory,
     ChatSend,
+    ChatActivity,
     Notify,
     DecorationRender,
     DecorationCompletion,
@@ -185,13 +189,14 @@ impl Permission {
     /// Each permission, its name in a manifest and the API version that
     /// brought it. The last four open no method: they are statements by the
     /// plugin's author, which the host shows and cannot enforce.
-    pub const ALL: [(Self, &'static str, ApiVersion); 13] = [
+    pub const ALL: [(Self, &'static str, ApiVersion); 14] = [
         (Self::Ui, "ui", ApiVersion(1, 0)),
         (Self::ChatEvents, "chat.events:text", ApiVersion(1, 0)),
         (Self::ChatMessage, "chat.message:read", ApiVersion(1, 0)),
         (Self::ChatInput, "chat.input", ApiVersion(1, 1)),
         (Self::ChatHistory, "chat.history:read", ApiVersion(1, 2)),
         (Self::ChatSend, "chat.send", ApiVersion(1, 2)),
+        (Self::ChatActivity, "chat.send:activity", ApiVersion(1, 5)),
         (Self::Notify, "notify", ApiVersion(1, 2)),
         (
             Self::DecorationRender,
@@ -354,6 +359,15 @@ mod tests {
             json!({"version":1,"revision":"r","provider":"p","account":"a","attemptId":"t"});
         let guard: ChatSendGuard = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(guard.attempt_id, "t");
+        assert!(!guard.activity);
+        value["activity"] = json!("true");
+        assert!(serde_json::from_value::<ChatSendGuard>(value.clone()).is_err());
+        value["activity"] = json!(true);
+        assert!(
+            serde_json::from_value::<ChatSendGuard>(value.clone())
+                .unwrap()
+                .activity
+        );
         for field in ["revision", "account", "provider", "attemptId", "version"] {
             let mut missing = value.clone();
             missing.as_object_mut().unwrap().remove(field);

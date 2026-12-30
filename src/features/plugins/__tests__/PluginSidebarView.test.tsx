@@ -21,6 +21,7 @@ import {
   usePluginSidebarViewStore,
 } from "../stores/pluginSidebarViewStore";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
+import { usePluginCommandRun } from "../ui/usePluginCommandRun";
 import { PluginSidebarView } from "../ui/PluginSidebarView";
 import {
   loadPluginStrings,
@@ -902,6 +903,114 @@ describe("plugin sidebar views", () => {
     expect(wrong.quiet).toBe(false);
   });
 
+  it.each([
+    ["cancelled", "Chat connection cancelled"],
+    ["review_stale", "Refresh the list"],
+    ["link_conflict", "another item"],
+  ])("does not grant or create on %s", async (reason, text) => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    vi.mocked(api.sidebarStart).mockRejectedValueOnce(reason);
+    const props = renderView();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Start a chat with Mira Vale",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
+    expect(props.onCreateChat).not.toHaveBeenCalled();
+    expect(props.onOpenChat).not.toHaveBeenCalled();
+  });
+
+  it("opens a confirmed archived chat once, after binding and restoring it", async () => {
+    answerCommands(ITEMS, { open: { bound: true } });
+    setPlugins([plugin()]);
+    vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
+    vi.mocked(api.sidebarStart).mockResolvedValueOnce({
+      state: "pending",
+      ticket: "reviewed",
+      sessionId: "archive",
+    });
+    const props = renderView();
+    const start = await screen.findByRole("button", {
+      name: "Start a chat with Mira Vale",
+    });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await waitFor(() =>
+      expect(props.onOpenChat).toHaveBeenCalledExactlyOnceWith("archive"),
+    );
+    expect(api.sidebarStart).toHaveBeenCalledTimes(1);
+    expect(api.setPluginChatEnabled).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "archive",
+      true,
+      "reviewed",
+    );
+    expect(api.restorePluginChat).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "archive",
+    );
+    expect(props.onCreateChat).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(api.restorePluginChat).mock.invocationCallOrder[0],
+    ).toBeLessThan(props.onOpenChat.mock.invocationCallOrder[0]);
+  });
+
+  it("refreshes a cached preview after a manual bind without starting a chat", async () => {
+    const sample = plugin();
+    setPlugins([sample]);
+    answerCommands(ITEMS, { open: { ok: true } });
+    const { chat } = renderNav();
+    await screen.findByRole("button", { name: "Open Shelf: Mira Vale" });
+    vi.mocked(api.invokePluginAction).mockClear();
+    function ManualBind() {
+      const { start } = usePluginCommandRun({
+        plugin: sample,
+        command: { id: "open", label: "Bind" },
+      });
+      return (
+        <button type="button" onClick={() => void start("other")}>
+          Bind
+        </button>
+      );
+    }
+    renderWithProviders(<ManualBind />);
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }));
+    await waitFor(() =>
+      expect(api.invokePluginAction).toHaveBeenCalledWith({
+        pluginId: sample.id,
+        actionId: "list",
+        sessionId: "",
+      }),
+    );
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    expect(chat.onOpenChat).not.toHaveBeenCalled();
+    expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
+  });
+
+  it("releases the creation ticket when creating the chat throws", async () => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    const props = renderView();
+    props.onCreateChat.mockRejectedValueOnce(new Error("Creation refused"));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Start a chat with Mira Vale",
+      }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Creation refused",
+    );
+    expect(api.sidebarStart).toHaveBeenCalledWith({
+      op: "cancel",
+      ticket: "host-ticket",
+    });
+    expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
+    expect(props.onOpenChat).not.toHaveBeenCalled();
+  });
+
   it("audit_m_1_control starts a chat for an item: new chat, plugin on, bound, opened", async () => {
     answerCommands({ items: ITEMS }, { open: { bound: true } });
     vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
@@ -920,6 +1029,7 @@ describe("plugin sidebar views", () => {
       "sample-plugin",
       "chat-new",
       true,
+      "host-ticket",
     );
     expect(api.invokePluginAction).toHaveBeenCalledWith({
       pluginId: "sample-plugin",
@@ -935,6 +1045,7 @@ describe("plugin sidebar views", () => {
     ];
     expect(order).toEqual([...order].sort((a, b) => a - b));
     props.unmount();
+    vi.mocked(api.restorePluginChat).mockClear();
     vi.mocked(api.sidebarStart).mockResolvedValueOnce({
       state: "bound",
       sessionId: "chat-new",

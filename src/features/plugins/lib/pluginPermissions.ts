@@ -62,6 +62,12 @@ export const PLUGIN_PERMISSIONS: Readonly<Record<string, PluginPermission>> = {
     icon: Send,
     enforced: true,
   },
+  "chat.send:activity": {
+    titleKey: "permissions.chatActivity.title",
+    detailKey: "permissions.chatActivity.detail",
+    icon: Activity,
+    enforced: true,
+  },
   notify: {
     titleKey: "permissions.notify.title",
     detailKey: "permissions.notify.detail",

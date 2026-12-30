@@ -245,7 +245,7 @@ impl Chats for AppChats {
             .emit_to(
                 tauri::EventTarget::webview("main"),
                 CHAT_SEND_EVENT,
-                json!({ "sessionId": chat, "text": turn.text,"dispatchId":turn.dispatch_id }),
+                json!({ "sessionId": chat, "text": turn.text,"dispatchId":turn.dispatch_id,"pluginActivity":turn.plugin_activity }),
             )
             .map_err(|error| format!("The turn did not reach the app's window: {error}"))
     }
@@ -479,22 +479,31 @@ pub(crate) async fn plugin_sidebar_start(
     }
     let manager = host.manager().await?;
     let result = manager.sidebar_start(request.clone(), None).await?;
-    if result["state"] != "review" {
-        return Ok(result);
-    }
-    let chat = result["sessionId"].as_str().ok_or("review_required")?;
-    let activation = result["activation"].as_u64().ok_or("review_required")?;
-    let crate::services::plugin_host::sidebar_chats::Request::Begin { plugin_id, .. } = &request
-    else {
-        return Err("review_required".into());
+    let (title,message,action) = match result["state"].as_str() {
+        Some("review") => {
+            let name = result["title"].as_str().unwrap_or_default().chars()
+                .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')).take(120).collect::<String>();
+            let created = result["created"].as_str().ok_or("review_required")?;
+            let chat = result["sessionId"].as_str().ok_or("review_required")?;
+            let plugin = result["plugin"].as_str().ok_or("review_required")?;
+            let switching = result["previous"].as_str().is_some_and(|old| old!=chat);
+            let change = if switching {"This replaces the previous link. The old chat is kept.\nSe sustituirá el vínculo anterior y se conservará el chat.\n"} else {""};
+            let archived = if result["archived"].is_null() {""} else {"Restore archived chat / Restaurar chat archivado\n"};
+            ("Reconnect chat",format!("{archived}{name}\nCreated / Creado: {created}\nID: {chat}\n\n{change}Connect the selected {plugin} item to this chat and open it? It will leave the general list and stay out of automatic archiving.\n¿Conectar el elemento seleccionado de {plugin} a este chat y abrirlo? Saldrá de la lista general y no se archivará automáticamente."),"Reconnect")
+        }
+        Some("replace") => ("Create a new chat", "The linked chat no longer exists. Create a new chat for this item? Saved history will be kept.\nEl chat vinculado ya no existe. ¿Crear otro chat para este elemento? Se conservará el historial guardado.".into(),"Create chat"),
+        _ => return Ok(result),
     };
-    let message=format!("Reconnect the selected {plugin_id} item to existing chat {chat}? Only continue if you recognize this chat. It will stay out of automatic archiving.\n¿Volver a conectar el elemento de {plugin_id} con el chat {chat}? Continúa solo si lo reconoces. No se archivará automáticamente.");
-    if !confirm_action(&host.app, "Reconnect chat", message, "Reconnect").await {
+    if !tokio::time::timeout(
+        std::time::Duration::from_secs(600),
+        confirm_action(&host.app, title, message, action),
+    )
+    .await
+    .map_err(|_| "review_stale")?
+    {
         return Err("cancelled".into());
     }
-    manager
-        .sidebar_start(request, Some((activation, chat.into())))
-        .await
+    manager.sidebar_start(request, Some(&result)).await
 }
 
 #[tauri::command]
@@ -638,6 +647,7 @@ pub async fn plugin_set_chat_enabled(
     plugin_id: String,
     session_id: String,
     enabled: bool,
+    sidebar_ticket: Option<String>,
 ) -> Result<(), String> {
     let manager = host.manager().await?;
     let plugin = manager.get(&plugin_id).map_err(|e| e.to_string())?;
@@ -646,6 +656,14 @@ pub async fn plugin_set_chat_enabled(
         if !confirm_action(&host.app, "Enable plugin", message, "Enable").await {
             return Err("cancelled".into());
         }
+    }
+    if let Some(ticket) = sidebar_ticket {
+        if !enabled {
+            return Err("Invalid sidebar ticket".into());
+        }
+        return manager
+            .enable_pending(&plugin_id, &session_id, &ticket, &plugin.activation_id)
+            .await;
     }
     manager
         .change_chat_enabled(&plugin_id, &session_id, enabled, &plugin.activation_id)

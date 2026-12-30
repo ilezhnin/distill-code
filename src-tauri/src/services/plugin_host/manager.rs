@@ -185,6 +185,7 @@ impl Ineligible {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentTurn {
     pub dispatch_id: String,
+    pub plugin_activity: Option<String>,
     pub text: String,
     /// The operator cannot write in the chat while the turn runs.
     pub sealed: bool,
@@ -1105,7 +1106,7 @@ impl PluginManager {
             config,
             registry: Mutex::new(registry),
             pool: Default::default(),
-            owned: StateLock::new(SidebarChats::open(&folder).map_err(PluginError::Failed)?),
+            owned: StateLock::new(SidebarChats::default()),
             visibility: StateLock::new(
                 SidebarVisibility::open(&folder).map_err(PluginError::Failed)?,
             ),
@@ -1350,6 +1351,7 @@ impl PluginManager {
         pool: &sqlx::SqlitePool,
     ) -> Result<Vec<(String, String, String, String)>, String> {
         sidebar_chats::recover(pool, &Registry::new(root)).await?;
+        sidebar_chats::restart(pool).await?;
         sidebar_chats::links(pool).await
     }
 
@@ -1368,7 +1370,7 @@ impl PluginManager {
     pub(crate) async fn sidebar_start(
         &self,
         request: sidebar_chats::Request,
-        review: Option<(u64, String)>,
+        review: Option<&Value>,
     ) -> Result<Value, String> {
         use sidebar_chats::Request::*;
         let inner = &self.inner;
@@ -1398,45 +1400,41 @@ impl PluginManager {
                 {
                     return Err("Sidebar item locked".into());
                 }
-                let reviewed = review.is_some();
-                if let Some((activation, chat)) = review {
-                    if activation != turn
-                        || claim.as_ref() != Some(&chat)
-                        || !inner.owned().legacy(&plugin_id, &chat)
-                    {
-                        return Err("review_stale".into());
-                    }
+                self.refresh_sidebar_links().await?;
+                let mut approved = review.cloned();
+                if let Some(answer) = approved.as_mut() {
+                    let nonce = answer
+                        .as_object_mut()
+                        .and_then(|o| o.remove("nonce"))
+                        .ok_or("review_stale")?;
+                    inner.owned().check(
+                        &plugin_id,
+                        &view_id,
+                        &item_id,
+                        nonce.as_str().ok_or("review_stale")?,
+                    )?;
+                    inner.owned().remember(&plugin_id, &view_id, &item_id, "");
                 }
-                let result = sidebar_chats::begin(
+                let mut result = sidebar_chats::begin(
                     pool,
                     &plugin_id,
                     &view_id,
                     &item_id,
                     &turn.to_string(),
-                    claim.clone(),
-                    reviewed,
+                    claim,
+                    approved.as_ref(),
                 )
-                .await;
-                let result = match result {
-                    Err(error)
-                        if !reviewed
-                            && error == "review_required"
-                            && claim
-                                .as_ref()
-                                .is_some_and(|chat| inner.owned().legacy(&plugin_id, chat)) =>
-                    {
-                        let chat = claim.ok_or("review_required")?;
-                        inner
-                            .chats
-                            .eligible(&chat)
-                            .await
-                            .map_err(|_| "review_required")?;
-                        json!({"state":"review","sessionId":chat,"activation":turn})
-                    }
-                    other => other?,
-                };
+                .await?;
                 if inner.activation(&plugin_id)? != turn {
                     return Err("Plugin activation ended".into());
+                }
+                if result["state"] == "review" || result["state"] == "replace" {
+                    result["nonce"] = json!(uuid::Uuid::new_v4().to_string());
+                }
+                if let Some(token) = result["nonce"].as_str().or(result["ticket"].as_str()) {
+                    inner
+                        .owned()
+                        .remember(&plugin_id, &view_id, &item_id, token);
                 }
                 Ok(result)
             }
@@ -1450,8 +1448,77 @@ impl PluginManager {
                 let turn = inner.activation(&plugin)?;
                 sidebar_chats::created(pool, &ticket, Some(&session_id), &turn.to_string()).await
             }
+            Check { ticket } => {
+                let (plugin, view, item, session, verified, activation):(String,String,String,String,bool,String) =
+                    sqlx::query_as("SELECT plugin,view,item,session,verified,activation FROM plugin_links WHERE ticket=?
+                        UNION ALL SELECT l.plugin,l.view,l.item,r.session,0,r.activation FROM plugin_switches r JOIN plugin_links l ON l.ticket=r.prior WHERE r.ticket=?")
+                    .bind(&ticket).bind(&ticket).fetch_optional(pool).await.map_err(|e|e.to_string())?.ok_or("Invalid sidebar ticket")?;
+                if inner.activation(&plugin)?.to_string() != activation
+                    || !inner
+                        .visibility()
+                        .visible(&format!("{plugin}/{view}"), &item)
+                {
+                    return Err("review_stale".into());
+                }
+                Ok(if verified {
+                    json!({"state":"bound","sessionId":session})
+                } else {
+                    json!({"state":"pending","sessionId":session,"ticket":ticket})
+                })
+            }
             Cancel { ticket } => sidebar_chats::created(pool, &ticket, None, "").await,
         }
+    }
+
+    async fn refresh_sidebar_links(&self) -> Result<(), String> {
+        let inner = &self.inner;
+        let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
+        let links = sidebar_chats::links(pool).await?;
+        let changed = inner.owned().restore_links(links);
+        if changed {
+            inner.emit();
+        }
+        Ok(())
+    }
+
+    // Called under the registry lock, both after the enable dialog and just
+    // before invoking a start command. Neither an old ticket nor a changed
+    // provider selection can authorize a new grant.
+    async fn pending_item(
+        &self,
+        plugin: &str,
+        chat: &str,
+        ticket: &str,
+        activation: &str,
+    ) -> Result<(String, String), String> {
+        let inner = &self.inner;
+        let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
+        let (view,item):(String,String)=sqlx::query_as("SELECT view,item FROM plugin_pending p JOIN plugin_eligible_chats s ON s.id=p.session AND s.selection=p.selection
+            WHERE plugin=? AND ticket=? AND session=? AND activation=? AND expires>=unixepoch()")
+            .bind(plugin).bind(ticket).bind(chat).bind(activation).fetch_optional(pool).await.map_err(|e|e.to_string())?.ok_or("Invalid sidebar ticket")?;
+        if !inner
+            .visibility()
+            .visible(&format!("{plugin}/{view}"), &item)
+        {
+            return Err("Sidebar item locked".into());
+        }
+        inner.owned().claim(plugin, &view, &item)?;
+        inner.owned().check(plugin, &view, &item, ticket)?;
+        Ok((view, item))
+    }
+
+    pub(crate) async fn enable_pending(
+        &self,
+        plugin: &str,
+        chat: &str,
+        ticket: &str,
+        activation: &str,
+    ) -> Result<(), String> {
+        let _registry = self.inner.registry.lock().await;
+        self.pending_item(plugin, chat, ticket, activation).await?;
+        self.change_chat_enabled(plugin, chat, true, activation)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     pub(crate) async fn bind_item(
@@ -1467,25 +1534,21 @@ impl PluginManager {
         let _switch = inner.switches.lock().await;
         let pool = inner.pool.get().ok_or("Sidebar unavailable")?;
         let turn = inner.activation(plugin)?;
-        let (view,item):(String,String)=sqlx::query_as("SELECT view,item FROM plugin_links WHERE plugin=? AND ticket=? AND session=? AND verified=0 AND activation=? AND expires>=unixepoch()")
-            .bind(plugin).bind(ticket).bind(chat).bind(turn.to_string()).fetch_one(pool).await.map_err(|_|"Invalid sidebar ticket")?;
-        if !inner
-            .visibility()
-            .visible(&format!("{plugin}/{view}"), &item)
-        {
-            return Err("Sidebar item locked".into());
-        }
+        let (view, item) = self
+            .pending_item(plugin, chat, ticket, &turn.to_string())
+            .await?;
         if !inner.plugins().get(plugin).is_some_and(|p| {
-            p.sidebar_views().iter().any(|v| {
-                v["id"] == view
-                    && v["startChatCommand"] == action
-                    && args.len() == 2
-                    && args.get("bindChat") == Some(&Value::Bool(true))
-                    && args
-                        .get(v["itemArg"].as_str().unwrap_or("id"))
-                        .and_then(Value::as_str)
-                        == Some(&item)
-            })
+            !p.sidebar_views().iter().any(|v| v["listCommand"] == action)
+                && p.sidebar_views().iter().any(|v| {
+                    v["id"] == view
+                        && v["startChatCommand"] == action
+                        && args.len() == 2
+                        && args.get("bindChat") == Some(&Value::Bool(true))
+                        && args
+                            .get(v["itemArg"].as_str().unwrap_or("id"))
+                            .and_then(Value::as_str)
+                            == Some(&item)
+                })
         }) {
             return Err("Invalid sidebar start".into());
         }
@@ -1504,6 +1567,15 @@ impl PluginManager {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| e.to_string())?;
+        // A switch keeps the previous verified link intact through the RPC.
+        // Move it only in the transaction that verifies the new one.
+        if let Some((prior,selection,expires)) = sqlx::query_as::<_,(String,String,i64)>("SELECT prior,selection,expires FROM plugin_switches WHERE ticket=? AND activation=? AND session=?")
+            .bind(ticket).bind(turn.to_string()).bind(chat).fetch_optional(&mut *tx).await.map_err(|e|e.to_string())? {
+            sqlx::query("DELETE FROM plugin_switches WHERE ticket=?").bind(ticket).execute(&mut *tx).await.map_err(|e|e.to_string())?;
+            sqlx::query("UPDATE plugin_links SET ticket=?,session=?,activation=?,selection=?,expires=?,verified=0,created_here=0,archived_by=NULL WHERE ticket=?")
+                .bind(ticket).bind(chat).bind(turn.to_string()).bind(selection).bind(expires).bind(prior)
+                .execute(&mut *tx).await.map_err(|e|e.to_string())?;
+        }
         let changed=sqlx::query("UPDATE plugin_links SET verified=1 WHERE plugin=? AND ticket=? AND session=? AND activation=? AND expires>=unixepoch() AND verified=0 AND EXISTS(SELECT 1 FROM plugin_eligible_chats s WHERE s.id=plugin_links.session AND plugin_links.selection=s.selection)")
             .bind(plugin).bind(ticket).bind(chat).bind(turn.to_string()).execute(&mut *tx).await.map_err(|e|e.to_string())?;
         let held = authority.lock().await;
@@ -1515,9 +1587,7 @@ impl PluginManager {
         }
         tx.commit().await.map_err(|e| e.to_string())?;
         drop(held);
-        let links = sidebar_chats::links(pool).await?;
-        inner.owned().restore_links(links);
-        inner.emit();
+        self.refresh_sidebar_links().await?;
         Ok(result)
     }
 
@@ -1567,6 +1637,7 @@ impl PluginManager {
         .map_err(|e| e.to_string())?;
         *inner.visibility() = saved;
         result?;
+        inner.owned().invalidate(plugin);
         drop(registry);
         inner.emit();
         Ok(())
@@ -1908,7 +1979,17 @@ impl PluginManager {
             let mut result = inner
                 .invoke(&id, turn, invoked.kind, action, chat, params)
                 .await?;
-            if invoked.kind == COMMAND && inner.pool.get().is_some() {
+            if invoked.kind == COMMAND
+                && inner.pool.get().is_some()
+                && inner
+                    .plugins()
+                    .get(&key)
+                    .is_some_and(|p| p.sidebar_views().iter().any(|v| v["listCommand"] == action))
+            {
+                let _registry = inner.registry.lock().await;
+                self.refresh_sidebar_links()
+                    .await
+                    .map_err(PluginError::Failed)?;
                 inner
                     .record_sidebar(&key, turn, action, &mut result)
                     .map_err(PluginError::Failed)?;
@@ -2483,6 +2564,10 @@ impl Inner {
         } else {
             None
         };
+        let plugin_activity = guard
+            .as_ref()
+            .filter(|g| g.activity)
+            .map(|_| plugin.to_owned());
         let sealed = flag("sealed")?;
         let ephemeral = flag("ephemeral")?;
         let call = permit.call;
@@ -2492,6 +2577,7 @@ impl Inner {
             .reserve(plugin, chat, text, permit, guard, account)?;
         let turn = SentTurn {
             dispatch_id,
+            plugin_activity,
             text: text.to_string(),
             sealed,
             ephemeral,
@@ -3398,8 +3484,15 @@ impl Service for Served {
                     Some(_) => return Err(invalid("before is the id of a turn")),
                 };
                 let events = inner.chats.events(chat).await.map_err(failed)?;
-                return chat_feed::read_turns(&inner.feed, chat, &events, limit, before)
-                    .map_err(|unread| unread_error(unread, "turn"));
+                return chat_feed::read_turns(
+                    &inner.feed,
+                    &plugin.to_string(),
+                    chat,
+                    &events,
+                    limit,
+                    before,
+                )
+                .map_err(|unread| unread_error(unread, "turn"));
             }
             let events = inner.chats.events(chat).await.map_err(failed)?;
             if method == "chat.readMessage" {
@@ -3415,7 +3508,7 @@ impl Service for Served {
                 Some(Value::String(turn)) => Some(turn.as_str()),
                 Some(_) => return Err(invalid("turn is the id of a turn")),
             };
-            chat_feed::read_turn(&inner.feed, chat, &events, turn)
+            chat_feed::read_turn(&inner.feed, &plugin.to_string(), chat, &events, turn)
                 .map_err(|unread| unread_error(unread, "turn"))
         })
     }
@@ -4902,6 +4995,166 @@ for await (const line of createInterface({input:process.stdin})) {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn sidebar_review_without_legacy_file_is_local_and_non_mutating() {
+        use sidebar_chats::Request;
+        let host = hosted(|_| {}, &[]).await;
+        let manager = &host.manager;
+        let db = sidebar_chats::tests::fixture().await;
+        manager.attach_store(db.clone(), vec![]).unwrap();
+        let mut list = json!([{"id":"item","chatId":"ordinary"}]);
+        manager
+            .inner
+            .record_sidebar("echo", process(&host).turn, "seen", &mut list)
+            .unwrap();
+        assert_eq!(list, json!([{"id":"item"}]));
+        let begin = || Request::Begin {
+            plugin_id: "echo".into(),
+            view_id: "shelf".into(),
+            item_id: "item".into(),
+        };
+        let review = manager.sidebar_start(begin(), None).await.unwrap();
+        assert_eq!(review["state"], "review");
+        assert_eq!(review["title"], "Garden notes");
+        assert!(manager.snapshot().sidebar_owned_chats["echo"].is_empty());
+        assert!(manager.restore_chat("echo", "ordinary").await.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM plugin_links")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        sqlx::query("UPDATE sessions SET title='Renamed'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(manager.sidebar_start(begin(), Some(&review)).await.is_err());
+        let review = manager.sidebar_start(begin(), None).await.unwrap();
+        let listed = |chat: &str| {
+            let mut list = json!([{"id":"item","chatId":chat}]);
+            manager
+                .inner
+                .record_sidebar("echo", process(&host).turn, "seen", &mut list)
+                .unwrap();
+            list
+        };
+        listed("missing");
+        assert!(manager.sidebar_start(begin(), Some(&review)).await.is_err());
+        listed("ordinary");
+        assert!(manager.sidebar_start(begin(), Some(&review)).await.is_err());
+        let superseded = manager.sidebar_start(begin(), None).await.unwrap();
+        let review = manager.sidebar_start(begin(), None).await.unwrap();
+        assert!(manager
+            .sidebar_start(begin(), Some(&superseded))
+            .await
+            .is_err());
+        let target = manager.sidebar_start(begin(), Some(&review)).await.unwrap();
+        assert!(manager.sidebar_start(begin(), Some(&review)).await.is_err());
+        let ticket = target["ticket"].as_str().unwrap();
+        let activation = process(&host).turn.to_string();
+        sqlx::query("UPDATE sessions SET account_id='new'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(manager
+            .enable_pending("echo", "ordinary", ticket, &activation)
+            .await
+            .is_err());
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        let review = manager.sidebar_start(begin(), None).await.unwrap();
+        let target = manager.sidebar_start(begin(), Some(&review)).await.unwrap();
+        let ticket = target["ticket"].as_str().unwrap();
+        let args = || {
+            json!({"name":"item","bindChat":true})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        manager
+            .enable_pending("echo", "ordinary", ticket, &activation)
+            .await
+            .unwrap();
+        manager
+            .bind_item("echo", "args", "ordinary", args(), ticket)
+            .await
+            .unwrap();
+        assert_eq!(
+            manager.sidebar_start(begin(), None).await.unwrap()["state"],
+            "bound"
+        );
+        sqlx::query("INSERT INTO sessions(id,archived_at) VALUES('next','prior')")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(listed("next"), json!([{"id":"item"}]));
+        let review = manager.sidebar_start(begin(), None).await.unwrap();
+        assert_eq!(review["archived"], "prior");
+        let target = manager.sidebar_start(begin(), Some(&review)).await.unwrap();
+        let ticket = target["ticket"].as_str().unwrap();
+        assert!(manager
+            .bind_item("echo", "args", "next", args(), ticket)
+            .await
+            .is_err());
+        assert_eq!(
+            manager.snapshot().sidebar_links["echo/shelf"]["item"],
+            "ordinary"
+        );
+        manager
+            .enable_pending("echo", "next", ticket, &activation)
+            .await
+            .unwrap();
+        manager
+            .bind_item("echo", "args", "next", args(), ticket)
+            .await
+            .unwrap();
+        assert_eq!(
+            manager.snapshot().sidebar_links["echo/shelf"]["item"],
+            "next"
+        );
+        assert!(manager.restore_chat("echo", "next").await.unwrap());
+        assert_eq!(
+            manager
+                .sidebar_start(
+                    Request::Check {
+                        ticket: ticket.into()
+                    },
+                    None
+                )
+                .await
+                .unwrap()["state"],
+            "bound"
+        );
+        manager.set_enabled("echo", false).await.unwrap();
+        assert!(manager.sidebar_start(begin(), None).await.is_err());
+        assert!(manager.snapshot().sidebar_links.is_empty());
+        manager.set_enabled("echo", true).await.unwrap();
+        assert!(manager.sidebar_start(begin(), None).await.is_err());
+        assert_eq!(listed("next")[0]["chatId"], "next");
+        assert_eq!(
+            manager.sidebar_start(begin(), None).await.unwrap()["state"],
+            "bound"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM plugin_links WHERE verified AND NOT created_here"
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sessions WHERE archived_at IS NULL")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            2
+        );
+        manager.shutdown().await;
     }
 
     #[tokio::test]

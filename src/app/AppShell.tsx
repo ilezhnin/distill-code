@@ -1061,6 +1061,14 @@ function AppShellView({ children }: { children?: React.ReactNode }) {
             session.executionTarget.harnessId,
             undefined,
             {
+              ...(sent.pluginActivity
+                ? {
+                    userMessageMetadata: { pluginActivity: true },
+                    displayText: i18n.t("plugins:notifications.activity", {
+                      plugin: sent.pluginActivity,
+                    }),
+                  }
+                : {}),
               acpPromptMetadata: {
                 ...PLUGIN_TURN_PROMPT_METADATA,
                 flockPluginDispatchId: sent.dispatchId,

@@ -742,6 +742,13 @@ impl Inner {
         params: &mut Value,
         relayed: bool,
     ) -> bool {
+        if let Some(stamp) = params
+            .pointer_mut("/update/_meta/distill")
+            .and_then(Value::as_object_mut)
+        {
+            stamp.remove("pluginActivity");
+            stamp.remove("pluginAttempt");
+        }
         if relayed {
             return runtime.harness == "kimi-acp" && runtime.execution_profile.is_none();
         }
@@ -1130,13 +1137,26 @@ impl Inner {
                 .and_then(|content| content.get("text"))
                 .and_then(Value::as_str)
             {
-                if run.agent_text.chars().count() < SNIPPET_CHARS * 2 {
+                if run.plugin_activity.is_none()
+                    && run.agent_text.chars().count() < SNIPPET_CHARS * 2
+                {
                     run.agent_text.push_str(text);
                 }
             }
         }
         let mut distill =
             json!({ "messageId": run.message_id, "runId": run.run_id, "created": created });
+        if let Some(plugin) = &run.plugin_activity {
+            if matches!(
+                kind.as_str(),
+                "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk"
+            ) {
+                distill["pluginActivity"] = json!(plugin);
+            } else if kind == "session_info_update" {
+                // A bridge can echo the first prompt as its proposed title.
+                update.remove("title");
+            }
+        }
         if kind == "compaction_update" {
             // Our replay stamp must not turn an omitted metadata patch into
             // a replacement, or erase the distinction between omission/null.

@@ -601,6 +601,11 @@ impl ContextPacks {
             .ok_or("guard_stale")?;
         p.claimed = true;
         Ok(DispatchClaim {
+            activity: p
+                .guard
+                .as_ref()
+                .filter(|g| g.activity)
+                .map(|g| (p.plugin.clone(), g.attempt_id.clone())),
             packs: self,
             id: id.into(),
         })
@@ -608,6 +613,8 @@ impl ContextPacks {
 }
 
 pub(crate) struct DispatchClaim<'a> {
+    // Only the reserved dispatch can supply this identity and attempt.
+    pub(crate) activity: Option<(String, String)>,
     packs: &'a ContextPacks,
     id: String,
 }
@@ -752,12 +759,13 @@ mod tests {
             grant: Arc::downgrade(&grant),
         };
         let reserve = || {
-            let guard=serde_json::from_value(json!({"version":1,"revision":probe["revision"],"provider":account.provider,"account":account.account,"attemptId":"attempt"})).unwrap();
+            let guard=serde_json::from_value(json!({"version":1,"revision":probe["revision"],"provider":account.provider,"account":account.account,"attemptId":"attempt","activity":true})).unwrap();
             packs.reserve("p", "c", "same", permit(123), Some(guard), Some(&account))
         };
         let (id, mut reply) = reserve().unwrap();
         assert!(reserve().is_err());
         let claim = packs.claim(&id, "c", "same").unwrap();
+        assert_eq!(claim.activity, Some(("p".into(), "attempt".into())));
         assert!(packs.claim(&id, "c", "same").is_err());
         claim.validate(&account).unwrap();
         assert!(claim
@@ -782,6 +790,7 @@ mod tests {
             .reserve("p", "c", "same", permit(125), None, None)
             .unwrap();
         let legacy = packs.claim(&id, "c", "same").unwrap();
+        assert!(legacy.activity.is_none());
         legacy.validate(&account).unwrap();
         drop(grant);
         assert!(legacy.admit(&account, "run3").is_err());

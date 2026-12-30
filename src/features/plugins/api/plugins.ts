@@ -236,6 +236,7 @@ export interface SidebarVisibility {
 type SidebarStartRequest =
   | { op: "begin"; pluginId: string; viewId: string; itemId: string }
   | { op: "created"; ticket: string; sessionId: string }
+  | { op: "check"; ticket: string }
   | { op: "cancel"; ticket: string };
 export type SidebarStart =
   | { state: "create"; ticket: string }
@@ -350,6 +351,8 @@ export interface PluginNotification {
 
 /** A turn a plugin starts in a chat on its own account. */
 export interface PluginChatSend {
+  /** Host identity for a guarded background turn. Never forwarded to ACP. */
+  pluginActivity?: string | null;
   dispatchId: string;
   sessionId: string;
   text: string;
@@ -401,8 +404,10 @@ export function setPluginChatEnabled(
   pluginId: string,
   sessionId: string,
   enabled: boolean,
+  sidebarTicket?: string,
 ) {
   return invoke<void>("plugin_set_chat_enabled", {
+    sidebarTicket,
     pluginId,
     sessionId,
     enabled,

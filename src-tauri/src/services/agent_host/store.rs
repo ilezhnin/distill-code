@@ -622,6 +622,10 @@ fn last_text_run<'a>(events: impl Iterator<Item = &'a Value>) -> Option<String> 
 }
 
 fn piece_of(update: &Value) -> Piece {
+    // The activity row has no editable text or conversation snippet.
+    if update["_meta"]["distill"]["pluginActivity"].is_string() {
+        return Piece::Silent;
+    }
     let content = &update["content"];
     let is_text = content.get("type").and_then(Value::as_str) == Some("text");
     match update.get("sessionUpdate").and_then(Value::as_str) {

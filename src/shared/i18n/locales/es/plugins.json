@@ -87,6 +87,10 @@
       "title": "Envío de mensajes",
       "detail": "Solo en los chats donde lo activaste."
     },
+    "chatActivity": {
+      "title": "Turnos en segundo plano",
+      "detail": "En los chats que gestiona este plugin, muestra una etiqueta en lugar de la solicitud y la respuesta. Ambas se guardan en el historial y la respuesta no se lee en voz alta."
+    },
     "notify": {
       "title": "Notificaciones",
       "detail": "Muestra avisos breves en Flock."
@@ -190,6 +194,7 @@
     "actionFailed": "No se ejecutó"
   },
   "notifications": {
+    "activity": "Tarea en segundo plano de {{plugin}}",
     "sendFailed": "Un plugin no pudo enviar su mensaje.",
     "submitRefused": "Un mensaje que un plugin escribió por ti no se envió. Su texto sigue en el cuadro de mensaje."
   },
@@ -252,7 +257,12 @@
     "chatRequired": "Abre el chat de este elemento y activa {{name}} allí.",
     "overview": "Resumen",
     "noSettings": "Este elemento no tiene ajustes adicionales.",
-    "review": "Revisa el chat original antes de iniciar otro.",
+    "review": "Este chat no está disponible. Revisa el chat y sus permisos antes de volver a intentarlo.",
+    "cancelled": "Conexión al chat cancelada.",
+    "pending": "Se está creando un chat. Vuelve a intentarlo cuando termine o en 10 minutos.",
+    "stale": "El chat o el complemento cambió. Actualiza la lista y vuelve a intentarlo.",
+    "conflict": "Este chat está vinculado a otro elemento. Revisa el vínculo antes de volver a intentarlo.",
+    "locked": "Desbloquea el elemento antes de abrir su chat.",
     "recover": "Vuelve a intentarlo para usar el mismo chat.",
     "saveFailed": "No se pudieron guardar las preferencias de la barra lateral."
   },

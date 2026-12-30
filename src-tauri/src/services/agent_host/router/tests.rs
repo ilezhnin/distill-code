@@ -709,6 +709,7 @@ async fn owned_extension_stays_evidence_only_through_run_stamp_and_flush() {
 
 fn ids() -> TurnIds {
     TurnIds {
+        plugin_activity: None,
         run_id: "run-1".to_string(),
         message_id: "user-1".to_string(),
         assistant_message_id: "reply-1".to_string(),
@@ -1134,6 +1135,82 @@ fn the_transcript_goes_ahead_of_what_the_user_just_sent() {
         Inner::prompt_after(block, prompt),
         json!([{ "type": "text", "text": "history" }, { "type": "text", "text": "go on" }])
     );
+}
+
+#[tokio::test]
+async fn plugin_activity_survives_compaction_and_reopening() {
+    use crate::services::plugin_host::chat_feed::{read_turn, ChatFeed};
+    let dir = crate::test_support::TempRoot::new();
+    let path = dir.path().join("history.db");
+    let store = SessionStore::open(&path).await.unwrap();
+    dir.register(&store.pool);
+    store
+        .insert_session(&invented_store_session("c", "codex-acp"))
+        .await
+        .unwrap();
+    let mut turn = ids();
+    turn.plugin_activity = Some(("example".into(), "a1".into()));
+    let mut events = Inner::user_prompt_events(
+        "c",
+        &json!([{"type":"text","text":"request"}]),
+        &json!({}),
+        &turn,
+        "now",
+    );
+    let mut run = RunState::start(&turn);
+    for text in ["re", "ply"] {
+        let mut event = json!({"sessionId":"c","update":{"sessionUpdate":"agent_message_chunk",
+            "content":{"type":"text","text":text}}});
+        Inner::stamp_run_update(&mut event, &mut run, "now");
+        events.push(event);
+    }
+    let rows = store.append_events("c", &events).await.unwrap();
+    store.compact_events("c", rows[0]).await.unwrap();
+    store.pool.close().await;
+    let reopened = SessionStore::open(&path).await.unwrap();
+    dir.register(&reopened.pool);
+    let stored = reopened.list_events("c").await.unwrap();
+    assert!(stored
+        .iter()
+        .all(|event| event["update"]["_meta"]["distill"]["pluginActivity"] == "example"));
+    let read = read_turn(&ChatFeed::default(), "example", "c", &stored, None).unwrap();
+    assert_eq!(read["attemptId"], "a1");
+    assert_eq!(read["messages"][0]["text"], "request");
+    assert_eq!(read["messages"][1]["text"], "reply");
+    dir.close().await;
+}
+
+#[test]
+fn plugin_activity_is_host_owned_and_stamped_on_prompt_and_stream() {
+    for activity in [false, true] {
+        let mut turn = ids();
+        if activity {
+            turn.plugin_activity = Some(("example".into(), "a1".into()));
+        }
+        let forged = json!({"distill":{"pluginActivity":"fake", "pluginAttempt":"other"}});
+        let prompt = json!([{"type":"text","text":"[companions:internal=council]"}]);
+        let events = Inner::user_prompt_events("s", &prompt, &forged, &turn, "now");
+        let stamp = &events[0]["update"]["_meta"]["distill"];
+        assert_eq!(
+            stamp["pluginActivity"].as_str(),
+            activity.then_some("example")
+        );
+        assert_eq!(stamp["pluginAttempt"].as_str(), activity.then_some("a1"));
+        assert_eq!(events[0]["update"]["content"], prompt[0]);
+        let mut run = RunState::start(&turn);
+        for kind in ["agent_thought_chunk", "agent_message_chunk"] {
+            let mut event = json!({"update":{"sessionUpdate":kind, "_meta":forged,
+                "content":{"type":"text","text":"reply"}}});
+            Inner::stamp_run_update(&mut event, &mut run, "now");
+            assert_eq!(
+                event["update"]["_meta"]["distill"]["pluginActivity"],
+                stamp["pluginActivity"]
+            );
+            assert_eq!(event["update"]["content"]["text"], "reply");
+        }
+        assert!(run.saw_agent_message);
+        assert_eq!(run.agent_text.is_empty(), activity);
+    }
 }
 
 #[test]
@@ -4862,7 +4939,7 @@ async fn audit_native_21_control() {
     ));
     let events = store.list_carryover_events(chat).await.unwrap();
     assert_eq!(events, [first, reply, last]);
-    let page = read_turns(&ChatFeed::default(), chat, &events, 10, None).unwrap();
+    let page = read_turns(&ChatFeed::default(), "reader", chat, &events, 10, None).unwrap();
     assert_eq!(page["turns"][0]["messages"][0]["text"], "first");
     assert_eq!(page["turns"][0]["messages"][1]["text"], "second");
     assert_eq!(page["turns"][1]["messages"][0]["text"], "third");

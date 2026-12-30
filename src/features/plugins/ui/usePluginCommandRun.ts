@@ -11,6 +11,7 @@ import {
   initialValues,
   type FormValues,
 } from "../lib/commandForm";
+import { usePluginSidebarViewStore } from "../stores/pluginSidebarViewStore";
 import {
   usePluginStore,
   type PluginCommandOutcome,
@@ -93,6 +94,20 @@ export function usePluginCommandRun({
     });
     setRun({ state: "done", outcome });
     if (outcome.ok) {
+      // A manual binding changes the preferred chat even with the preview
+      // already mounted. Only the host-filtered list may update that preview.
+      const current = usePluginStore
+        .getState()
+        .plugins.find(
+          (p) =>
+            p.id === plugin.id &&
+            p.activationId === plugin.activationId &&
+            p.status === "enabled",
+        );
+      for (const view of current?.contributions.sidebarViews ?? []) {
+        if (view.startChatCommand === command.id && sessionId)
+          void usePluginSidebarViewStore.getState().load(plugin.id, view);
+      }
       if (seed)
         setEdits((current) =>
           Object.fromEntries(

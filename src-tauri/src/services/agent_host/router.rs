@@ -338,6 +338,8 @@ type ReplyTo = mpsc::UnboundedSender<String>;
 /// `run_id` the turn.
 #[derive(Clone)]
 struct TurnIds {
+    /// Host-verified plugin and attempt. Never read from prompt metadata.
+    plugin_activity: Option<(String, String)>,
     run_id: String,
     message_id: String,
     assistant_message_id: String,
@@ -407,6 +409,7 @@ fn check_owned_deadline(deadline: Option<tokio::time::Instant>) -> Result<(), Va
 impl TurnIds {
     fn new() -> Self {
         Self {
+            plugin_activity: None,
             run_id: uuid::Uuid::new_v4().to_string(),
             message_id: uuid::Uuid::new_v4().to_string(),
             assistant_message_id: uuid::Uuid::new_v4().to_string(),
@@ -441,6 +444,7 @@ impl TurnIds {
 }
 
 struct RunState {
+    plugin_activity: Option<String>,
     run_id: String,
     message_id: String,
     assistant_message_id: String,
@@ -466,6 +470,10 @@ struct RunState {
 impl RunState {
     fn start(ids: &TurnIds) -> Self {
         Self {
+            plugin_activity: ids
+                .plugin_activity
+                .as_ref()
+                .map(|(plugin, _)| plugin.clone()),
             run_id: ids.run_id.clone(),
             message_id: ids.message_id.clone(),
             assistant_message_id: ids.assistant_message_id.clone(),

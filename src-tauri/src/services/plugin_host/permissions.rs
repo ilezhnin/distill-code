@@ -568,6 +568,14 @@ impl Authority {
             if !self.api.includes(ApiVersion(1, 5)) {
                 return Err(Refusal::ApiVersion);
             }
+            if method == "chat.send"
+                && params
+                    .get("guard")
+                    .is_some_and(|guard| guard["activity"] == true)
+                && !self.granted.contains(&Permission::ChatActivity)
+            {
+                return Err(Refusal::PermissionDenied);
+            }
             if !self.granted.contains(&Permission::ChatHistory) {
                 return Err(Refusal::PermissionDenied);
             }
@@ -849,8 +857,37 @@ mod tests {
     }
 
     #[test]
+    fn plugin_activity_requires_separate_approval_and_a_guarded_chat() {
+        let send = |rights: &Authority, pipe: &Pipe, activity: bool| {
+            done(
+                rights,
+                pipe,
+                "chat.send",
+                json!({"chat":"c1","guard":{"activity":activity}}),
+            )
+        };
+        for missing in [
+            Permission::ChatSend,
+            Permission::ChatHistory,
+            Permission::ChatActivity,
+        ] {
+            let mut grants = all();
+            grants.remove(&missing);
+            let (rights, pipe) = served(NEWEST, &grants);
+            assert_eq!(send(&rights, &pipe, true), Err(Refusal::PermissionDenied));
+            if missing == Permission::ChatActivity {
+                send(&rights, &pipe, false).unwrap();
+            }
+        }
+        let (mut rights, pipe) = served(NEWEST, &all());
+        send(&rights, &pipe, true).unwrap();
+        rights.disable_chat("c1");
+        assert_eq!(send(&rights, &pipe, true), Err(Refusal::ChatNotEnabled));
+    }
+
+    #[test]
     fn each_permission_opens_its_own_methods_only() {
-        let opened: [(Permission, &[&str]); 13] = [
+        let opened: [(Permission, &[&str]); 14] = [
             (Permission::Ui, &["command.invoke", "ui.setState"]),
             (
                 Permission::ChatEvents,
@@ -877,6 +914,7 @@ mod tests {
                 ],
             ),
             (Permission::ChatSend, &["chat.send", "chat.sendGuard"]),
+            (Permission::ChatActivity, &[]),
             (Permission::DecorationRender, &["decoration.resolve"]),
             (Permission::DecorationCompletion, &[]),
             (Permission::Notify, &["notify.show"]),

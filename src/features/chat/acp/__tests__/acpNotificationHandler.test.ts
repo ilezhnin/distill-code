@@ -352,6 +352,91 @@ describe("acpNotificationHandler", () => {
     useChatStore.getState().setSessionLoading("paged", false);
   });
 
+  it("keeps plugin activity out of streaming and paged text while identical ordinary messages survive", async () => {
+    const sessionId = "activity";
+    const exchange = (activity: boolean) => {
+      const id = activity ? "job" : "regular";
+      const distill = {
+        messageId: id,
+        assistantMessageId: `${id}-reply`,
+        runId: id,
+        ...(activity ? { pluginActivity: "example" } : {}),
+      };
+      return (["user_message_chunk", "agent_message_chunk"] as const).map(
+        (sessionUpdate) => ({
+          sessionId,
+          update: {
+            sessionUpdate,
+            content: {
+              type: "text" as const,
+              text:
+                sessionUpdate === "user_message_chunk"
+                  ? "[companions:internal=sleep]"
+                  : "[companions:internal=council]",
+            },
+            _meta: { distill },
+          },
+        }),
+      );
+    };
+    const events = [...exchange(true), ...exchange(false)];
+    const messages = await parseHistoryPage(sessionId, events, 42);
+    const content = JSON.stringify(messages.map((message) => message.content));
+    expect(content.match(/internal=sleep/g)).toHaveLength(1);
+    expect(content.match(/internal=council/g)).toHaveLength(1);
+    expect(content).toContain("example");
+    expect(messages.map((m) => m.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+    ]);
+    for (const event of exchange(true)) await handleSessionNotification(event);
+    flushBufferedStreamingUpdatesForSession(sessionId);
+    expect(
+      useChatStore.getState().messagesBySession[sessionId] ?? [],
+    ).toHaveLength(0);
+    for (const event of exchange(false)) await handleSessionNotification(event);
+    flushBufferedStreamingUpdatesForSession(sessionId);
+    expect(
+      JSON.stringify(useChatStore.getState().messagesBySession[sessionId]),
+    ).toContain("internal=council");
+  });
+
+  it("accepts cold history containing only a background job and its repeated prompt blocks", async () => {
+    const sessionId = "only-activity";
+    markSessionReplayLoading(sessionId);
+    const distill = {
+      runId: "job",
+      messageId: "job",
+      pluginActivity: "example",
+    };
+    for (const text of ["instructions", "request"]) {
+      await handleSessionNotification({
+        sessionId,
+        update: {
+          sessionUpdate: "user_message_chunk",
+          content: { type: "text", text },
+          _meta: { distill },
+        },
+      });
+    }
+    await handleSessionNotification({
+      sessionId,
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "result" },
+        _meta: { distill: { ...distill, assistantMessageId: "reply" } },
+      },
+    });
+    const result = replaceMessagesFromSessionReplay(sessionId, {
+      historyExpectation: "nonempty",
+    });
+    expect(result).toMatchObject({
+      status: "replaced",
+      messages: [{ id: "job", role: "system" }],
+    });
+  });
+
   it("parses an older page without replacing the active replay buffer or session state", async () => {
     const event = {
       sessionId: "paged",

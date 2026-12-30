@@ -226,7 +226,13 @@ impl Inner {
             let Some((route, bridge_session_id, generation)) = runtime.route() else {
                 return Ok(queued());
             };
+            // Keep operator input in the queue for a conversational turn.
+            // A structured background reply cannot also answer a steer.
             if runtime.execution_profile.is_some()
+                || runtime
+                    .run
+                    .as_ref()
+                    .is_some_and(|run| run.plugin_activity.is_some())
                 || !admit_native_steer(&mut runtime.native_steers, &run_id)
             {
                 return Ok(queued());

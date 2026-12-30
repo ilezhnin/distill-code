@@ -433,11 +433,17 @@ export async function dispatchPrompt(
         );
       assertGoalDispatch(sessionId, acpPromptMetadata?.flockGoalId);
       preparedExecutor?.assertCurrent();
-      const userMessage = createUserMessage(
-        displayText ?? text,
-        buildMessageAttachments(attachments),
-        chips,
-      );
+      const pluginActivity =
+        acpPromptMetadata?.flockPluginTurn === true &&
+        userMessageMetadata?.pluginActivity === true &&
+        displayText !== undefined;
+      const userMessage = pluginActivity
+        ? createSystemNotificationMessage(displayText)
+        : createUserMessage(
+            displayText ?? text,
+            buildMessageAttachments(attachments),
+            chips,
+          );
       userMessage.id = userMessageId;
       if (persona) {
         userMessage.metadata = {
@@ -456,6 +462,7 @@ export async function dispatchPrompt(
         useConductorGraphStore.getState().nodesById[sessionId]?.role;
       if (
         (graphRole === "orchestrator" || graphRole === "worker") &&
+        !pluginActivity &&
         !userMessage.metadata?.origin
       ) {
         userMessage.metadata = {
@@ -484,7 +491,7 @@ export async function dispatchPrompt(
       const sessionStore = useChatSessionStore.getState();
       const session = sessionStore.getSession(sessionId);
       messageCountBeforePrompt = session?.messageCount;
-      if (session && isDefaultChatTitle(session.title)) {
+      if (!pluginActivity && session && isDefaultChatTitle(session.title)) {
         const title = getSessionTitleFromDraft(turn?.task ?? text, attachments);
         sessionStore.patchSession(sessionId, {
           title,
@@ -496,7 +503,11 @@ export async function dispatchPrompt(
           updatedAt: new Date().toISOString(),
         });
       }
-      sessionStore.updateSessionSubtitleFromText(sessionId, turn?.task ?? text);
+      if (!pluginActivity)
+        sessionStore.updateSessionSubtitleFromText(
+          sessionId,
+          turn?.task ?? text,
+        );
       onUserMessageCommitted?.();
       sessionStore.markWorkspaceUsedByAgent(sessionId);
       setChatState(sessionId, "streaming");
@@ -623,7 +634,9 @@ export async function dispatchPrompt(
     // Armed Ultracode sessions opt every ordinary turn in through the SDK's
     // per-turn keyword trigger; the transcript keeps the user's own text
     // (displayText precedent) while the wire prompt carries the opt-in.
+    // A plugin dispatch is reserved against the exact prompt text.
     const promptWithUltracode =
+      acpPromptMetadata?.flockPluginTurn !== true &&
       !activeNativeCommand &&
       sessionAtSend?.ultracodeArmed &&
       supportsUltracode(

@@ -1015,12 +1015,23 @@ function appendToolResultImages(
   });
 }
 
+// Only the host can stamp replies to an admitted plugin job. Preserve tools,
+// usage, failures and run lifecycle even when the reply text is private.
+function isPluginActivityReply(update: SessionUpdate): boolean {
+  return (
+    (update.sessionUpdate === "agent_message_chunk" ||
+      update.sessionUpdate === "agent_thought_chunk") &&
+    typeof hostMeta(update)?.pluginActivity === "string"
+  );
+}
+
 async function handleReplay(
   sessionId: string,
   update: SessionUpdate,
   sourceSessionId = sessionId,
 ): Promise<void> {
   if (handleSessionEvent(sessionId, update, true)) return;
+  if (isPluginActivityReply(update)) return;
   switch (update.sessionUpdate) {
     case "agent_message_chunk": {
       handleReplayAssistantBoundary(sessionId, update);
@@ -1078,6 +1089,20 @@ async function handleReplay(
         metadata?.delivery === "steer" &&
         isRepeatedReplaySteerBlock(sessionId, messageId, update.content)
       ) {
+        break;
+      }
+      const plugin = hostMeta(update)?.pluginActivity;
+      if (typeof plugin === "string") {
+        const buffer = ensureReplayBuffer(sessionId);
+        if (!getBufferedMessage(sessionId, messageId)) {
+          const activity = createSystemNotificationMessage(
+            i18n.t("plugins:notifications.activity", { plugin }),
+          );
+          activity.metadata = { ...activity.metadata, pluginActivity: true };
+          activity.id = messageId;
+          activity.created = getReplayCreated(update) ?? activity.created;
+          buffer.push(activity);
+        }
         break;
       }
       handleReplayUserMessageChunk(
@@ -1278,6 +1303,7 @@ async function handleLive(
   update: SessionUpdate,
 ): Promise<void> {
   if (handleSessionEvent(sessionId, update, false)) return;
+  if (isPluginActivityReply(update)) return;
   const store = useChatStore.getState();
 
   switch (update.sessionUpdate) {

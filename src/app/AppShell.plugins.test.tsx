@@ -633,6 +633,7 @@ describe("AppShell plugin notices and plugin turns", () => {
       "sample-plugin",
       "created-session",
       true,
+      "ticket",
     );
     expect(invokePluginAction).toHaveBeenCalledWith({
       pluginId: "sample-plugin",
@@ -767,6 +768,22 @@ describe("AppShell plugin notices and plugin turns", () => {
       },
     );
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("displays the background activity while forwarding its exact prompt", async () => {
+    await renderShell();
+    const text = "[companions:internal=sleep]";
+    await chatSend({
+      dispatchId: "10000000-0000-4000-8000-000000000001",
+      sessionId: "session-1",
+      text,
+      pluginActivity: "example",
+    });
+    const call = mockSendPromptInBackground.mock.calls[0];
+    expect(call[1]).toBe(text);
+    expect(call[4].userMessageMetadata).toEqual({ pluginActivity: true });
+    expect(call[4].displayText).toContain("example");
+    expect(call[4].displayText).not.toContain(text);
   });
 
   describe("plugin sends after restart", () => {

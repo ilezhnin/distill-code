@@ -1,4 +1,4 @@
-//! Sidebar links are host creation receipts. Only the trusted start flow can promote one.
+//! Only a trusted start promotes a link. Reconnection never proves creation.
 use super::registry::Registry;
 use super::types::PluginId;
 use serde::{de::DeserializeOwned, Serialize};
@@ -32,9 +32,11 @@ pub(super) fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {
 type Chats = BTreeSet<String>;
 #[derive(Default)]
 pub(super) struct SidebarChats {
-    legacy: BTreeMap<String, Chats>,
     links: BTreeMap<String, Chats>,
     by_item: BTreeMap<String, BTreeMap<String, String>>,
+    // A refresh that changes a claim or a lock invalidates the open dialog
+    // and the permission request, even if the claim later changes back.
+    requests: BTreeMap<(String, String, String), String>,
     listed: BTreeMap<(String, String), BTreeMap<String, Option<String>>>,
 }
 
@@ -54,6 +56,9 @@ pub(crate) enum Request {
     Created {
         ticket: String,
         session_id: String,
+    },
+    Check {
+        ticket: String,
     },
     Cancel {
         ticket: String,
@@ -80,12 +85,8 @@ fn opaque(v: &Value) -> Result<String, String> {
 }
 
 impl SidebarChats {
-    pub fn open(folder: &Path) -> Result<Self, String> {
-        Ok(Self {
-            legacy: read(&folder.join("sidebar-chats.json"))?,
-            ..Self::default()
-        })
-    }
+    // The old sidebar-chats.json contains only untrusted claims. Never read it
+    // as evidence for or against an operator-approved reconnection.
     pub fn get(&self, plugin: &str) -> Chats {
         self.links.get(plugin).cloned().unwrap_or_default()
     }
@@ -97,10 +98,29 @@ impl SidebarChats {
     }
     pub fn reset(&mut self, plugin: &str) {
         self.listed.retain(|(id, _), _| id != plugin);
+        self.invalidate(plugin);
+    }
+    pub fn invalidate(&mut self, plugin: &str) {
+        self.requests.retain(|(id, _, _), _| id != plugin);
+    }
+    pub fn remember(&mut self, plugin: &str, view: &str, item: &str, ticket: &str) {
+        self.requests
+            .insert((plugin.into(), view.into(), item.into()), ticket.into());
+    }
+    pub fn check(&self, plugin: &str, view: &str, item: &str, ticket: &str) -> Result<(), String> {
+        if self
+            .requests
+            .get(&(plugin.into(), view.into(), item.into()))
+            .is_some_and(|t| t == ticket)
+        {
+            Ok(())
+        } else {
+            Err("review_stale".into())
+        }
     }
     pub fn list(&mut self, plugin: &str, view: &str, result: &mut Value) -> Result<(), String> {
         let key = (plugin.into(), view.into());
-        self.listed.remove(&key);
+        let previous = self.listed.remove(&key);
         let list = if result.is_array() {
             result
         } else {
@@ -130,17 +150,25 @@ impl SidebarChats {
                 if !chats.insert(chat.clone()) {
                     return Err("Duplicate sidebar chat".into());
                 }
-                if verified.is_some_and(|s| s != &chat) {
-                    return Err("Conflicting sidebar chat".into());
-                }
+                // A changed claim needs review. Do not project either chat
+                // into item commands until the operator resolves the conflict.
                 row.as_object_mut()
                     .ok_or("Invalid sidebar item")?
                     .remove("chatId");
             }
-            if let Some(chat) = verified {
+            if let Some(chat) =
+                verified.filter(|current| items[&id].as_ref().is_none_or(|s| s == *current))
+            {
                 row["chatId"] = json!(chat);
             }
         }
+        self.requests.retain(|(p, v, id), _| {
+            p != plugin
+                || v != view
+                || items.get(id).is_some_and(|claim| {
+                    previous.as_ref().and_then(|rows| rows.get(id)) == Some(claim)
+                })
+        });
         self.listed.insert(key, items);
         Ok(())
     }
@@ -151,11 +179,6 @@ impl SidebarChats {
             .cloned()
             .ok_or("Refresh the sidebar first".into())
     }
-    pub fn legacy(&self, plugin: &str, chat: &str) -> bool {
-        self.legacy
-            .get(plugin)
-            .is_some_and(|ids| ids.contains(chat))
-    }
     pub fn publish(&self, plugin: &str, to: &mut BTreeMap<String, BTreeMap<String, String>>) {
         for (key, map) in &self.by_item {
             if key.starts_with(&format!("{plugin}/")) {
@@ -163,9 +186,9 @@ impl SidebarChats {
             }
         }
     }
-    pub fn restore_links(&mut self, rows: Vec<(String, String, String, String)>) {
+    pub fn restore_links(&mut self, rows: Vec<(String, String, String, String)>) -> bool {
+        let before = std::mem::take(&mut self.by_item);
         self.links.clear();
-        self.by_item.clear();
         for (plugin, chat, view, item) in rows {
             self.by_item
                 .entry(format!("{plugin}/{view}"))
@@ -173,6 +196,7 @@ impl SidebarChats {
                 .insert(item, chat.clone());
             self.links.entry(plugin).or_default().insert(chat);
         }
+        before != self.by_item
     }
 }
 
@@ -193,6 +217,16 @@ pub(crate) async fn initialize(pool: &SqlitePool) -> Result<(), String> {
                 archived_by TEXT, expires INTEGER NOT NULL,
                 PRIMARY KEY(plugin,view,item)
             );
+            CREATE TABLE IF NOT EXISTS plugin_switches (
+                prior TEXT PRIMARY KEY REFERENCES plugin_links(ticket) ON DELETE CASCADE,
+                ticket TEXT NOT NULL UNIQUE, session TEXT NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+                activation TEXT NOT NULL, selection TEXT NOT NULL, expires INTEGER NOT NULL
+            );
+            CREATE VIEW IF NOT EXISTS plugin_pending AS
+                SELECT plugin,view,item,ticket,session,activation,selection,expires FROM plugin_links WHERE verified=0
+                UNION ALL
+                SELECT l.plugin,l.view,l.item,r.ticket,r.session,r.activation,r.selection,r.expires
+                FROM plugin_switches r JOIN plugin_links l ON l.ticket=r.prior;
             CREATE TABLE IF NOT EXISTS plugin_inserts (
                 ticket TEXT NOT NULL, session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
                 harness TEXT NOT NULL, account TEXT, PRIMARY KEY(ticket,session)
@@ -231,6 +265,21 @@ pub(super) async fn links(
         .fetch_all(pool).await.map_err(failure)
 }
 
+// Empty reservations cannot have an owner after process restart. Attached
+// pending chats, including failed starts, must survive and be reused.
+pub(super) async fn restart(pool: &SqlitePool) -> Result<(), String> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(failure)?;
+    sqlx::query(
+        "DELETE FROM plugin_inserts; DELETE FROM plugin_switches;
+        DELETE FROM plugin_links WHERE session IS NULL AND verified=0;
+        UPDATE plugin_links SET expires=0 WHERE verified=0",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(failure)?;
+    tx.commit().await.map_err(failure)
+}
+
 pub(super) async fn begin(
     pool: &SqlitePool,
     plugin: &str,
@@ -238,44 +287,33 @@ pub(super) async fn begin(
     item: &str,
     activation: &str,
     claim: Option<String>,
-    reviewed: bool,
+    review: Option<&Value>,
 ) -> Result<Value, String> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(failure)?;
+    sqlx::query("DELETE FROM plugin_links WHERE plugin=? AND activation<>? AND session IS NULL AND verified=0")
+        .bind(plugin).bind(activation).execute(&mut *tx).await.map_err(failure)?;
+    sqlx::query("DELETE FROM plugin_switches WHERE expires<unixepoch();
+        DELETE FROM plugin_links WHERE verified=0 AND session IS NULL AND expires<unixepoch();
+        DELETE FROM plugin_inserts WHERE ticket NOT IN (SELECT ticket FROM plugin_links WHERE session IS NULL)")
+        .execute(&mut *tx).await.map_err(failure)?;
     let row = sqlx::query(
-        "SELECT session,verified,selection FROM plugin_links WHERE plugin=? AND view=? AND item=?",
+        "SELECT session,verified,created_here,selection,ticket,(SELECT ticket FROM plugin_switches WHERE prior=l.ticket) AS switching FROM plugin_links l WHERE plugin=? AND view=? AND item=?",
     )
-    .bind(plugin)
-    .bind(view)
-    .bind(item)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(failure)?;
+    .bind(plugin).bind(view).bind(item)
+    .fetch_optional(&mut *tx).await.map_err(failure)?;
     let ticket = uuid::Uuid::new_v4().to_string();
-    let response = if let Some(row) = row {
-        let chat = row
-            .get::<Option<String>, _>("session")
-            .ok_or("start_pending")?;
-        if claim.is_some_and(|id| id != chat) {
-            return Err("review_required".into());
-        }
-        let selection: String =
-            sqlx::query_scalar("SELECT selection FROM plugin_eligible_chats s WHERE s.id=?")
-                .bind(&chat)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(failure)?
-                .ok_or("review_required")?;
-        if row.get::<bool, _>("verified") {
-            json!({"state":"bound","sessionId":chat})
-        } else {
-            if row.get::<Option<String>, _>("selection").as_ref() != Some(&selection) {
-                return Err("review_required".into());
-            }
-            sqlx::query("UPDATE plugin_links SET ticket=?,activation=?,expires=unixepoch()+600 WHERE session=?")
-                .bind(&ticket).bind(activation).bind(&chat).execute(&mut *tx).await.map_err(failure)?;
-            json!({"state":"pending","ticket":ticket,"sessionId":chat})
-        }
-    } else {
+    let previous = row
+        .as_ref()
+        .and_then(|r| r.get::<Option<String>, _>("session"));
+    let prior = row.as_ref().map(|r| r.get::<String, _>("ticket"));
+    let switching = row
+        .as_ref()
+        .and_then(|r| r.get::<Option<String>, _>("switching"));
+    let verified = row.as_ref().is_some_and(|r| r.get::<bool, _>("verified"));
+    if row.is_some() && previous.is_none() {
+        return Err("start_pending".into());
+    }
+    if row.is_none() {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_links WHERE plugin=?")
             .bind(plugin)
             .fetch_one(&mut *tx)
@@ -284,25 +322,127 @@ pub(super) async fn begin(
         if count >= 2048 {
             return Err("Sidebar link limit reached".into());
         }
-        if let Some(chat) = claim {
-            let selection:String=sqlx::query_scalar("SELECT selection FROM plugin_eligible_chats s WHERE s.id=? AND NOT EXISTS(SELECT 1 FROM plugin_links WHERE session=s.id)")
-                .bind(&chat).fetch_optional(&mut *tx).await.map_err(failure)?.ok_or("review_required")?;
-            if !reviewed {
-                return Err("review_required".into());
-            }
-            // The operator may reconnect an older link. It has no creation receipt
-            // and will never participate in automatic archive transitions.
-            sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,session,selection,created_here,expires) VALUES(?,?,?,?,?,?,?,0,unixepoch()+600)")
-                .bind(plugin).bind(view).bind(item).bind(&ticket).bind(activation).bind(&chat).bind(selection).execute(&mut *tx).await.map_err(failure)?;
-            json!({"state":"pending","sessionId":chat,"ticket":ticket})
-        } else {
-            if reviewed {
-                return Err("review_required".into());
-            }
-            sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,expires) VALUES(?,?,?,?,?,unixepoch()+600)")
-                .bind(plugin).bind(view).bind(item).bind(&ticket).bind(activation).execute(&mut *tx).await.map_err(failure)?;
-            json!({"state":"create","ticket":ticket})
+    }
+    let mut target = claim.as_ref().or(previous.as_ref());
+    let mut missing = false;
+    let mut reconnect_previous = false;
+    if let Some(chat) = target {
+        missing =
+            !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?)")
+                .bind(chat)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(failure)?;
+        if missing && previous.is_some() {
+            // A replacement may have been created but its binding interrupted.
+            // Never replace an existing verified link with a missing claim.
+            reconnect_previous = verified;
+            target = previous.as_ref();
+            missing = false;
         }
+    }
+    let mut proposal = json!({"state":"review","plugin":plugin,"view":view,"item":item,
+        "activation":activation,"claim":claim,"prior":prior,"switching":switching,"previous":previous,"verified":verified});
+    let response = if let Some(chat) = target.filter(|_| !missing) {
+        // Refuse foreign links before loading any display metadata.
+        let taken: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM plugin_links WHERE session=? AND ticket IS NOT ?)
+            OR EXISTS(SELECT 1 FROM plugin_switches WHERE session=? AND prior IS NOT ?)",
+        )
+        .bind(chat)
+        .bind(&prior)
+        .bind(chat)
+        .bind(&prior)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(failure)?;
+        if taken {
+            return Err("link_conflict".into());
+        }
+        let identity = sqlx::query(
+            "SELECT e.selection, s.title, s.created_at, s.updated_at, s.archived_at
+            FROM plugin_eligible_chats e JOIN sessions s ON s.id=e.id WHERE e.id=?",
+        )
+        .bind(chat)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(failure)?
+        .ok_or("review_required")?;
+        let selection: String = identity.get("selection");
+        let same = previous.as_ref() == Some(chat);
+        if same && verified && !reconnect_previous {
+            if switching.is_some() {
+                sqlx::query("DELETE FROM plugin_switches WHERE prior=?")
+                    .bind(&prior)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(failure)?;
+            }
+            if review.is_some() {
+                return Err("review_stale".into());
+            }
+            json!({"state":"bound","sessionId":chat})
+        } else {
+            let resume = same
+                && row
+                    .as_ref()
+                    .is_some_and(|r| r.get::<bool, _>("created_here"))
+                && row
+                    .as_ref()
+                    .and_then(|r| r.get::<Option<String>, _>("selection"))
+                    .as_ref()
+                    == Some(&selection);
+            if !resume {
+                proposal["sessionId"] = json!(chat);
+                proposal["selection"] = json!(selection);
+                proposal["title"] = json!(identity.get::<Option<String>, _>("title"));
+                proposal["created"] = json!(identity.get::<String, _>("created_at"));
+                proposal["updated"] = json!(identity.get::<String, _>("updated_at"));
+                proposal["archived"] = json!(identity.get::<Option<String>, _>("archived_at"));
+                if review.is_none() {
+                    return Ok(proposal);
+                }
+                if review != Some(&proposal) {
+                    return Err("review_stale".into());
+                }
+            } else if review.is_some() {
+                return Err("review_stale".into());
+            }
+            if let Some(prior) = &prior {
+                sqlx::query("DELETE FROM plugin_switches WHERE prior=?")
+                    .bind(prior)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(failure)?;
+                if same && !verified {
+                    sqlx::query("UPDATE plugin_links SET ticket=?,activation=?,selection=?,created_here=?,expires=unixepoch()+600 WHERE ticket=?")
+                        .bind(&ticket).bind(activation).bind(selection).bind(resume).bind(prior).execute(&mut *tx).await.map_err(failure)?;
+                } else {
+                    // Keep the old receipt and privacy filters until binding succeeds.
+                    sqlx::query("INSERT INTO plugin_switches(prior,ticket,session,activation,selection,expires) VALUES(?,?,?,?,?,unixepoch()+600)")
+                        .bind(prior).bind(&ticket).bind(chat).bind(activation).bind(selection).execute(&mut *tx).await.map_err(failure)?;
+                }
+            } else {
+                sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,session,selection,created_here,expires) VALUES(?,?,?,?,?,?,?,0,unixepoch()+600)")
+                    .bind(plugin).bind(view).bind(item).bind(&ticket).bind(activation).bind(chat).bind(selection).execute(&mut *tx).await.map_err(failure)?;
+            }
+            json!({"state":"pending","sessionId":chat,"ticket":ticket})
+        }
+    } else {
+        if missing {
+            proposal["state"] = json!("replace");
+            if review.is_none() {
+                return Ok(proposal);
+            }
+            if review != Some(&proposal) {
+                return Err("review_stale".into());
+            }
+        } else if review.is_some() {
+            return Err("review_stale".into());
+        }
+        sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,expires) VALUES(?,?,?,?,?,unixepoch()+600)")
+            .bind(plugin).bind(view).bind(item).bind(&ticket).bind(activation).execute(&mut *tx).await.map_err(failure)?;
+        json!({"state":"create","ticket":ticket})
     };
     tx.commit().await.map_err(failure)?;
     Ok(response)
@@ -317,15 +457,20 @@ pub(super) async fn created(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(failure)?;
     let response = if let Some(chat) = chat {
         let result=sqlx::query("UPDATE plugin_links SET session=?,selection=COALESCE(selection,(SELECT json_array(harness,account_id) FROM sessions WHERE id=?)) WHERE ticket=? AND activation=? AND verified=0 AND expires>=unixepoch() AND
-            (session=? OR (session IS NULL AND EXISTS(SELECT 1 FROM plugin_inserts i JOIN plugin_eligible_chats s ON s.id=i.session
+            NOT EXISTS(SELECT 1 FROM plugin_switches WHERE session=?) AND (session=? OR (session IS NULL AND EXISTS(SELECT 1 FROM plugin_inserts i JOIN plugin_eligible_chats s ON s.id=i.session
              WHERE i.ticket=? AND i.session=? AND s.harness=i.harness AND s.account_id IS i.account)))")
-            .bind(chat).bind(chat).bind(ticket).bind(activation).bind(chat).bind(ticket).bind(chat).execute(&mut *tx).await.map_err(failure)?;
+            .bind(chat).bind(chat).bind(ticket).bind(activation).bind(chat).bind(chat).bind(ticket).bind(chat).execute(&mut *tx).await.map_err(failure)?;
         if result.rows_affected() != 1 {
             return Err("review_required".into());
         }
         json!({"state":"pending","ticket":ticket,"sessionId":chat})
     } else {
-        sqlx::query("DELETE FROM plugin_links WHERE ticket=? AND session IS NULL")
+        sqlx::query("DELETE FROM plugin_switches WHERE ticket=?")
+            .bind(ticket)
+            .execute(&mut *tx)
+            .await
+            .map_err(failure)?;
+        sqlx::query("DELETE FROM plugin_links WHERE ticket=? AND verified=0 AND (session IS NULL OR created_here=0)")
             .bind(ticket)
             .execute(&mut *tx)
             .await
@@ -501,7 +646,7 @@ pub(super) mod tests {
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        sqlx::query("CREATE TABLE sessions(id TEXT PRIMARY KEY,harness TEXT DEFAULT 'local',account_id TEXT,hidden INTEGER DEFAULT 0,archived_at TEXT,updated_at TEXT DEFAULT 'original');
+        sqlx::query("CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT DEFAULT 'Garden notes',created_at TEXT DEFAULT '2026-04-02',harness TEXT DEFAULT 'local',account_id TEXT,hidden INTEGER DEFAULT 0,archived_at TEXT,updated_at TEXT DEFAULT 'original');
             CREATE TABLE session_execution_owners(session_id TEXT);INSERT INTO sessions(id) VALUES('ordinary')").execute(&db).await.unwrap();
         initialize(&db).await.unwrap();
         db
@@ -524,16 +669,25 @@ pub(super) mod tests {
         .await
         .unwrap();
         for _ in 0..2 {
-            let mut state = SidebarChats::open(dir.path()).unwrap();
-            assert!(state.legacy("echo", "ordinary"));
+            let mut state = SidebarChats::default();
             for chat in ["ordinary", "hidden", "task", "benchmark", "missing"] {
                 let mut rows = json!([{"id":"claim","chatId":chat}]);
                 state.list("echo", "view", &mut rows).unwrap();
                 assert_eq!(rows, json!([{"id":"claim"}]));
                 let claim = state.claim("echo", "view", "claim").unwrap();
-                assert!(begin(&db, "echo", "view", "claim", "1", claim, false)
-                    .await
-                    .is_err());
+                let decision = begin(&db, "echo", "view", "claim", "1", claim, None).await;
+                match chat {
+                    "ordinary" => assert_eq!(decision.unwrap()["state"], "review"),
+                    "missing" => assert_eq!(decision.unwrap()["state"], "replace"),
+                    _ => assert!(decision.is_err()),
+                }
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM plugin_links")
+                        .fetch_one(&db)
+                        .await
+                        .unwrap(),
+                    0
+                );
                 assert!(restore(&db, "echo", chat).await.is_err());
             }
             assert!(state.get("echo").is_empty());
@@ -548,22 +702,25 @@ pub(super) mod tests {
         let mut rows = json!([{"id":" item ","chatId":"ordinary"}]);
         state.list("echo", "view", &mut rows).unwrap();
         assert_eq!(rows, json!([{"id":" item "}]));
-        assert!(begin(
-            &db,
-            "echo",
-            "view",
-            " item ",
-            "1",
-            state.claim("echo", "view", " item ").unwrap(),
-            false
-        )
-        .await
-        .is_err());
+        assert_eq!(
+            begin(
+                &db,
+                "echo",
+                "view",
+                " item ",
+                "1",
+                state.claim("echo", "view", " item ").unwrap(),
+                None
+            )
+            .await
+            .unwrap()["state"],
+            "review"
+        );
         assert!(state.list("echo", "view", &mut json!(42)).is_err());
         assert!(state
             .list("echo", "view", &mut json!([{"id":"a"},{"id":"a"}]))
             .is_err());
-        let receipt = begin(&db, "echo", "view", " item ", "1", None, false)
+        let receipt = begin(&db, "echo", "view", " item ", "1", None, None)
             .await
             .unwrap();
         let ticket = receipt["ticket"].as_str().unwrap();
@@ -573,7 +730,7 @@ pub(super) mod tests {
         assert!(created(&db, ticket, Some("fresh"), "2").await.is_err());
         created(&db, ticket, Some("fresh"), "1").await.unwrap();
         assert!(links(&db).await.unwrap().is_empty());
-        let retry = begin(&db, "echo", "view", " item ", "2", None, false)
+        let retry = begin(&db, "echo", "view", " item ", "2", None, None)
             .await
             .unwrap();
         assert_eq!(retry["sessionId"], "fresh");
@@ -581,10 +738,96 @@ pub(super) mod tests {
             .execute(&db)
             .await
             .unwrap();
-        assert!(begin(&db, "echo", "view", " item ", "2", None, false)
-            .await
-            .is_err());
+        assert_eq!(
+            begin(&db, "echo", "view", " item ", "2", None, None)
+                .await
+                .unwrap()["state"],
+            "review"
+        );
         assert!(restore(&db, "echo", "fresh").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn expired_empty_start_releases_its_capture_and_allows_retry() {
+        let db = fixture().await;
+        let start = || begin(&db, "echo", "view", "item", "1", None, None);
+        let first = start().await.unwrap();
+        assert!(start().await.is_err());
+        sqlx::query("INSERT INTO sessions(id) VALUES('other'); UPDATE plugin_links SET expires=0")
+            .execute(&db)
+            .await
+            .unwrap();
+        let next = start().await.unwrap();
+        assert_ne!(first["ticket"], next["ticket"]);
+        assert!(
+            created(&db, next["ticket"].as_str().unwrap(), Some("other"), "1")
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM plugin_inserts")
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn deleted_chat_requires_explicit_replacement_and_resumes_only_its_own_start() {
+        let db = fixture().await;
+        sqlx::query("INSERT INTO plugin_links(plugin,view,item,ticket,activation,session,verified,expires) VALUES('echo','view','other','old','1','ordinary',1,0)")
+            .execute(&db).await.unwrap();
+        let start = |approval| {
+            begin(
+                &db,
+                "echo",
+                "view",
+                "item",
+                "1",
+                Some("ordinary".into()),
+                approval,
+            )
+        };
+        assert_eq!(start(None).await.unwrap_err(), "link_conflict");
+        sqlx::query("DELETE FROM sessions WHERE id='ordinary'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let missing = start(None).await.unwrap();
+        assert_eq!(missing["state"], "replace");
+        assert!(missing.get("title").is_none());
+        sqlx::query("INSERT INTO sessions(id,hidden) VALUES('ordinary',1)")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(start(Some(&missing)).await.is_err());
+        sqlx::query("DELETE FROM sessions WHERE id='ordinary'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let empty = start(Some(&missing)).await.unwrap();
+        assert_eq!(empty["state"], "create");
+        created(&db, empty["ticket"].as_str().unwrap(), None, "")
+            .await
+            .unwrap();
+        let abandoned = start(Some(&missing)).await.unwrap();
+        restart(&db).await.unwrap();
+        let receipt = start(Some(&missing)).await.unwrap();
+        assert_ne!(abandoned["ticket"], receipt["ticket"]);
+        sqlx::query("INSERT INTO sessions(id) VALUES('replacement')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let ticket = receipt["ticket"].as_str().unwrap();
+        created(&db, ticket, Some("replacement"), "1")
+            .await
+            .unwrap();
+        restart(&db).await.unwrap();
+        let resumed = start(None).await.unwrap();
+        assert_eq!(resumed["sessionId"], "replacement");
+        assert_ne!(resumed["ticket"], ticket);
+        assert!(links(&db).await.unwrap().is_empty());
     }
 
     async fn archive_fixture() -> SqlitePool {
@@ -600,6 +843,17 @@ pub(super) mod tests {
         .execute(&db)
         .await
         .unwrap();
+        let review = begin(
+            &db,
+            "echo",
+            "view",
+            "legacy",
+            "1",
+            Some("ordinary".into()),
+            None,
+        )
+        .await
+        .unwrap();
         begin(
             &db,
             "echo",
@@ -607,7 +861,7 @@ pub(super) mod tests {
             "legacy",
             "1",
             Some("ordinary".into()),
-            true,
+            Some(&review),
         )
         .await
         .unwrap();

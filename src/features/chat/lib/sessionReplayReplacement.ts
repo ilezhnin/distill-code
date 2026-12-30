@@ -14,7 +14,12 @@ export type SessionReplayReplacementResult =
 export function hasConversationMessages(
   messages: Message[] | undefined,
 ): boolean {
-  return messages?.some((message) => message.role !== "system") ?? false;
+  return (
+    messages?.some(
+      (message) =>
+        message.role !== "system" || message.metadata?.pluginActivity === true,
+    ) ?? false
+  );
 }
 
 /**

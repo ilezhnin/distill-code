@@ -278,6 +278,8 @@ export interface MessageChip {
 }
 
 export interface MessageMetadata {
+  /** A system row backed by a stored plugin turn, including after reload. */
+  pluginActivity?: boolean;
   userVisible?: boolean;
   agentVisible?: boolean;
   delivery?: "steering" | "steer" | "steer_failed" | "steer_unconfirmed";

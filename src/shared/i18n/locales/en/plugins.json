@@ -87,6 +87,10 @@
       "title": "Sending messages",
       "detail": "Only in chats where you switched it on."
     },
+    "chatActivity": {
+      "title": "Background turns",
+      "detail": "In chats this plugin manages, show a task label in place of the request and reply. Both stay in history and the reply is not read aloud."
+    },
     "notify": {
       "title": "Notifications",
       "detail": "Shows short notices in Flock."
@@ -190,6 +194,7 @@
     "actionFailed": "Did not run"
   },
   "notifications": {
+    "activity": "Background task from {{plugin}}",
     "sendFailed": "A plugin could not send its message.",
     "submitRefused": "A message a plugin wrote for you was not sent. Its text is still in the message box."
   },
@@ -252,7 +257,12 @@
     "chatRequired": "Open this item's chat and turn on {{name}} there.",
     "overview": "Overview",
     "noSettings": "This item has no additional settings.",
-    "review": "Check the original chat before starting another one.",
+    "review": "This chat is unavailable. Check the chat and its permissions before retrying.",
+    "cancelled": "Chat connection cancelled.",
+    "pending": "A chat is being created. Retry when it finishes or after 10 minutes.",
+    "stale": "The chat or plugin changed. Refresh the list and try again.",
+    "conflict": "This chat is linked to another item. Check its binding before retrying.",
+    "locked": "Unlock the item before opening its chat.",
     "recover": "Retry to use the same chat.",
     "saveFailed": "Could not save sidebar preferences."
   },

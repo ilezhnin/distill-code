@@ -23,7 +23,7 @@ impl Inner {
     pub(super) async fn start_turn_with_admission(
         self: &Arc<Self>,
         mut params: Value,
-        ids: TurnIds,
+        mut ids: TurnIds,
         task_admission: Option<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Result<Value, Value> {
         // When the renderer's prompt reached the host (see `stopped_after`);
@@ -64,6 +64,7 @@ impl Inner {
             claim
                 .validate(&account)
                 .map_err(|_| Self::plugin_refused("guard_stale"))?;
+            ids.plugin_activity.clone_from(&claim.activity);
             Some(claim)
         } else {
             record = self.adopt_default_account(record).await?;

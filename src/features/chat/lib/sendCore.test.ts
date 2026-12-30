@@ -320,6 +320,33 @@ function deferred<T = void>() {
   return { promise, resolve, reject };
 }
 
+it("shows one system notice without putting a background prompt in the transcript", async () => {
+  const id = "plugin-activity";
+  const text = "[companions:internal=sleep]";
+  mocks.acpSendMessage.mockImplementationOnce(async (_, prompt, options) => {
+    expect(prompt).toBe(text);
+    options.onPromptDispatching();
+    options.onPromptSettled("end_turn");
+  });
+  await dispatchPrompt(id, text, {
+    background: true,
+    userMessageMetadata: { pluginActivity: true },
+    displayText: "Background task from example",
+    acpPromptMetadata: { flockPluginTurn: true, flockPluginDispatchId: "job" },
+  });
+  const messages = useChatStore.getState().messagesBySession[id];
+  expect(messages).toMatchObject([
+    {
+      role: "system",
+      content: [
+        { type: "systemNotification", text: "Background task from example" },
+      ],
+    },
+  ]);
+  expect(JSON.stringify(messages)).not.toContain(text);
+  expect(useChatStore.getState().getSessionRuntime(id).chatState).toBe("idle");
+});
+
 it("clears the pending provider when ACP ends the current turn without assistant chunks", async () => {
   const id = "empty-reply";
   const runtime = () => useChatStore.getState().getSessionRuntime(id);
@@ -385,6 +412,18 @@ describe("dispatchPrompt Ultracode provider boundary", () => {
       harnessId === "claude-acp"
         ? "Explain this function\n\nultracode"
         : "Explain this function",
+      expect.any(Object),
+    );
+    await dispatchPrompt("effort-session", "Reserved text", {
+      background: true,
+      acpPromptMetadata: {
+        flockPluginTurn: true,
+        flockPluginDispatchId: "job",
+      },
+    });
+    expect(mocks.acpSendMessage).toHaveBeenLastCalledWith(
+      "effort-session",
+      "Reserved text",
       expect.any(Object),
     );
   });

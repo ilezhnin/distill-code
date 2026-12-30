@@ -479,7 +479,11 @@ impl Inner {
             .map_err(protocol::internal)?;
         let mut text = Self::prompt_text(prompt);
         Self::redact_session_grants(&mut text);
-        let snippet = message_snippet(&text);
+        let snippet = ids
+            .plugin_activity
+            .is_none()
+            .then(|| message_snippet(&text))
+            .flatten();
         let _ = self.store.touch(session_id, 1, snippet.as_deref()).await;
         if snippet.is_none() {
             let _ = self.store.touch(session_id, 0, None).await;
@@ -570,6 +574,10 @@ impl Inner {
     ) -> Vec<Value> {
         let mut distill =
             json!({ "messageId": ids.message_id, "runId": ids.run_id, "created": created });
+        if let Some((plugin, attempt)) = &ids.plugin_activity {
+            distill["pluginActivity"] = json!(plugin);
+            distill["pluginAttempt"] = json!(attempt);
+        }
         for key in ["origin", "distillSenderLabel", "distillDeliveryId"] {
             if let Some(value) = meta.get(key) {
                 distill[key] = value.clone();
