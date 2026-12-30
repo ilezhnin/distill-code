@@ -44,6 +44,7 @@ function PluginRow({
         <RowButton
           ref={row}
           variant="list"
+          className="min-w-0 flex-1"
           aria-label={t("detail.open", { name })}
           aria-describedby={factsId}
           icon={<PluginIconTile plugin={plugin} />}
