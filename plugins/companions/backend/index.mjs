@@ -22,6 +22,8 @@
 //                    { matchedCurrentAccount, currentProvider, currentAccount },
 //                    chat.turns { chat, limit, before }, chat.send { chat, text },
 //                    notify.show { text }
+//   guarded delivery chat.sendGuard { chat }, chat.send { chat, text, guard }
+//                    returns { accepted, attemptId, turn } at admission.
 //
 // The feed says that a turn ended, and not what was said in it. So the plugin
 // answers the event and then reads the whole turn, as an exchange of the ledger.
@@ -656,6 +658,15 @@ function readTurn(chat, turn, live = false) {
   const companion = companionOf(store, chat);
   if (!companion || !wantsFeed(chat)) return;
   const isCurrent = grantFor(chat, companion);
+  // An end event may beat the send reply. Wait only in the affected chat.
+  const admission = scopes.get(chat)?.admission;
+  if (admission) {
+    const resume = () => {
+      if (isCurrent()) readTurn(chat, turn, live);
+    };
+    admission.then(resume, resume);
+    return;
+  }
   reading = reading.then(async () => {
     if (!isCurrent()) return;
     try {

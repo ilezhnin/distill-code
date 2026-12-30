@@ -212,6 +212,46 @@ describe("what the operator starts", () => {
 });
 
 describe("the ledger", () => {
+  it("refunds only the refused attempt after settling unknown usage", () => {
+    const maximum = { tokens: 500, costMicroUsd: 12 };
+    let budget = take(createBudget(), "older", { maximum });
+    budget = settle(budget, { attempt: "older", usage: {} });
+    budget = take(budget, "waiting", { maximum });
+    budget = settle(budget, { attempt: "waiting", usage: {} });
+    budget = take(budget, "newer", { maximum });
+    const proof = {
+      attempt: "waiting",
+      usage: { tokens: 0, costMicroUsd: 0 },
+      notStarted: true,
+    };
+    const after = reopen(settle(budget, proof));
+    assert.deepEqual(after.entries[0], budget.entries[0]);
+    assert.deepEqual(after.entries[2], budget.entries[2]);
+    assert.deepEqual(after.entries[1], {
+      ...budget.entries[1],
+      amounts: { turns: 0, tokens: 0, costMicroUsd: 0 },
+      estimated: [],
+    });
+    assert.equal(reportBudget(after, NOON).used.turns, 2);
+    assert.equal(settle(after, proof), after);
+  });
+
+  it("keeps the turn without strict proof or with reported consumption", () => {
+    const reserved = take(createBudget(), "a1");
+    const usage = { tokens: 0, costMicroUsd: 0 };
+    for (const notStarted of [undefined, false, "true", 1]) {
+      const told = { attempt: "a1", usage, notStarted };
+      const unknown = settle(reserved, { attempt: "a1", usage: {} });
+      for (const before of [reserved, unknown]) {
+        assert.equal(settle(before, told).entries[0].amounts.turns, 1);
+      }
+    }
+    const reported = settle(reserved, { attempt: "a1", usage: { tokens: 5 } });
+    const after = settle(reported, { attempt: "a1", usage, notStarted: true });
+    assert.equal(after.entries[0].amounts.tokens, 5);
+    assert.equal(after.entries[0].amounts.turns, 1);
+  });
+
   it("refuses attempts it does not know or knows already", () => {
     const budget = take(createBudget(), "a1");
     const again = { attempt: "a1", origin: "sleep", now: NOON };

@@ -72,8 +72,14 @@ beforeEach(() => {
   dataDir = join(mkdtempSync(join(TEMPORARY, "root-")), "gen-1");
   hosts = [];
 });
-afterEach(() => {
-  for (const host of hosts) host.process.kill();
+afterEach(async () => {
+  for (const host of hosts) {
+    try {
+      assert.equal(await host.stop(), 0);
+    } finally {
+      if (host.process.exitCode === null) host.process.kill();
+    }
+  }
 });
 
 async function start({
@@ -908,7 +914,7 @@ describe("speaking first", () => {
     assert.doesNotMatch(params.text, /tea/);
 
     // The host stores it like a message of the operator's.
-    await host.endTurn(CHAT, turn(1, params.text, "Good morning!"));
+    await answer(host, "Good morning!");
     assert.match(packOf(host), /Good morning/);
     assert.doesNotMatch(packOf(host), /Sent by the Companions/);
     const file = join(dataDir, "histories", `${companion}.json`);
@@ -1123,13 +1129,13 @@ const saved = (file) => JSON.parse(readFileSync(join(dataDir, file)));
 const state = (id) => saved(`autonomy/${id}.json`);
 const lastEntry = (id) => state(id).budget.entries.at(-1);
 
-async function answer(host, data, index = sends(host).length - 1) {
-  const { chat, text } = sends(host)[index];
+async function answer(host, data, index = host.accepted.length - 1) {
+  const { chat, text, turn: admitted } = host.accepted[index];
   const exchange = turn(
     100 + index,
     text,
     typeof data === "string" ? data : JSON.stringify(data),
-    { lineage: chat },
+    { lineage: chat, turn: admitted },
   );
   await host.endTurn(chat, exchange);
   return exchange;
@@ -1539,7 +1545,9 @@ describe("automatic sleep", () => {
     const { host, id } = await ready();
     await host.endTurn(CHAT, turn(1, "Summarize this", "Okay"));
     const first = await host.command("sleep-run", {}, CHAT);
-    const exchange = turn(2, sends(host)[0].text, "invalid");
+    const exchange = turn(2, sends(host)[0].text, "invalid", {
+      turn: host.accepted[0].turn,
+    });
     host.turns.set(exchange.turn, exchange);
     host.event("turn.ended", CHAT, { turn: exchange.turn, replay: true });
     await host.settled();
@@ -2080,11 +2088,22 @@ it("audit_f_05_regression", async () => {
   assert.equal(sends(host).length, 0);
   host.supportsGuard = true;
   host.beforeReply = (method) => {
-    if (method === "chat.send") host.revisions.set(CHAT, "stale");
+    if (method === "chat.send") {
+      host.selectAccount(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+      host.selectAccount(CHAT, current);
+    }
   };
   assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "not_sent");
   assert.equal(host.accepted.length, 0);
   assert.equal(lastEntry(id).amounts.turns, 0);
+  assert.deepEqual(state(id).attempts, []);
+  host.beforeReply = null;
+  host.selectAccount(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "withheld");
+  assert.equal(sends(host).length, 1);
+  assert.equal(state(id).budget.entries.length, 1);
+  host.selectAccount(CHAT, current);
+  await freshSleep(host, id);
 });
 
 it("audit_f_05_control", async () => {
@@ -2095,6 +2114,364 @@ it("audit_f_05_control", async () => {
   await answer(host, { summaries: ["rejected"] });
   assert.equal((await host.command("sleep-show", {}, CHAT)).run, null);
   assert.equal((await host.command("companion-list")).companions[0].turns, 1);
+});
+
+async function freshSleep(host, id) {
+  const before = count(host, "chat.sendGuard");
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  assert.equal(count(host, "chat.sendGuard"), before + 1);
+  assert.equal(sends(host).length, 2);
+  assert.equal(host.accepted.length, 1);
+  const [fresh] = host.accepted;
+  const previous = sends(host)[0].guard;
+  assert.notEqual(fresh.guard.revision, previous.revision);
+  assert.equal(fresh.guard.revision, host.revisions.get(CHAT));
+  assert.notEqual(attempt, previous.attemptId);
+  assert.deepEqual(fresh.guard, {
+    version: 1,
+    revision: host.revisions.get(CHAT),
+    ...ACCOUNT,
+    attemptId: attempt,
+  });
+  assert.doesNotMatch(packOf(host), /First source/);
+  const exchange = await answer(host, { summaries: ["Fresh"] });
+  assert.equal(host.turns.get(exchange.turn).attemptId, undefined);
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+  assert.deepEqual(state(id).attempts, []);
+  assert.deepEqual(state(id).excluded, [
+    { chat: CHAT, lineage: CHAT, turn: fresh.turn, kind: "sleep" },
+  ]);
+  assert.match(packOf(host), /First source/);
+  assert.doesNotMatch(packOf(host), /Fresh/);
+  assert.equal((await host.command("budget-show", {}, CHAT)).used.turns, 1);
+}
+
+for (const code of ["guard_stale", "guard_busy", "guard_mismatch"]) {
+  it(`settles ${code} with notStarted true and admits one fresh turn`, async () => {
+    const { host, id } = await preparedSleep();
+    host.guardRefusal = { code, notStarted: true };
+    assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "not_sent");
+    host.guardRefusal = null;
+    await host.settled();
+    assert.equal(host.accepted.length, 0);
+    assert.equal(sends(host).length, 1);
+    assert.deepEqual(state(id).attempts, []);
+    assert.equal(state(id).sleep.run, null);
+    assert.equal(state(id).review, null);
+    assert.equal(lastEntry(id).settled, true);
+    assert.deepEqual(lastEntry(id).amounts, {
+      turns: 0,
+      tokens: 0,
+      costMicroUsd: 0,
+    });
+    assert.deepEqual(lastEntry(id).estimated, []);
+    assert.match(packOf(host), /First source/);
+    await freshSleep(host, id);
+  });
+
+  for (const notStarted of [false, undefined]) {
+    it(`holds ${code} with notStarted ${notStarted} across restart`, async () => {
+      const { host, id } = await preparedSleep();
+      host.guardRefusal = { code, notStarted };
+      assert.equal(
+        await host.refusedCommand("sleep-run", {}, CHAT),
+        "not_sent",
+      );
+      host.guardRefusal = null;
+      const attempt = sends(host)[0].guard.attemptId;
+      assert.deepEqual(state(id).attempts, [
+        { chat: CHAT, attempt, kind: "sleep", state: "unresolved" },
+      ]);
+      assert.equal(lastEntry(id).amounts.turns, 1);
+      assert.deepEqual(lastEntry(id).estimated, ["tokens", "costMicroUsd"]);
+      assert.equal(
+        await host.refusedCommand("sleep-run", {}, CHAT),
+        "unresolved",
+      );
+      assert.equal(sends(host).length, 1);
+      assert.equal(host.accepted.length, 0);
+      assert.equal(await host.stop(), 0);
+      const again = await start({ hostApi: "1.5" });
+      again.accounts.set(CHAT, current);
+      await again.settled();
+      assert.equal(
+        await again.refusedCommand("sleep-run", {}, CHAT),
+        "unresolved",
+      );
+      assert.equal(sends(again).length, 0);
+      assert.equal(state(id).budget.entries.length, 1);
+    });
+  }
+}
+
+for (const data of [
+  { code: "guard_stale", unstarted: true, notStarted: "true" },
+  { code: "unknown", notStarted: true },
+]) {
+  it(`keeps an invalid pre-start proof unresolved for ${data.code}`, async () => {
+    const { host, id } = await preparedSleep();
+    host.guardRefusal = data;
+    assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "not_sent");
+    assert.equal(state(id).attempts[0].state, "unresolved");
+    assert.equal(lastEntry(id).amounts.turns, 1);
+  });
+}
+
+// Keep the original JSON-RPC envelope off the pipe until the local action
+// completes. Revoking the chat must not replace this reply with a new error.
+async function holdSleepReply(data) {
+  const { host, id } = await preparedSleep();
+  const held = Promise.withResolvers();
+  const write = host.write.bind(host);
+  host.guardRefusal = data;
+  host.write = (message) => {
+    if (message.error?.data === data || message.result?.accepted)
+      held.resolve(message);
+    else write(message);
+  };
+  const sending = host.refusedCommand("sleep-run", {}, CHAT);
+  const reply = await held.promise;
+  host.write = write;
+  host.guardRefusal = null;
+  const attempt = sends(host)[0].guard.attemptId;
+  assert.deepEqual(state(id).attempts, [
+    { chat: CHAT, attempt, kind: "sleep", state: "pending" },
+  ]);
+  assert.equal(lastEntry(id).attempt, attempt);
+  assert.equal(lastEntry(id).settled, false);
+  return { host, id, attempt, reply, sending };
+}
+
+async function restartSleep(host) {
+  assert.equal(await host.stop(), 0);
+  const again = await start({ hostApi: "1.5" });
+  again.accounts.set(CHAT, current);
+  await again.settled();
+  return again;
+}
+
+for (const action of ["cancel", "revoke"]) {
+  for (const code of ["guard_stale", "guard_busy", "guard_mismatch"]) {
+    it(`refunds late ${code} after ${action} and unblocks restart`, async () => {
+      const { host, id, attempt, reply, sending } = await holdSleepReply({
+        code,
+        notStarted: true,
+      });
+      if (action === "cancel") await host.command("sleep-cancel", {}, CHAT);
+      else await host.switchOff(CHAT);
+      // A string ID cannot answer a numeric request.
+      host.write({ ...reply, id: String(reply.id) });
+      await host.call("ping");
+      assert.equal(state(id).attempts[0].state, "unresolved");
+      assert.equal(lastEntry(id).settled, true);
+      assert.equal(lastEntry(id).amounts.turns, 1);
+      host.write(reply);
+      assert.equal(await sending, "not_sent");
+      await host.settled();
+      assert.equal(host.accepted.length, 0);
+      assert.equal(sends(host).length, 1);
+      assert.deepEqual(state(id).attempts, []);
+      assert.equal(state(id).sleep.run, null);
+      assert.equal(lastEntry(id).attempt, attempt);
+      assert.deepEqual(lastEntry(id).amounts, {
+        turns: 0,
+        tokens: 0,
+        costMicroUsd: 0,
+      });
+      assert.deepEqual(lastEntry(id).estimated, []);
+      const again = await restartSleep(host);
+      assert.deepEqual(state(id).attempts, []);
+      assert.equal(lastEntry(id).amounts.turns, 0);
+      const fresh = await again.command("sleep-run", {}, CHAT);
+      assert.notEqual(fresh.attempt, attempt);
+      assert.equal(again.accepted.length, 1);
+      assert.equal(sends(again).length, 1);
+    });
+  }
+
+  it(`keeps an unproven refusal after ${action} despite duplicate proof`, async () => {
+    const { host, id, reply, sending } = await holdSleepReply({
+      code: "guard_stale",
+      notStarted: action === "cancel" ? "true" : undefined,
+    });
+    if (action === "cancel") await host.command("sleep-cancel", {}, CHAT);
+    else await host.switchOff(CHAT);
+    host.write(reply);
+    assert.equal(await sending, "not_sent");
+    reply.error.data.notStarted = true;
+    host.write(reply);
+    await host.call("ping");
+    const again = await restartSleep(host);
+    assert.equal(state(id).attempts[0].state, "unresolved");
+    assert.equal(lastEntry(id).amounts.turns, 1);
+    assert.equal(
+      await again.refusedCommand("sleep-run", {}, CHAT),
+      "unresolved",
+    );
+    assert.equal(sends(again).length, 0);
+  });
+}
+
+it("accepts late proof after grant withdrawal only on the waiting RPC", async () => {
+  const { host, id, reply, sending } = await holdSleepReply({
+    code: "guard_stale",
+    notStarted: true,
+  });
+  await change(host, "account-withdraw", ACCOUNT);
+  await change(host, "account-allow", ACCOUNT);
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  assert.equal(sends(host).length, 1);
+  host.write(reply);
+  assert.equal(await sending, "not_sent");
+  assert.equal(lastEntry(id).amounts.turns, 0);
+  await freshSleep(host, id);
+});
+
+it("keeps the charge for the wrong RPC error code after cancel", async () => {
+  const { host, id, reply, sending } = await holdSleepReply({
+    code: "guard_stale",
+    notStarted: true,
+  });
+  await host.command("sleep-cancel", {}, CHAT);
+  reply.error.code = -32602;
+  host.write(reply);
+  assert.equal(await sending, "not_sent");
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+});
+
+it("keeps a cancelled admission charged when the host accepted", async () => {
+  const { host, id, reply, sending } = await holdSleepReply(null);
+  await host.command("sleep-cancel", {}, CHAT);
+  host.write(reply);
+  assert.equal(await sending, "cancelled");
+  assert.equal(state(id).attempts[0].state, "unresolved");
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  assert.equal(sends(host).length, 1);
+});
+
+it("keeps a missing reply unresolved in a replacement backend", async () => {
+  const { host, id, reply } = await holdSleepReply({
+    code: "guard_stale",
+    notStarted: true,
+  });
+  const again = await restartSleep(host);
+  again.write(reply);
+  await again.call("ping");
+  assert.equal(state(id).attempts[0].state, "unresolved");
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal(await again.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  assert.equal(sends(again).length, 0);
+});
+
+it("ignores a refusal buffered behind a deactivated backend", async () => {
+  const { host, id, reply } = await holdSleepReply({
+    code: "guard_stale",
+    notStarted: true,
+  });
+  await host.command("sleep-cancel", {}, CHAT);
+  // Deliver both lines before the backend closes stdin on the next tick.
+  const write = host.write;
+  host.write = (message) => {
+    if (message.method === "deactivate")
+      host.process.stdin.write(
+        `${JSON.stringify(message)}\n${JSON.stringify(reply)}\n`,
+      );
+    else write(message);
+  };
+  const again = await restartSleep(host);
+  assert.equal(state(id).attempts[0].state, "unresolved");
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal(await again.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  assert.equal(sends(again).length, 0);
+});
+
+it("leaves a newer job in the same chat intact after a late refusal", async () => {
+  const { host, id, reply, sending } = await holdSleepReply({
+    code: "guard_busy",
+    notStarted: true,
+  });
+  await change(host, "companion-unbind", { release: "chat" });
+  const next = await bind(host, { name: "East" });
+  await host.endTurn(CHAT, turn(2, "Next source", "Next reply"));
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  host.write(reply);
+  assert.equal(await sending, "not_sent");
+  assert.deepEqual(state(id).attempts, []);
+  assert.equal(lastEntry(id).amounts.turns, 0);
+  assert.equal(state(next).attempts[0].attempt, attempt);
+  assert.equal(lastEntry(next).settled, false);
+  await answer(host, { summaries: ["Next"] });
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+  assert.equal(lastEntry(next).amounts.turns, 1);
+});
+
+it("requires the admitted turn even with the correct attempt ID", async () => {
+  const { host, id } = await preparedSleep();
+  const { attempt } = await host.command("sleep-run", {}, CHAT);
+  await host.endTurn(
+    CHAT,
+    turn(2, sends(host)[0].text, '{"summaries":["Wrong"]}', {
+      attemptId: attempt,
+    }),
+  );
+  assert.equal(state(id).attempts[0].state, "pending");
+  assert.equal(lastEntry(id).settled, false);
+  await answer(host, { summaries: ["Right"] });
+  const review = await host.command("sleep-show", {}, CHAT);
+  assert.equal(review.phase, "ready");
+  assert.match(JSON.stringify(review), /Right/);
+  assert.doesNotMatch(JSON.stringify(review), /Wrong/);
+});
+
+it("withholds a matching turn after an account switch away and back", async () => {
+  const { host, id } = await preparedSleep();
+  await host.command("sleep-run", {}, CHAT);
+  host.selectAccount(CHAT, { ...SECOND, names: ["provider-a:account-2"] });
+  host.selectAccount(CHAT, current);
+  await answer(host, { summaries: ["Stale"] });
+  assert.equal(state(id).sleep.run, null);
+  assert.equal(state(id).review, null);
+  assert.equal(state(id).excluded.length, 1);
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal((await host.command("history-import", {}, CHAT)).added, 0);
+  assert.doesNotMatch(packOf(host), /Stale/);
+});
+
+it("buffers early completion until the host confirms the actual turn", async () => {
+  const { host, id } = await preparedSleep();
+  const held = Promise.withResolvers();
+  const write = host.write.bind(host);
+  host.write = (message) => {
+    if (message.result?.accepted) held.resolve(message);
+    else write(message);
+  };
+  const sending = host.command("sleep-run", {}, CHAT);
+  const receipt = await held.promise;
+  const reads = count(host, "chat.readTurn");
+  await answer(host, { summaries: ["Early"] });
+  assert.equal(count(host, "chat.readTurn"), reads);
+  assert.equal(state(id).attempts[0].state, "pending");
+  write(receipt);
+  await sending;
+  await host.settled();
+  assert.equal((await host.command("sleep-show", {}, CHAT)).phase, "ready");
+  assert.equal(count(host, "chat.readTurn"), reads + 1);
+  assert.equal(state(id).excluded[0].turn, receipt.result.turn);
+});
+
+it("keeps an uncorrelated admission unresolved without replay", async () => {
+  const { host, id } = await preparedSleep();
+  const write = host.write.bind(host);
+  host.write = (message) => {
+    if (message.result?.accepted) message.result.attemptId = "other";
+    write(message);
+  };
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "not_sent");
+  assert.equal(await host.refusedCommand("sleep-run", {}, CHAT), "unresolved");
+  assert.equal(lastEntry(id).amounts.turns, 1);
+  assert.equal(host.accepted.length, 1);
 });
 
 it("audit_f_04_regression", async () => {
@@ -2303,8 +2680,10 @@ it("quarantines a missing correlation and resolves only the matching late turn",
 
 it("a replay before live capture does not strand a matching attempt", async () => {
   const { host } = await preparedSleep();
-  const { attempt } = await host.command("sleep-run", {}, CHAT);
-  const exchange = { ...turn(2, "Edited", '{"summaries":["Review"]}'), attemptId: attempt };
+  await host.command("sleep-run", {}, CHAT);
+  const exchange = turn(2, "Edited", '{"summaries":["Review"]}', {
+    turn: host.accepted[0].turn,
+  });
   host.turns.set(exchange.turn, exchange);
   host.event("turn.ended", CHAT, { turn: exchange.turn, replay: true });
   await host.settled();

@@ -292,12 +292,22 @@ export function settle(budget, { attempt, usage, notStarted = false }) {
   }
   const open = known.settled ? known.estimated : REPORTED;
   const arrived = open.filter((metric) => told[metric] !== null);
-  if (known.settled && arrived.length === 0) return budget;
+  // Cancellation can settle estimates before the broker proves non-start.
+  // Never erase a turn with reported consumption.
+  const refund =
+    notStarted === true &&
+    known.amounts.turns === 1 &&
+    REPORTED.every(
+      (metric) =>
+        told[metric] === 0 &&
+        (open.includes(metric) || known.amounts[metric] === 0),
+    );
+  if (known.settled && arrived.length === 0 && !refund) return budget;
   const settled = {
     ...known,
     amounts: {
       ...known.amounts,
-      ...(notStarted && !known.settled && { turns: 0 }),
+      ...(refund && { turns: 0 }),
       ...Object.fromEntries(arrived.map((metric) => [metric, told[metric]])),
     },
     settled: true,

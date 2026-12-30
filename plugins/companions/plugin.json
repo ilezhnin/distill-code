@@ -1,6 +1,6 @@
 {
   "id": "companions",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "name": "Companions",
   "description": "Companions with a character and a memory of their own, in your chats and in councils.",
   "hostApi": "^1.5",

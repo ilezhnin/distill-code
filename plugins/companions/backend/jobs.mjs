@@ -16,6 +16,10 @@ import { fromForm } from "./forms.mjs";
 import { reachOut, SENDER, toExchange } from "./outreach.mjs";
 
 const UNUSED = { tokens: 0, costMicroUsd: 0 };
+const refusedBeforeStart = (error) =>
+  error?.code === -32000 &&
+  error.data?.notStarted === true &&
+  ["guard_stale", "guard_busy", "guard_mismatch"].includes(error.data.code);
 const ERROR = {
   guard_required: "This task requires a compatible host with guarded chat delivery.",
   ambiguous_account: "Several account grants match. Keep one matching grant.",
@@ -165,8 +169,15 @@ export function createJobs(host) {
           !account?.provider?.trim() || !account.account?.trim()) throw error("unconfirmed_account");
       return account;
     };
+    // Recheck the exact grant without changing the scoped pack's revision.
+    if (job.grant) {
+      requireDisclosure(store.index.companions, { id: job.id, ...job.grant });
+      const current = await probe([job.grant]);
+      if (!current.matched || !same(job.pair, current)) throw error("withheld");
+      return;
+    }
     const pair = await probe(disclosures);
-    if (!pair.matched || (job.pair && !same(job.pair, pair))) throw error("withheld");
+    if (!pair.matched) throw error("withheld");
     let grant = disclosures.find((one) => same(one, pair));
     if (!grant) {
       const distinct = new Map(disclosures.map((one) => [one.provider + ":" + one.account, one]));
@@ -178,8 +189,8 @@ export function createJobs(host) {
         grant = candidate;
       }
     }
-    if (!grant || (job.member && !same(grant, job.member)) ||
-        (job.grant && !same(grant, job.grant))) throw error("withheld");
+    if (!grant || (job.member && !same(grant, job.member)))
+      throw error("withheld");
     requireDisclosure(store.index.companions, { id: job.id, ...grant });
     const confirmed = await probe([grant]);
     if (!confirmed.matched || !same(confirmed, pair)) throw error("withheld");
@@ -199,18 +210,20 @@ export function createJobs(host) {
       store.saveCouncil(pauseCouncil(room, Date.now()));
   }
 
-  function track(job, state) {
+  function track(job, state, usage) {
     const { id, attempt, kind, chat } = job;
-    const attempts = store.autonomy(id).attempts.filter((one) => one.attempt !== attempt);
+    const saved = store.autonomy(id);
+    const attempts = saved.attempts.filter((one) => one.attempt !== attempt);
     if (state) attempts.push({ attempt, kind, chat, state });
-    store.saveAutonomy(id, { attempts });
-  }
-
-  function settleJob(job, usage) {
-    const { budget } = store.autonomy(job.id);
-    store.saveAutonomy(job.id, {
-      budget: settle(budget, { attempt: job.attempt, usage, notStarted: usage === UNUSED }),
-    });
+    const budget =
+      usage === undefined
+        ? saved.budget
+        : settle(saved.budget, {
+            attempt,
+            usage,
+            notStarted: usage === UNUSED,
+          });
+    store.saveAutonomy(id, { attempts, budget });
   }
 
   function cancel(chat, usage = {}, terminal = false) {
@@ -219,8 +232,7 @@ export function createJobs(host) {
     const { kind, id, council, attempt } = job;
     try {
       if (!job.sent || !store.history(id)) return;
-      settleJob(job, usage);
-      track(job, terminal || usage === UNUSED ? null : "unresolved");
+      track(job, terminal || usage === UNUSED ? null : "unresolved", usage);
       if (kind === "sleep" && store.autonomy(id).sleep.run?.attempt === attempt)
         run("sleep-cancel", { companion: id });
       if (kind === "council") {
@@ -244,6 +256,22 @@ export function createJobs(host) {
     }
   }
 
+  async function guardRevision(job) {
+    const proof = await call("chat.sendGuard", { chat: job.chat }).catch(
+      (err) => {
+        throw error(codeOf(err) === "stopped" ? "stopped" : "guard_required");
+      },
+    );
+    checkJob(job);
+    if (
+      proof?.version !== 1 ||
+      typeof proof.revision !== "string" ||
+      !proof.revision.trim()
+    )
+      throw error("guard_required");
+    return proof.revision;
+  }
+
   // The job owns both the pending slot and the host pack during these awaits.
   // The final check, reservation, durable attempt and send are synchronous.
   async function dispatch(job, prepare) {
@@ -255,29 +283,54 @@ export function createJobs(host) {
       if (host.context().api[1] < 5) throw error("guard_required");
       await accountFor(job);
       checkJob(job);
-      const proof = await call("chat.sendGuard", { chat }).catch((err) => {
-        throw error(codeOf(err) === "stopped" ? "stopped" : "guard_required");
-      });
+      job.revision = await guardRevision(job);
       checkJob(job);
-      if (proof?.version !== 1 || typeof proof.revision !== "string" || !proof.revision.trim())
-        throw error("guard_required");
-      const guard = { version: 1, revision: proof.revision, ...job.pair, attemptId: attempt };
-      const fits = (text) => [...text].length <= 32000 &&
+      const guard = {
+        version: 1,
+        revision: job.revision,
+        ...job.pair,
+        attemptId: attempt,
+      };
+      const fits = (text) =>
+        [...text].length <= 32000 &&
         host.fitsCall("chat.send", { chat, text, guard });
       const { text, result } = prepare(fits);
       if (!text) return result;
       track(job, "pending");
       job.sent = true;
       try {
-        await call("chat.send", { chat, text, guard });
+        job.admission = call("chat.send", { chat, text, guard });
+        const receipt = await job.admission;
+        if (
+          receipt?.accepted !== true ||
+          receipt.attemptId !== attempt ||
+          typeof receipt.turn !== "string" ||
+          !receipt.turn.trim()
+        )
+          throw error("unresolved");
+        job.turn = receipt.turn;
       } catch (err) {
-        const code = codeOf(err);
-        if (pending.get(chat) === job)
-          cancel(chat, ["stopped", "guard_mismatch", "unstarted"].includes(code) ||
-            err?.data?.unstarted === true ? UNUSED : {});
-        throw error(code === "stopped" ? "stopped" : "not_sent");
+        const refused = refusedBeforeStart(err);
+        if (pending.get(chat) === job) {
+          cancel(chat, refused ? UNUSED : {});
+        } else if (refused && !closed) {
+          // Cancellation releases the chat, but this RPC still owns its
+          // attempt. Never cancel or restore a newer job in the same chat.
+          const { attempts } = store.autonomy(id);
+          const held = attempts.some(
+            (one) =>
+              one.attempt === attempt &&
+              one.chat === chat &&
+              one.kind === job.kind &&
+              one.state === "unresolved",
+          );
+          if (held) track(job, null, UNUSED);
+        }
+        throw error(codeOf(err) === "stopped" ? "stopped" : "not_sent");
+      } finally {
+        job.admission = null;
       }
-      if (job.token?.cancelled) throw error("cancelled");
+      checkJob(job);
       return result;
     } catch (err) {
       if (err.code === "stopped" && job.council && !job.manual) pause(job.council);
@@ -524,7 +577,11 @@ export function createJobs(host) {
     const ordinary = project(chat, id, turn, rows);
     exclude(id, rows);
     if (!live || !job?.sent || job.id !== id) return ordinary;
-    if (turn.attemptId !== job.attempt) {
+    if (
+      turn.turn !== job.turn ||
+      turn.lineage !== chat ||
+      (turn.attemptId !== undefined && turn.attemptId !== job.attempt)
+    ) {
       if (rows.length && !turn.attemptId && turn.origin !== "operator") {
         cancel(chat);
         notice("Unresolved delivery. Check the chat and the pending task.");
@@ -534,11 +591,11 @@ export function createJobs(host) {
     const { kind, attempt, maximum, token } = job;
     try {
       await accountFor(job);
+      if ((await guardRevision(job)) !== job.revision) throw error("withheld");
       checkJob(job);
       if (turn.outcome === "cancelled") run("initiative-stop", { companion: id });
       if (kind === "initiative") {
-        settleJob(job, {});
-        track(job, null);
+        track(job, null, {});
         return turn.outcome === "completed" ? toExchange(turn) : null;
       }
       const data = reply(turn);
@@ -629,8 +686,7 @@ export function createJobs(host) {
     closed = true;
     for (const job of pending.values()) {
       if (job.sent && store.history(job.id)) {
-        settleJob(job, {});
-        track(job, "unresolved");
+        track(job, "unresolved", {});
       }
       finish(job);
     }

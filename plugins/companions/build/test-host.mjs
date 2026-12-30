@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -79,6 +80,8 @@ export class TestHost {
   refusesRelease = false;
   supportsGuard = true;
   revisions = new Map();
+  #contexts = new Map();
+  guardRefusal = null;
   accepted = [];
   beforeReply = null;
   get lastId() { return this.#lastId; }
@@ -94,6 +97,7 @@ export class TestHost {
   /** Set to a promise to hold back the answers to the plugin's calls. */
   gate = null;
   #waiting = new Map();
+  #stopping = false;
   #lastId = 0;
 
   /** @param {string} plugin The folder of the plugin or of its package. */
@@ -195,12 +199,19 @@ export class TestHost {
     this.notify("chat.revoked", { chat });
   }
 
+  selectAccount(chat, account) {
+    this.accounts.set(chat, account);
+    this.revisions.set(chat, randomUUID());
+  }
+
   /** Delivers the end of a turn and waits until the plugin is done with it. */
   async endTurn(chat, exchange) {
-    const sent = this.accepted.find((one) => one.chat === chat &&
-      exchange.messages.some((msg) => msg.author === "operator" && msg.text === one.text));
+    // The host returns the attempt ID at admission, never by matching text.
+    const sent = this.accepted.some(
+      (one) => one.chat === chat && one.turn === exchange.turn,
+    );
     this.turns.set(exchange.turn, {
-      ...(sent ? { attemptId: sent.guard.attemptId } : { origin: "operator" }),
+      ...(!sent && { origin: "operator" }),
       ...exchange,
     });
     this.event("turn.ended", chat, { turn: exchange.turn });
@@ -228,7 +239,10 @@ export class TestHost {
   }
 
   async stop() {
-    await this.call("deactivate");
+    if (!this.#stopping) {
+      this.#stopping = true;
+      await this.call("deactivate");
+    }
     const [code] = await this.exit;
     return code;
   }
@@ -294,6 +308,8 @@ export class TestHost {
     }
     await this.gate;
     await this.beforeReply?.(method, params);
+    // Deactivation is the last request on the pipe, including for late calls.
+    if (this.#stopping) return;
     const refuse = (code) =>
       this.write({
         jsonrpc: "2.0",
@@ -318,6 +334,7 @@ export class TestHost {
     if (method === "context.release") {
       if (this.refusesRelease) return refuse("release_failed");
       this.packs.delete(params.chat);
+      this.#contexts.delete(params.chat);
       this.revisions.delete(params.chat);
     }
     if (method === "context.set") {
@@ -336,7 +353,11 @@ export class TestHost {
         return fail("The plugin does not keep this chat's history");
       }
       this.packs.set(params.chat, params.blocks);
-      this.revisions.set(params.chat, String(id));
+      const context = JSON.stringify(params);
+      if (this.#contexts.get(params.chat) !== context) {
+        this.#contexts.set(params.chat, context);
+        this.revisions.set(params.chat, randomUUID());
+      }
     }
     if (method === "chat.sendGuard" || method === "chat.send") {
       if (this.stopped.has(params.chat)) return refuse("stopped");
@@ -347,12 +368,35 @@ export class TestHost {
       }
       const { guard } = params;
       const account = this.accounts.get(params.chat);
-      if (!guard || guard.version !== 1 || revision !== guard.revision ||
-          guard.account !== account?.account || guard.provider !== account?.provider)
-        return refuse("guard_mismatch");
+      assert.equal(guard.version, 1);
+      if (
+        this.guardRefusal ||
+        revision !== guard.revision ||
+        guard.account !== account?.account ||
+        guard.provider !== account?.provider
+      ) {
+        return this.write({
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32000,
+            message: "The plugin turn did not start",
+            data: this.guardRefusal ?? {
+              code: "guard_stale",
+              notStarted: true,
+            },
+          },
+        });
+      }
       assert.ok([...params.text].length <= 32000);
       assert.ok(guard.attemptId);
-      this.accepted.push(params);
+      const turn = randomUUID();
+      this.accepted.push({ ...params, turn });
+      return this.write({
+        jsonrpc: "2.0",
+        id,
+        result: { accepted: true, attemptId: guard.attemptId, turn },
+      });
     }
     if (method === "chat.turns") {
       const all = [...this.turns.values()];
