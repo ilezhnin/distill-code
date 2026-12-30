@@ -160,7 +160,9 @@ mod windows_acl {
         Foundation::*,
         Security::{Authorization::*, *},
         Storage::FileSystem::*,
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
+        System::Threading::{
+            GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
+        },
     };
 
     // Descriptors and SID strings returned by advapi32 belong to LocalFree.
@@ -190,24 +192,63 @@ mod windows_acl {
         Ok(name)
     }
 
-    fn user_sid() -> Result<String> {
-        // TOKEN_USER points into the same aligned buffer as the returned SID.
+    struct OwnerSids {
+        user: String,
+        default_owner: String,
+    }
+
+    impl OwnerSids {
+        fn current() -> Result<Self> {
+            unsafe {
+                let mut raw = null_mut();
+                if OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, 1, &mut raw) == 0 {
+                    let err = GetLastError();
+                    if err != ERROR_NO_TOKEN {
+                        return Err(Error::from_raw_os_error(err as i32));
+                    }
+                    check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw))?;
+                }
+                let token = OwnedHandle::from_raw_handle(raw);
+                // Each result points into its aligned buffer. Copy the SID before reuse.
+                let query = |class, buffer: &mut [usize; 32]| {
+                    let mut used = 0;
+                    check(GetTokenInformation(
+                        token.as_raw_handle(),
+                        class,
+                        buffer.as_mut_ptr().cast(),
+                        std::mem::size_of_val(buffer) as u32,
+                        &mut used,
+                    ))
+                };
+                let mut buffer = [0usize; 32];
+                query(TokenUser, &mut buffer)?;
+                let user = sid_string((*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid)?;
+                query(TokenOwner, &mut buffer)?;
+                let default_owner = sid_string((*buffer.as_ptr().cast::<TOKEN_OWNER>()).Owner)?;
+                Ok(Self {
+                    user,
+                    default_owner,
+                })
+            }
+        }
+
+        fn check(&self, actual: &str) -> Result<()> {
+            // An elevated token can default to Administrators. Membership alone
+            // never qualifies, and Everyone, Authenticated Users and Users are public.
+            if matches!(actual, "S-1-1-0" | "S-1-5-11" | "S-1-5-32-545")
+                || (actual != self.user && actual != self.default_owner)
+            {
+                return Err(Error::other("Discovery owner mismatch"));
+            }
+            Ok(())
+        }
+    }
+
+    // The caller keeps the token buffer or security descriptor alive for this call.
+    unsafe fn sid_string(raw: PSID) -> Result<String> {
         unsafe {
-            let mut raw = null_mut();
-            check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw))?;
-            let token = OwnedHandle::from_raw_handle(raw);
-            let mut buffer = [0usize; 32];
-            let mut used = 0;
-            check(GetTokenInformation(
-                token.as_raw_handle(),
-                TokenUser,
-                buffer.as_mut_ptr().cast(),
-                std::mem::size_of_val(&buffer) as u32,
-                &mut used,
-            ))?;
-            let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
             let mut sid = null_mut();
-            check(ConvertSidToStringSidW(user.User.Sid, &mut sid))?;
+            check(ConvertSidToStringSidW(raw, &mut sid))?;
             let _sid = Local(sid.cast());
             let mut len = 0;
             while *sid.add(len) != 0 {
@@ -217,15 +258,23 @@ mod windows_acl {
         }
     }
 
-    pub(super) struct Policy(Local);
+    pub(super) struct Policy {
+        descriptor: Local,
+        owners: OwnerSids,
+    }
+
     impl Policy {
         pub(super) fn new(public: bool) -> Result<Self> {
-            let sid = user_sid()?;
+            let owners = OwnerSids::current()?;
+            let sid = &owners.user;
             let read = if public { "(A;;0x1200a9;;;WD)" } else { "" };
-            Self::from_sddl(&format!("O:{sid}D:P(A;;FA;;;{sid})(A;;FA;;;SY){read}"))
+            Self::from_sddl(
+                &format!("O:{sid}D:P(A;;FA;;;{sid})(A;;FA;;;SY){read}"),
+                owners,
+            )
         }
 
-        fn from_sddl(sddl: &str) -> Result<Self> {
+        fn from_sddl(sddl: &str, owners: OwnerSids) -> Result<Self> {
             let mut raw = null_mut();
             unsafe {
                 check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -235,13 +284,16 @@ mod windows_acl {
                     null_mut(),
                 ))?;
             }
-            Ok(Self(Local(raw)))
+            Ok(Self {
+                descriptor: Local(raw),
+                owners,
+            })
         }
 
         fn attributes(&self) -> SECURITY_ATTRIBUTES {
             SECURITY_ATTRIBUTES {
                 nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: self.0 .0,
+                lpSecurityDescriptor: self.descriptor.0,
                 bInheritHandle: 0,
             }
         }
@@ -297,7 +349,7 @@ mod windows_acl {
                     check(SetKernelObjectSecurity(
                         file.as_raw_handle(),
                         DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                        self.0 .0,
+                        self.descriptor.0,
                     ))?;
                 }
             }
@@ -323,16 +375,10 @@ mod windows_acl {
                     return Err(Error::from_raw_os_error(status as i32));
                 }
                 let actual = Local(descriptor);
-                let mut expected = null_mut();
-                let mut defaulted = 0;
-                check(GetSecurityDescriptorOwner(
-                    self.0 .0,
-                    &mut expected,
-                    &mut defaulted,
-                ))?;
-                if owner.is_null() || EqualSid(owner, expected) == 0 {
+                if owner.is_null() {
                     return Err(Error::other("Discovery owner mismatch"));
                 }
+                self.owners.check(&sid_string(owner)?)?;
                 Ok(actual)
             }
         }
@@ -362,7 +408,7 @@ mod windows_acl {
                     ))
                 }
             }
-            if acl(&self.check_owner(file)?)? != acl(&self.0)? {
+            if acl(&self.check_owner(file)?)? != acl(&self.descriptor)? {
                 return Err(Error::other("Unexpected discovery ACL"));
             }
             Ok(())
@@ -394,6 +440,45 @@ mod windows_acl {
         }
     }
 
+    #[test]
+    fn accepts_elevated_token_owner_and_user() -> Result<()> {
+        let elevated = OwnerSids {
+            user: "S-1-5-21-1-2-3-1001".into(),
+            default_owner: "S-1-5-32-544".into(),
+        };
+        elevated.check(&elevated.user)?;
+        elevated.check(&elevated.default_owner)
+    }
+
+    #[test]
+    fn rejects_unrelated_discovery_owners() {
+        let elevated = OwnerSids {
+            user: "S-1-5-21-1-2-3-1001".into(),
+            default_owner: "S-1-5-32-544".into(),
+        };
+        let refused = |owners: &OwnerSids, sid: &str| {
+            assert_eq!(
+                owners.check(sid).unwrap_err().to_string(),
+                "Discovery owner mismatch"
+            );
+        };
+        refused(&elevated, "S-1-5-21-1-2-3-1002");
+        refused(&elevated, "S-1-5-18");
+        for sid in ["S-1-1-0", "S-1-5-11", "S-1-5-32-545"] {
+            refused(&elevated, sid);
+            let broad = OwnerSids {
+                user: elevated.user.clone(),
+                default_owner: sid.into(),
+            };
+            refused(&broad, sid);
+        }
+        let standard = OwnerSids {
+            user: elevated.user.clone(),
+            default_owner: elevated.user,
+        };
+        refused(&standard, &elevated.default_owner);
+    }
+
     #[cfg(test)]
     #[test]
     fn audit_f2_regression() -> Result<()> {
@@ -417,7 +502,15 @@ mod windows_acl {
                 }
                 let _sd = Local(sd);
                 let mut trustee = std::mem::zeroed();
-                BuildTrusteeWithNameW(&mut trustee, name.as_mut_ptr());
+                let _sid;
+                if account.starts_with("S-") {
+                    let mut sid = null_mut();
+                    check(ConvertStringSidToSidW(name.as_ptr(), &mut sid))?;
+                    _sid = Local(sid);
+                    BuildTrusteeWithSidW(&mut trustee, sid);
+                } else {
+                    BuildTrusteeWithNameW(&mut trustee, name.as_mut_ptr());
+                }
                 let mut mask = 0;
                 let status = GetEffectiveRightsFromAclW(acl, &trustee, &mut mask);
                 match status {
@@ -430,11 +523,13 @@ mod windows_acl {
         let base = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let path = super::discovery_file_path(&base, 123);
         let dir = path.parent().unwrap();
-        let sid = user_sid()?;
+        let owners = OwnerSids::current()?;
+        let sid = &owners.user;
         // An inherited Everyone read ACE includes both sandbox accounts.
-        let parent = Policy::from_sddl(&format!(
-            "O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;0x1200a9;;;WD)"
-        ))?;
+        let parent = Policy::from_sddl(
+            &format!("O:{sid}D:P(A;OICI;FA;;;{sid})(A;OICI;0x1200a9;;;WD)"),
+            owners,
+        )?;
         unsafe {
             check(CreateDirectoryW(
                 wide(&base)?.as_ptr(),
@@ -452,8 +547,15 @@ mod windows_acl {
             )
         };
         let before = open(dir)?;
+        private.check_owner(&before)?;
         assert!(private.verify(&before).is_err());
-        let mut accounts = Vec::new();
+        // Hosted runners may lack local sandbox accounts. Always check Everyone
+        // and BUILTIN\Users by SID, plus each sandbox account present on this host.
+        let mut accounts = vec!["S-1-1-0", "S-1-5-32-545"];
+        for account in &accounts {
+            let mask = rights(&before, account)?.expect("well-known trustee must resolve");
+            assert_ne!(mask & FILE_READ_DATA, 0);
+        }
         for name in ["CodexSandboxOffline", "CodexSandboxOnline"] {
             if let Some(mask) = rights(&before, name)? {
                 assert_ne!(mask & FILE_READ_DATA, 0);
@@ -481,15 +583,13 @@ mod windows_acl {
             assert_eq!(rights(&published, account)?, Some(0));
         }
         println!(
-            "Checked effective rights of {} sandbox accounts",
-            accounts.len()
+            "Checked effective rights of Everyone, BUILTIN\\Users and {} sandbox accounts",
+            accounts.len() - 2
         );
         drop(published);
         std::fs::remove_file(path.as_path())?;
         std::fs::remove_dir(dir)?;
         std::fs::remove_dir(base)?;
-        assert_eq!(accounts.len(), 2, "both sandbox accounts must map");
-        assert_ne!(accounts[0], accounts[1]);
         Ok(())
     }
 }
