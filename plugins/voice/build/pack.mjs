@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.6.1]
+//   node build/pack.mjs OUT_DIR [--version 0.6.2]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -20,13 +20,15 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { ACCEPTED, PRESETS } from "../backend/tts-qwen-adapter.mjs";
+import { MODELS } from "../backend/tts-silero-adapter.mjs";
 import { readManifest } from "./manifest.mjs";
 import { readZip, writeZip } from "./zip.mjs";
 
 const VOICE = fileURLToPath(new URL("..", import.meta.url));
 const SUMS = "SHA256SUMS";
-/** Models are installed apart, so nothing big belongs in a package. */
+/** The only exception to the size budget is the exact published MIT file. */
 const MAX_BYTES = 5_000_000;
+const OPEN_MODEL = "backend/setup/" + MODELS.open.file;
 
 /**
  * What Voice 0.1.0 consists of. Each entry is a path in the package and, where
@@ -80,7 +82,7 @@ const EXPRESSIVE_FILES = [
  */
 const CASTING_FILES = [["backend/casting.mjs"], ["backend/commands.mjs"]];
 
-/** The Russian voices. Their models are installed apart and never packed. */
+/** The Russian voices before the introduction of in-app setup. */
 const SILERO_FILES = [
   ["backend/src/speakable/respell.mjs", "src/speakable/respell.mjs"],
   ["backend/tts-silero-adapter.mjs"],
@@ -110,6 +112,13 @@ const QWEN_FILES = [
   [NOTICE],
   ...RECORDINGS.map((path) => [path]),
 ];
+
+const SETUP = [
+  MODELS.open.file,
+  "setup.mjs", "provision.mjs", "bootstrap.mjs", "THIRD-PARTY.md",
+  ...["nano", "silero", "qwen"].flatMap((id) =>
+    [`install-${id}-runtime.mjs`, `${id}-requirements.lock.txt`]),
+].map((name) => ["backend/setup/" + name, "build/" + name]);
 
 const WITH_CASTING = [
   ...FILES,
@@ -189,9 +198,9 @@ export const RELEASES = {
   // A natural voice can follow a speaker of the library. The recordings of the
   // operator stay in the data folder: no package ever holds one.
   "0.5.0": { dataSchema: 5, files: WITH_CASTING },
-  "0.6.1": { dataSchema: 5, files: WITH_CASTING },
+  "0.6.2": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
 };
-const LAST = "0.6.1";
+const LAST = "0.6.2";
 /** Those whose plugin.json is kept beside this file. */
 const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0"];
 const WITH_EXPRESSIVE = "0.3.0";
@@ -245,7 +254,7 @@ function checkName(path) {
     path === "plugin.json" || path === SUMS || path.startsWith("backend/"),
     `${path} has no place in a package.`,
   );
-  if (RECORDINGS.includes(path)) return;
+  if (RECORDINGS.includes(path) || path === OPEN_MODEL) return;
   for (const [pattern, what] of PRIVATE) {
     check(!pattern.test(path), `${path} is ${what} and must not be packed.`);
   }
@@ -340,10 +349,14 @@ function checkRecordings(files, { description = "" }) {
 /** Checks a finished package from its bytes alone. Returns its files. */
 export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   check(
-    bytes.length < MAX_BYTES,
-    `The package has ${bytes.length} bytes, and ${MAX_BYTES} are too many.`,
+    bytes.length < MAX_BYTES + MODELS.open.bytes,
+    `The package has ${bytes.length} bytes. Excluding Silero, ${MAX_BYTES} are too many bytes.`,
   );
   const files = readZip(bytes);
+  const model = files.get(OPEN_MODEL);
+  if (model) check(model.length === MODELS.open.bytes && sha256(model) === MODELS.open.sha256,
+    "The bundled Silero model does not match the published pin.");
+  check(bytes.length - (model?.length ?? 0) < MAX_BYTES, `Excluding Silero, ${MAX_BYTES} are too many bytes.`);
   check(files.has(SUMS), `${SUMS} is missing.`);
   check(files.has("plugin.json"), "plugin.json is missing.");
   const names = new Set([...files.keys()].map((path) => path.toLowerCase()));
@@ -363,7 +376,7 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   }
   for (const [path, data] of files) {
     checkName(path);
-    checkContent(path, data, canaries);
+    if (path !== OPEN_MODEL) checkContent(path, data, canaries);
     if (path === SUMS) continue;
     check(listed.has(path), `${path} is not listed in ${SUMS}.`);
     check(listed.get(path) === sha256(data), `${path} was changed.`);
@@ -373,7 +386,23 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   const manifest = readManifest(files.get("plugin.json"));
   const { entry } = manifest.backend;
   check(files.has(entry), `${entry} is missing.`);
+  if (manifest.version === LAST) {
+    for (const [name] of SETUP) check(files.has(name), name + " is missing.");
+    const notices = files.get("backend/setup/THIRD-PARTY.md").toString("utf8");
+    const russian = notices.split("## Russian voices")[1]?.split("## uv")[0].trim();
+    check(russian && sha256(russian) === "065144078ca5d71c17035738307033339e8700835a8fd05287a8b34e4fc84086",
+      "The Silero licence notice is missing or changed.");
+    check(JSON.stringify(manifest.installTerms?.files) === JSON.stringify([NOTICE, LICENCE]),
+      "Show NOTICE.md and LICENSE.md before installation.");
+    for (const lang of ["en", "es"]) {
+      const summary = manifest.installTerms[lang];
+      check(["OpenRAIL", "2", "LICENSE.md", "NOTICE.md"].every((word) => summary.includes(word)),
+        "The installation summary must include the OpenRAIL obligations.");
+    }
+  } else check(!model, "Only the setup package may include Silero.");
   checkRecordings(files, manifest);
+  if (manifest.version === LAST)
+    check(sha256(files.get(NOTICE)) === ACCEPTED.notice, "The OpenRAIL notice has changed.");
   return files;
 }
 
@@ -515,6 +544,12 @@ export function pack({
   const contents = files
     .map(([path, source = path]) => {
       const data = read(root, path, source);
+      if (path === "backend/index.mjs")
+        return [path, Buffer.from(version === LAST
+          ? data.toString().replace("../build/setup.mjs", "./setup/setup.mjs")
+          : data.toString().replace(/^    contributes\("voice-setup"\).*\n/m, ""))];
+      if (path.startsWith("backend/setup/") && path.endsWith(".mjs"))
+        return [path, Buffer.from(data.toString().replaceAll('"../backend/', '"../'))];
       if (path === "plugin.json") return [path, describeRelease(data, version)];
       if (path === "backend/commands.mjs" && ["0.2.0", "0.3.0", "0.5.0"].includes(version))
         return [path, beforeItemForms(data)];

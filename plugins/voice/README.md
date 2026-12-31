@@ -3,18 +3,69 @@
 Reads replies aloud in Levocat Flock. Three voice types: Natural voices (Qwen3-TTS, on an NVIDIA graphics card), Russian
 voices (Silero) and Compact (KittenTTS), both on the processor.
 
+## Setup in Flock
+
+Before installing Voice, review the [OpenRAIL terms](backend/presets/LICENSE.md) and
+[redistribution notice](backend/presets/NOTICE.md) in the package confirmation.
+On Windows x64 with Flock 0.6.4 or later, choose the voice type in Voice settings. Review the
+download estimate, hardware and terms. Accept and prepare starts one background job. You can
+cancel and review again to retry. Personal Silero voices require separate consent for
+non-commercial use. Natural voices require acceptance of the bundled OpenRAIL terms.
+
+The package includes the installers, wheel locks, the MIT Silero base model and
+[third-party notices](build/THIRD-PARTY.md). Setup verifies the bundled model against its
+SHA-256 pin while copying it after consent. Other models are separate downloads.
+It uses Flock's managed Node to verify and extract uv 0.13.6 from the pinned Windows wheel.
+uv installs managed CPython 3.12.16 without registering it or changing PATH. The selected
+engine alone gets its pinned wheels and models. No developer tools are needed.
+
+The `engine` selector and its dependent voice selectors share the fieldless `voice-setup`
+command. Only the parent checks the saved choice on opening the page. Choosing a
+different speaker also checks its prerequisites before the short settings validation.
+Call `command.invoke` with `{ command: "voice-setup", args: { op, key, value, token? } }`.
+The host owns the setting and saves a pending choice only after readiness and `settings.check`.
+
+- `status` checks the selected files without downloading. `review` requests a new offer.
+  An `installed` reply means the package needs setup. It includes `terms`, `requirements`,
+  `downloadBytes` (approximate transfer for an empty cache, excluding the package)
+  and a single-use offer token valid for ten minutes in this activation.
+- Send `start` with that token only on explicit acceptance. A `preparing` reply carries
+  the run token and stage. During downloads, `downloadKind` distinguishes `runtime` from
+  `model`. Model progress includes `percent`, one-based `fileIndex` and `fileCount` across
+  the model set, including files already cached. Poll `status`
+  with the run token or use it with `cancel`. The worker has a one-hour deadline.
+- `ready` follows integrity checks, a player probe and checks for the selected speaker
+  and required graphics memory. Installation also exercises synthesis
+  without playing sound. A `failed` reply has a bounded reason. A failed job retains
+  its last public `stage` and, for downloads, `downloadKind`. No process output, paths
+  or job tokens are returned on failure. Retry with a fresh review.
+
+Setup checks format-2 receipts and copies reusable model files through their pinned hashes.
+The 0.6.0 layout lacks those receipts. A missing or incompatible runtime gets a private
+`v-XXXXXX` directory in the voice cache and a matching receipt directory in plugin data.
+Only a verified replacement gets an atomic `<engine>-active.txt` pointer in that data
+generation. Absence of the pointer selects the original 0.6.1 layout. Previous generations,
+speaker data and settings stay in place. An `<engine>-preparing` marker reports an
+interrupted installation after a restart. Retry starts a fresh review. After acceptance,
+setup removes abandoned staging pairs only when their owner has exited, both pending
+markers match the claim for this data root and no engine selects them. Unmarked directories
+are left alone. Direct downloads can resume twice within a run and still require the full pin.
+
+## Developer commands
+
 ```text
-node build/pack.mjs OUT_DIR --version 0.6.1
+node build/pack.mjs OUT_DIR --version 0.6.2
 node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR [--verify]
 node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR [--personal] [--verify]
 node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR [--from MODELS_DIR] [--verify]
 node build/check-endings.mjs CACHE_DIR DATA_DIR --whisper DIR --out DIR [--control DIR]
 ```
 
-The package holds no model. `CACHE_DIR` is the folder `cache/plugins/voice` of the Flock data folder. The installer needs
-[uv](https://docs.astral.sh/uv/) and about 13 GB, shows the terms and asks before it does anything.
+The standalone CLI installers require [uv](https://docs.astral.sh/uv/).
+Use matching cache and receipt paths for one generation. For the original layout, `CACHE_DIR`
+is the folder `cache/plugins/voice` of the Flock data folder.
 
-`DATA_DIR` must be the active plugin data directory supplied by the host. Use an isolated cache and
+The original `DATA_DIR` is the active plugin data directory supplied by the host. Use an isolated cache and
 data directory for tests. Set `FLOCK_VOICE_ENGINE_DIR` and `FLOCK_VOICE_DATA_DIR` to those directories
 when running installed-engine tests. The installer builds a fresh Python 3.12 Windows x64 environment
 in a directory ending in `-v2`. Older environments remain available for rollback. Verification reads
@@ -26,7 +77,7 @@ Silero uses torch 2.16.0 for CPU. Qwen uses torch 2.16.0 and torchaudio 2.11.1 f
 Natural voices need a compatible NVIDIA card and [CUDA 13 driver](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html).
 Install into a clean cache when switching from the CUDA 12.8 runtime.
 
-The packer defaults to 0.6.1. Use fresh output directories. Existing files are accepted only after
+The packer defaults to 0.6.2. Use fresh output directories. Existing files are accepted only after
 an identical readback. For rollback select the previously verified archive and its data generation.
 For large transcript lists, supply a speaker ID and continue with the previous page's `next` hash
 in `afterClip` while `more` is true.
@@ -112,9 +163,9 @@ The download page gets this text above the link, word for word, and `LICENSE.md`
 
 > By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.
 >
-> Voice 0.5.0 contains voice recordings under OpenRAIL. LICENSE.md and NOTICE.md are beside this file and inside it.
+> Voice 0.6.2 contains voice recordings under OpenRAIL. LICENSE.md and NOTICE.md are beside this file and inside it.
 >
-> To go back to 0.4.0, use Rollback, and before Uninstall: an uninstall keeps the data of 0.5.0, which 0.4.0 refuses.
+> The included Silero v5 CIS base model is distributed under MIT. See backend/setup/THIRD-PARTY.md.
 >
 > A natural voice can also follow a recording of your own. Such recordings and their texts stay on your computer and
 > are in no package.

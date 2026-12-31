@@ -19,6 +19,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -46,53 +47,88 @@ const runtimeDir = (cacheDir) => join(cacheDir, "runtime-v2");
 
 // --- what the installer needs from outside ------------------------------------
 
-const download = ({ repo, revision }, name) =>
-  fetchBytes(`https://huggingface.co/${repo}/resolve/${revision}/${name}`);
+const download = ({ repo, revision, files }, name) =>
+  fetchBytes(`https://huggingface.co/${repo}/resolve/${revision}/${name}`, undefined, files[name].bytes);
 
-/** The bytes of one published file. */
-export async function* fetchBytes(url) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SILENCE_MS);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    for await (const bytes of response.body) {
-      timer.refresh();
-      yield bytes;
+/** Resume within this attempt only. The caller hashes the entire stream once. */
+export async function* fetchBytes(url, signal, total) {
+  let received = 0;
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    if (attempt) await delay(500 * attempt, undefined, { signal });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SILENCE_MS);
+    let retry = true;
+    try {
+      const headers = { "User-Agent": "Flock-Voice/0.6.2", "Accept-Encoding": "identity" };
+      if (received) headers.Range = `bytes=${received}-`;
+      const response = await fetch(url, {
+        signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        headers,
+      });
+      if (response.status === 206) {
+        const range = response.headers.get("content-range");
+        if (!received || range !== `bytes ${received}-${total - 1}/${total}`) {
+          retry = false;
+          throw new Error("Unexpected byte range");
+        }
+      } else if (response.status !== 200) {
+        retry = [408, 429, 500, 502, 503, 504].includes(response.status);
+        throw new Error(`HTTP ${response.status}`);
+      }
+      // A server without range support may send the whole file again.
+      let skip = response.status === 200 ? received : 0;
+      for await (const chunk of response.body) {
+        timer.refresh();
+        const bytes = chunk.subarray(skip);
+        skip = Math.max(0, skip - chunk.length);
+        if (!bytes.length) continue;
+        received += bytes.length;
+        yield bytes;
+      }
+      if (total && received < total) throw new Error("Incomplete download");
+      return;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!retry || attempt >= 2 || (received && (!total || received >= total))) {
+        const reason = controller.signal.aborted ? "no answer" : error.message;
+        throw new InstallError("download_failed", `${url}: ${reason}`);
+      }
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
     }
-  } catch (error) {
-    const reason = controller.signal.aborted ? "no answer" : error.message;
-    throw new InstallError("download_failed", `${url}: ${reason}`);
-  } finally {
-    clearTimeout(timer);
-    controller.abort(); // Ends a download that was not read to the end.
   }
 }
 
 /** Runs a program and returns what it printed. */
-export function runProgram(command, args) {
+export function runProgram(command, args, { signal, env, cwd } = {}) {
+  signal?.throwIfAborted();
   const { promise, resolve: done, reject } = Promise.withResolvers();
   const child = spawn(command, args, {
     stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
+    windowsHide: true, signal, env, cwd,
   });
   let printed = "";
   let errors = "";
+  let failed;
   child.stdout.setEncoding("utf8").on("data", (text) => {
-    printed += text;
+    if (printed.length + text.length > 32 * 1024 * 1024) {
+      failed ??= new InstallError("program_failed", "Unexpected program output");
+      child.kill();
+    } else printed += text;
   });
   child.stderr.setEncoding("utf8").on("data", (text) => {
-    errors += text;
+    errors = (errors + text).slice(-4096);
   });
-  child.on("error", (error) =>
-    reject(
-      new InstallError(
-        "program_failed",
-        `${command} cannot be started (${error.code})`,
-      ),
-    ),
-  );
+  // Abort emits error before exit. Keep staging in place until the installer
+  // and any subprocesses sharing its pipes have finished with those files.
+  child.on("error", (error) => {
+    failed ??= new InstallError("program_failed", `${command} cannot be started (${error.code})`);
+  });
   child.on("close", (code) => {
+    if (signal?.aborted) return reject(signal.reason);
+    if (failed) return reject(failed);
     if (code === 0) return done(printed);
     const text = `${command} ended with code ${code}\n${errors.trim()}`;
     reject(new InstallError("program_failed", text));
@@ -135,10 +171,10 @@ export async function verifyFile(path, want) {
   for await (const _ of pinned(createReadStream(path), path, want));
 }
 
-export async function installFile(path, bytes, want) {
-  const part = `${path}.${randomUUID()}.part`;
+export async function installFile(path, bytes, want, staging = dirname(path)) {
+  const part = join(staging, `${randomUUID()}.part`);
+  const file = await open(part, "wx");
   try {
-    const file = await open(part, "wx");
     try {
       for await (const piece of pinned(bytes, path, want)) {
         await file.writeFile(piece);
@@ -165,13 +201,24 @@ export function readLock(text) {
   return Object.fromEntries(pins.map(([, name, version]) => [name, version]));
 }
 
-const CHECK_RECORDS = `
+const CHECK_RECORDS = String.raw`
 import base64, hashlib, json, sys
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import distributions
 from pathlib import Path
-root = Path(sys.prefix).resolve()
+def canonical(path):
+    # Windows keeps the extended prefix on long resolved wheel paths only.
+    # Compare and open all resolved paths in the same namespace.
+    resolved = Path(path).resolve()
+    if sys.platform != "win32" or resolved.drive.startswith("\\\\?\\"):
+        return resolved
+    if resolved.drive.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + str(resolved)[2:])
+    return Path("\\\\?\\" + str(resolved))
+root = canonical(sys.prefix)
 def named(path):
+    if not path.is_relative_to(root):
+        return "File outside the runtime"
     return path.relative_to(root).as_posix()
 def is_right(entry):
     path, size, digest = entry
@@ -182,14 +229,14 @@ def is_right(entry):
     return base64.urlsafe_b64encode(found).rstrip(b"=").decode() == digest
 entries, records = [], []
 for package in sorted(distributions(), key=lambda package: package.metadata["Name"].lower()):
-    record = Path(package.locate_file(f"{Path(package._path).name}/RECORD")).resolve()
+    record = canonical(package.locate_file(f"{Path(package._path).name}/RECORD"))
     if not record.is_relative_to(root) or not record.is_file():
         print(json.dumps({"wrong": named(record)}))
         sys.exit()
     records.append(record)
     for file in package.files:
         if file.hash is not None and file.hash.mode == "sha256":
-            entries.append((Path(file.locate()).resolve(), file.size, file.hash.value))
+            entries.append((canonical(file.locate()), file.size, file.hash.value))
 with ThreadPoolExecutor(8) as pool:
     wrong = [entry[0] for entry, right in zip(entries, pool.map(is_right, entries)) if not right]
 print(json.dumps({"wrong": named(wrong[0]) if wrong else None,
@@ -283,7 +330,7 @@ export const pinsOf = (lock, model) => createHash("sha256")
 export async function ensureRuntime(options, { install = false, run, lock, model, indexes, check, validate }) {
   const { engine, dataDir, python } = options;
   const folder = resolve(python, "../..");
-  if (run === runProgram && pinsOf(lock, model) !== options.pins)
+  if ((run === runProgram || run.managed) && pinsOf(lock, model) !== options.pins)
     throw new InstallError("stale_pins", "The installer and runtime pins disagree");
   if (!existsSync(folder)) {
     if (!install) throw new InstallError("runtime_missing", "Install the voice first");
@@ -377,6 +424,7 @@ export async function install({
   lock = LOCK,
   run = runProgram,
   fetchFile = download,
+  staging,
   report = () => {},
 }) {
   checkCacheDir(cacheDir);
@@ -386,7 +434,7 @@ export async function install({
     const path = join(modelDir(cacheDir), name);
     const isThere = existsSync(path);
     if (isThere) await verifyFile(path, want);
-    else await installFile(path, fetchFile(model, name), want);
+    else await installFile(path, fetchFile(model, name), want, staging);
     report(`${name}: ${isThere ? "already there" : "installed"}`);
   }
   const isThere = existsSync(runtimeDir(cacheDir));

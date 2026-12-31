@@ -124,14 +124,15 @@ function readFolder(path, name) {
 /**
  * @param {object} options
  * @param {object} options.manifest The content of plugin.json.
- * @param {(options: { baseDir: string, engine?: string, device?: string, log: (code: string) => void }) => object} options.createEngine
+ * @param {Function} [options.loadPlayback] Loads the engine and sink factories and setup on activation.
+ * @param {(options: { baseDir: string, engine?: string, device?: string, log: (code: string) => void }) => object} [options.createEngine]
  *   Makes `QwenEngine`, `SileroEngine`, `NanoEngine`, `CloneEngine` or one like
  *   them, as the settings `engine` and `device` say. `check` gets the built-in
  *   voice that is chosen, and throws a `VoiceError` when it cannot speak with it.
  *   One that has to load a model first also has `probe`, `prepare` and `isWarm`.
  *   One with `capabilities.clones` speaks with a recording of the library and
  *   has `forget`. When only some of its voices do, `usesSpeaker` says which.
- * @param {(options: { command: string, verify?: Function }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} options.createSink
+ * @param {(options: { command: string, verify?: Function }) => { close(): Promise<void> } & import("../src/playback/playback.mjs").Sink} [options.createSink]
  * @param {typeof import("./library.mjs")} [options.library] Keeps the data
  *   since dataSchema 2. Voice of schema 1 saves nothing and has none.
  * @param {typeof import("./upgrade.mjs")} [options.upgrade] Brings older data to
@@ -150,7 +151,9 @@ export function runBackend({
   input,
   output,
   manifest,
+  loadPlayback,
   createEngine,
+  setup,
   createSink,
   library,
   upgrade,
@@ -776,23 +779,24 @@ export function runBackend({
     const { settings, baseDir } = state;
     const [{ fields }] = manifest.contributes["settings.schema"];
     const { options } = fields.find(({ key }) => key === "engine");
-    const lines = [];
-    for (const { value, label } of options) {
+    const lines = await Promise.all(options.map(async ({ value, label }) => {
       const asked = { ...settings, engine: value };
       const isUsed = value === settings.engine;
       if (active !== state || state.settings !== settings) throw changedVoice();
       const engine = isUsed ? state.engine : makeEngine(asked, baseDir, state.dataDir);
       const result = await stateOf(engine, asked, signal);
-      lines.push(`${label}: ${result}`);
-      if (engine.summary) lines.push(engine.summary);
-    }
-    return lines;
+      return [`${label}: ${result}`, ...(engine.summary ? [engine.summary] : [])];
+    }));
+    if (active !== state || state.settings !== settings) throw changedVoice();
+    return lines.flat();
   }
 
   async function stateOf(engine, settings, signal) {
     try {
       checkVoice(engine, settings);
-      const details = await probe(engine, signal);
+      // A command has 60 seconds. A short activation deadline would keep
+      // restarting the full inventory on every request for status.
+      const details = await probe(engine, signal, true, 50_000);
       return details ? `Ready. ${details}` : "Ready.";
     } catch (error) {
       if (!(error instanceof VoiceError)) throw error;
@@ -1025,8 +1029,11 @@ export function runBackend({
 
   // --- settings ---------------------------------------------------------------
 
-  const makeEngine = ({ engine, device }, baseDir, dataDir) =>
-    createEngine({ baseDir, dataDir, engine, device, log });
+  function makeEngine({ engine, device }, baseDir, dataDir) {
+    const current = setup?.location(baseDir, dataDir, engine);
+    return createEngine({ baseDir: current?.cacheDir ?? baseDir, dataDir: current?.dataDir ?? dataDir,
+      engine, device, log });
+  }
 
   const changedVoice = () => new VoiceError("cancelled", "The voice changed. Check again.");
   const player = (engine) => createSink({
@@ -1049,7 +1056,7 @@ export function runBackend({
     return { engine, sink, queue };
   }
 
-  async function probe(engine, signal, capability = true) {
+  async function probe(engine, signal, capability = true, limit = 2000) {
     const state = active;
     if (state.switching) throw changedVoice();
     const epoch = state.epoch;
@@ -1075,7 +1082,7 @@ export function runBackend({
     let timer;
     const busy = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new VoiceError("verifying",
-        "Checking voice files. Try again when verification finishes.")), 2000);
+        "Checking voice files. Try again when verification finishes.")), limit);
     });
     try {
       const [details] = await Promise.race([work, busy]);
@@ -1137,7 +1144,8 @@ export function runBackend({
     const engine = isSame ? active.engine : makeEngine(settings, baseDir, active.dataDir);
     try {
       checkVoice(engine, settings);
-      await probe(engine, signal);
+      if (active.setup?.takePlayerCheck(settings)) await engine.probe?.({ signal });
+      else await probe(engine, signal);
     } catch (error) {
       refusePathless(error);
     }
@@ -1254,6 +1262,12 @@ export function runBackend({
     const speakers =
       library && fromLibrary(() => library.SpeakerLibrary.open(data));
     const read = readSettings(manifest, settings === undefined ? speakers?.settings : settings);
+    if (loadPlayback) {
+      ({ createEngine, createSink, setup } = await loadPlayback());
+      if (ending) throw new VoiceError("ending", "Voice is shutting down");
+      if (active) throw new VoiceError("active", "Voice is active already");
+    }
+    if (setup) COMMANDS["voice-setup"] = ({ args }) => active.setup.invoke(args, active.settings);
     const state = {
       settings: read,
       baseDir,
@@ -1271,6 +1285,17 @@ export function runBackend({
       input: null,
       dictation: null,
     };
+    state.setup = setup?.createSetup(manifest, cacheDir, data, async (selected, replaced) => {
+      if (active !== state) throw changedVoice();
+      const current = state.settings.engine === selected.engine;
+      if (current && replaced) await replacePlayback(state);
+      if (active !== state || state.switching) throw changedVoice();
+      // Only the active backend knows the speaker bindings and whether its
+      // loaded model already occupies the required graphics memory.
+      const engine = current ? state.engine : makeEngine(selected, baseDir, data);
+      checkVoice(engine, selected);
+      await engine.probe?.();
+    });
     Object.assign(state, playback(read, state));
     if (expressive) {
       state.input = createInput({ baseDir, recognizer: read.recognizer });
@@ -1301,7 +1326,7 @@ export function runBackend({
       turn.stopped = true;
     }
     active = null;
-    await Promise.all([state.switching ?? retire(state), state.input?.close(), state.cleanup]);
+    await Promise.all([state.setup?.close(), state.switching ?? retire(state), state.input?.close(), state.cleanup]);
   }
 
   function end() {

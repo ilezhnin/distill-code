@@ -147,7 +147,7 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.6.1",
+      version: "0.6.2",
       hostApi: "^1.5",
     });
     assert.equal(await host.request("ping"), null);
@@ -1351,12 +1351,12 @@ describe("a failing engine", () => {
     await host.event("segment.closed", at);
     await until(() => host.states("c1").length > 0, "the status");
     assert.deepEqual(host.states("c1"), [
-      "The speech runtime is not installed",
+      "The speech runtime is not installed. Open Voice settings to prepare Compact.",
     ]);
     const click = { on: true, generation: 1 };
     const command = { command: "speak", chat: "c1", message: "m", ...click };
     await assert.rejects(host.request("command.invoke", command), (error) => {
-      assert.equal(error.message, "The speech runtime is not installed");
+      assert.equal(error.message, "The speech runtime is not installed. Open Voice settings to prepare Compact.");
       return true;
     });
     assert.doesNotMatch(JSON.stringify(host.calls), /canary|python/);
@@ -1952,6 +1952,32 @@ describe("a setting that Flock asks about first", () => {
 });
 
 describe("the status of the voice types", () => {
+  it("waits for a full inventory beyond the activation deadline", async () => {
+    let activated = false;
+    const { host } = open({
+      createEngine: ({ engine }) => ({
+        check() {
+          if (engine !== "silero") throw new VoiceError("runtime_missing", "Missing");
+        },
+        async *synthesize() {},
+        async close() {},
+      }),
+      createSink: () => ({
+        async probe() {
+          if (activated) await new Promise((resolve) => setTimeout(resolve, 2100));
+        },
+        async write() {},
+        async drain() {},
+        async stop() {},
+        async close() {},
+      }),
+    });
+    await host.request("activate", { dataDir: tmpdir() });
+    activated = true;
+    const lines = await host.request("command.invoke", { command: "voice-status" });
+    assert.ok(lines.includes("Russian voices: Ready."));
+  });
+
   it("has a line for each, and starts none of them", async () => {
     const speaks = async function* () {};
     const engines = {
@@ -2210,7 +2236,7 @@ describe("a speaker from the library", () => {
   it("comes through a door of its own, without dictation and the engines of 0.2.0", async () => {
     assert.deepEqual(
       manifest.contributes.command.map(({ id }) => id),
-      ["voice-status", ...Object.keys(casting.LIBRARY_COMMANDS)],
+      ["voice-status", "voice-setup", ...Object.keys(casting.LIBRARY_COMMANDS)],
     );
     // What is behind it serves the commands, and nothing of dictation does.
     const test = await cast();

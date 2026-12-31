@@ -50,7 +50,9 @@ export class WaveSink {
       name: "The sound player",
       command: this.#command,
       args: [
-        "-I", "-B",
+        // The player uses only the standard library. Skip site initialization
+        // and engine package startup hooks inside the device probe deadline.
+        "-I", "-B", "-S",
         fileURLToPath(new URL("./audio_sink_worker.py", import.meta.url)),
       ],
     });

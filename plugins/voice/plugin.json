@@ -1,10 +1,15 @@
 {
   "id": "voice",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "name": "Voice",
   "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+  "installTerms": {
+    "en": "Obtaining, installing, using or sharing Voice or its recordings binds you to OpenRAIL Section 2 for the recordings and generated speech. Require recipients to comply and pass on these terms. Include LICENSE.md with speech and both LICENSE.md and NOTICE.md with the package or recordings.",
+    "es": "Al obtener, instalar, usar o compartir Voice o sus grabaciones, aceptas la sección 2 de OpenRAIL para las grabaciones y la voz generada. Exige que los destinatarios cumplan y transmitan estas condiciones. Incluye LICENSE.md con la voz y LICENSE.md y NOTICE.md con el paquete o las grabaciones.",
+    "files": ["backend/presets/NOTICE.md", "backend/presets/LICENSE.md"]
+  },
   "hostApi": "^1.5",
-  "minApp": "0.6.2",
+  "minApp": "0.6.4",
   "dataSchema": 5,
   "backend": {
     "kind": "node",
@@ -15,7 +20,8 @@
     "chat.events:text",
     "chat.message:read",
     "device.audio",
-    "process.spawn"
+    "process.spawn",
+    "network"
   ],
   "contributes": {
     "chat.toggle": [
@@ -52,6 +58,7 @@
         "fields": [
           {
             "key": "engine",
+            "setupCommand": "voice-setup",
             "label": "Voice type",
             "description": "Natural voices need an NVIDIA graphics card with 6.5 GB of free memory. The others run on the processor.",
             "type": "select",
@@ -74,6 +81,7 @@
           },
           {
             "key": "qwenVoice",
+            "setupCommand": "voice-setup",
             "label": "Voice",
             "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
             "type": "select",
@@ -108,6 +116,7 @@
           },
           {
             "key": "sileroVoice",
+            "setupCommand": "voice-setup",
             "label": "Voice",
             "type": "select",
             "group": "Reading aloud",
@@ -153,6 +162,7 @@
           },
           {
             "key": "voice",
+            "setupCommand": "voice-setup",
             "label": "Voice",
             "type": "select",
             "group": "Reading aloud",
@@ -220,6 +230,11 @@
         "id": "voice-status",
         "label": "Check voice types",
         "description": "Tells for each voice type whether it can speak now, or why not."
+      },
+      {
+        "id": "voice-setup",
+        "label": "Set up voices",
+        "description": "Choose a voice type in Voice settings to review and prepare its files."
       },
       {
         "id": "speaker-add",

@@ -33,6 +33,10 @@ const isLine = (value, max) =>
 const isTexts = (value) => Array.isArray(value) && value.every(isText);
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const isPlain = (part) =>
+  /^[a-zA-Z0-9._-]+$/.test(part) &&
+  !part.endsWith(".") &&
+  !WINDOWS_DEVICE.test(part);
 
 /** Each member: whether it has to be there, and what it may be. */
 const MEMBERS = {
@@ -40,6 +44,10 @@ const MEMBERS = {
   version: [true, (version) => isText(version) && SEMVER.test(version)],
   name: [false, (name) => isLine(name, 64)],
   description: [false, (description) => isLine(description, 200)],
+  installTerms: [false, (terms) => isObject(terms) && Object.keys(terms).length === 3 &&
+    isLine(terms.en, 320) && isLine(terms.es, 320) && isTexts(terms.files) &&
+    terms.files.length >= 1 && terms.files.length <= 4 && new Set(terms.files).size === terms.files.length &&
+    terms.files.every((path) => path.split("/").every(isPlain))],
   hostApi: [true, (range) => isText(range) && /^\^1\.[0345]$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
@@ -66,10 +74,6 @@ function checkBackend({ kind, entry, ...rest }) {
   check(Object.hasOwn(ENTRY, kind), "backend.kind must be exe or node");
   check(isText(entry), "backend.entry must be a text");
   const [folder, ...parts] = entry.split("/");
-  const isPlain = (part) =>
-    /^[a-zA-Z0-9._-]+$/.test(part) &&
-    !part.endsWith(".") &&
-    !WINDOWS_DEVICE.test(part);
   check(
     folder === "backend" && parts.length > 0 && parts.every(isPlain),
     "backend.entry must be a plain path below backend/",

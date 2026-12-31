@@ -135,15 +135,14 @@ export class SileroEngine {
     if (!isFile(python)) {
       throw new VoiceError(
         "runtime_missing",
-        `Russian voices are not installed. Run install-silero-runtime.mjs or choose Compact: ${python}`,
+        `Russian voices are not installed. Open Voice settings to prepare them. ${python}`,
       );
     }
     const path = modelPathOf(this.#baseDir, model);
     if (!isFile(path)) {
-      const flag = model === MODELS.personal ? " --personal" : "";
       throw new VoiceError(
         "model_missing",
-        `This voice is not installed. Run install-silero-runtime.mjs${flag} or choose another: ${path}`,
+        `This voice is not installed. Open Voice settings to prepare it. ${path}`,
       );
     }
   }

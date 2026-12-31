@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 import { VoiceError } from "./errors.mjs";
 
 const damaged = () => new VoiceError("runtime_damaged",
-  "Voice files changed or have no valid receipt. Reinstall the selected voice in a clean cache.");
+  "Voice files changed or have no valid receipt. Open Voice settings to prepare them.");
 
 export const receiptPath = (dataDir, engine) => join(dataDir, engine + "-receipt.json");
 
@@ -106,6 +106,24 @@ export function verifier(options) {
   return () => pending ??= verify().finally(() => { pending = undefined; });
 }
 
+// Keep Python libraries' writable homes out of the package, interpreter and
+// operator profile. The host supplies a clean environment to the backend.
+export function voiceEnvironment(root) {
+  const env = {};
+  for (const name of ["SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"]) {
+    if (process.env[name]) env[name] = process.env[name];
+  }
+  const windows = env.SystemRoot ?? env.WINDIR;
+  if (windows) env.PATH = join(windows, "System32") + ";" + windows;
+  for (const name of ["TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"])
+    env[name] = root;
+  for (const name of ["XDG_CACHE_HOME", "TORCH_HOME", "HF_HOME", "NUMBA_CACHE_DIR",
+    "CUDA_CACHE_PATH", "MPLCONFIGDIR", "GRADIO_TEMP_DIR", "UV_CACHE_DIR",
+    "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_BIN_DIR", "UV_TOOL_DIR"])
+    env[name] = join(root, name.toLowerCase());
+  return { ...env, PYTHONDONTWRITEBYTECODE: "1", UV_NO_CONFIG: "1" };
+}
+
 export class Worker {
   #child;
   #name;
@@ -129,7 +147,10 @@ export class Worker {
     // Isolated Python ignores PYTHONDONTWRITEBYTECODE. Legacy callers only
     // pass -I, so enforce the bytecode policy at the process boundary too.
     const flags = args[0] === "-I" && !args.includes("-B") ? ["-B", ...args] : args;
+    const root = dirname(dirname(dirname(command)));
+    const managed = isAbsolute(command) && /[\\/]runtime-v2[\\/]|-runtime-v2[\\/]/i.test(command);
     this.#child = spawn(command, flags, {
+      ...(managed && { cwd: root, env: voiceEnvironment(root) }),
       // What a library prints may quote a reply, so nobody reads its stderr.
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,

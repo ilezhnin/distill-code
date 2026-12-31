@@ -120,7 +120,7 @@ describe("the Russian engine", () => {
     engine.check({ name: "ru_ekaterina" });
     assert.throws(() => engine.check({ name: "xenia" }), {
       code: "model_missing",
-      message: /install-silero-runtime\.mjs --personal or choose another/,
+      message: /Open Voice settings to prepare/,
     });
     await assert.rejects(speak(engine, "Раз.", "xenia"), {
       code: "model_missing",
@@ -132,7 +132,7 @@ describe("the Russian engine", () => {
     assert.throws(() => engine.check({ name: "ru_ekaterina" }), {
       code: "runtime_missing",
       message:
-        /^Russian voices are not installed\. Run install-silero-runtime\.mjs or choose Compact/,
+        /^Russian voices are not installed\. Open Voice settings to prepare/,
     });
     assert.equal(started.length, 0);
   });

@@ -3,9 +3,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { WaveSink } from "./audio-sink.mjs";
 import { runBackend } from "./backend.mjs";
-import { NanoEngine } from "./tts-nano-adapter.mjs";
 
 const manifest = JSON.parse(
   readFileSync(new URL("../plugin.json", import.meta.url), "utf8"),
@@ -25,20 +23,25 @@ const casting = contributes("speaker-list")
 
 const [{ fields }] = manifest.contributes["settings.schema"];
 const offers = (voices) => fields.some(({ key }) => key === voices);
-// Only those since 0.3.0 offer this engine.
-const { SileroEngine } = offers("sileroVoice")
-  ? await import("./tts-silero-adapter.mjs")
-  : {};
-// Only those since 0.4.0 offer this one.
-const { QwenEngine } = offers("qwenVoice")
-  ? await import("./tts-qwen-adapter.mjs")
-  : {};
-
-function createEngine({ engine = "nano", ...options }) {
-  if (engine === "qwen") return new QwenEngine(options);
-  if (engine === "silero") return new SileroEngine(options);
-  if (engine === "nano") return new NanoEngine(options);
-  return new expressive.CloneEngine({ engine, ...options });
+// Neither initialize nor a migration needs Python adapters, presets or installers.
+async function loadPlayback() {
+  const [{ WaveSink }, { NanoEngine }, { SileroEngine }, { QwenEngine }, setup] = await Promise.all([
+    import("./audio-sink.mjs"),
+    import("./tts-nano-adapter.mjs"),
+    offers("sileroVoice") ? import("./tts-silero-adapter.mjs") : {},
+    offers("qwenVoice") ? import("./tts-qwen-adapter.mjs") : {},
+    contributes("voice-setup") ? import("../build/setup.mjs") : undefined,
+  ]);
+  return {
+    setup,
+    createEngine({ engine = "nano", ...options }) {
+      if (engine === "qwen") return new QwenEngine(options);
+      if (engine === "silero") return new SileroEngine(options);
+      if (engine === "nano") return new NanoEngine(options);
+      return new expressive.CloneEngine({ engine, ...options });
+    },
+    createSink: ({ command, verify, rate }) => new WaveSink({ command, verify, rate }),
+  };
 }
 
 runBackend({
@@ -51,9 +54,8 @@ runBackend({
   upgrade: manifest.dataSchema >= 3 ? await import("./upgrade.mjs") : undefined,
   expressive,
   casting,
-  createEngine,
+  loadPlayback,
   createInput: (options) => new expressive.SpeechInput(options),
-  createSink: ({ command, verify, rate }) => new WaveSink({ command, verify, rate }),
   log: (code) => process.stderr.write(`voice: ${code}\n`),
   exit: (code) => process.exit(code),
 });

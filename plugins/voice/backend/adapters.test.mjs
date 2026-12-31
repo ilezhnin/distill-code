@@ -410,7 +410,7 @@ it("probes the selected player without a write and closes it", async () => {
     command,
     startWorker(options) {
       assert.equal(options.command, command);
-      assert.deepEqual(options.args.slice(0, 2), ["-I", "-B"]);
+      assert.deepEqual(options.args.slice(0, 3), ["-I", "-B", "-S"]);
       return {
         async request({ op }) {
           seen.push(op);

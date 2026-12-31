@@ -261,9 +261,9 @@ const SMI_MS = 3000;
 /** The host takes no longer text for a status, so each has 120 letters at most. */
 const WORDS = {
   runtime_missing:
-    "Natural voices are not installed. Run install-qwen-runtime.mjs, or choose Russian voices, which need no graphics card.",
+    "Natural voices are not installed. Open Voice settings to prepare them.",
   runtime_damaged:
-    "Natural voices are incomplete or changed. Run install-qwen-runtime.mjs again, or choose Russian voices.",
+    "Natural voices are incomplete or changed. Open Voice settings to prepare them.",
   engine_hung:
     "Natural voices stopped answering and were ended. Read the message again, or choose Russian voices.",
   gpu_missing:
@@ -553,7 +553,9 @@ export class QwenEngine {
    * warms up with a recording of ours, so a speaker needs none for this.
    */
   prepare({ name }) {
-    this.#load(name).catch(() => {});
+    const loading = this.#load(name);
+    loading.catch(() => {});
+    return loading;
   }
 
   /**

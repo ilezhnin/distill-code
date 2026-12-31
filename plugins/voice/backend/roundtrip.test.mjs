@@ -109,7 +109,7 @@ it("names what is missing when no engine is installed", async () => {
   await until(() => host.states("c1").length > 0, "the status");
   // The host is told the place. The screen does not show it.
   assert.deepEqual(host.states("c1"), [
-    "Russian voices are not installed. Run install-silero-runtime.mjs or choose Compact",
+    "Russian voices are not installed. Open Voice settings to prepare them.",
   ]);
   await host.request("deactivate");
   assert.equal(await exited, 0);

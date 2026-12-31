@@ -97,7 +97,7 @@ export class NanoEngine {
     if (!isFile(python)) {
       throw new VoiceError(
         "runtime_missing",
-        `The speech runtime is not installed: ${python}`,
+        `The speech runtime is not installed. Open Voice settings to prepare Compact. ${python}`,
       );
     }
     for (const name of Object.keys(MODEL.files)) {
@@ -105,7 +105,7 @@ export class NanoEngine {
       if (!isFile(path)) {
         throw new VoiceError(
           "model_missing",
-          `The speech model is not installed: ${path}`,
+          `The speech model is not installed. Open Voice settings to prepare Compact. ${path}`,
         );
       }
     }

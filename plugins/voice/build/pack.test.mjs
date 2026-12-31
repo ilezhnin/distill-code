@@ -572,6 +572,22 @@ function describeRecordings(version) {
     assert.doesNotThrow(rebuilt(() => {}));
   });
 
+  if (version === "0.6.2") it("requires the exact MIT model, notice and binding terms even with new sums", () => {
+    const path = "backend/setup/" + MODELS.open.file;
+    assert.equal(digest(files.get(path)), MODELS.open.sha256);
+    assert.deepEqual(manifest.installTerms.files, [NOTICE, LICENCE]);
+    for (const lang of ["en", "es"]) {
+      assert.match(manifest.installTerms[lang], /OpenRAIL/);
+      assert.match(manifest.installTerms[lang], /LICENSE\.md.*NOTICE\.md/);
+    }
+    assert.throws(rebuilt((other) => other.set(path, Buffer.from("changed"))), PackError);
+    assert.throws(rebuilt((other) => other.set("backend/setup/THIRD-PARTY.md", Buffer.from("MIT"))), PackError);
+    const { installTerms, ...rest } = manifest;
+    assert.throws(rebuilt((other) => other.set("plugin.json", Buffer.from(JSON.stringify(rest)))), PackError);
+    for (const patch of [{ en: "x\ny" }, { es: "x".repeat(321) }, { files: [] }])
+      assert.throws(() => readManifest(Buffer.from(JSON.stringify({ ...rest, installTerms: { ...installTerms, ...patch } }))), ManifestError);
+  });
+
   for (const [name, change, message] of [
     [
       "without LICENSE.md",
@@ -742,7 +758,7 @@ function describeRecordings(version) {
   });
 }
 
-for (const version of ["0.4.0", "0.5.0", "0.6.1"])
+for (const version of ["0.4.0", "0.5.0", "0.6.2"])
   describe(`the recordings in the package of ${version}`, () =>
     describeRecordings(version));
 
@@ -824,7 +840,10 @@ describe("the package of 0.5.0", () => {
       };
       for (const [, to] of text.matchAll(/\bfrom\s+"(\.[^"]+)"/g))
         assert.ok(files.has(targetOf(to)), `${name} imports ${to}`);
-      for (const [, to] of text.matchAll(/\bawait import\("(\.[^"]+)"\)/g))
+      // Dynamic imports also occur in Promise.all. JSDoc type references
+      // to older optional features do not load those modules at runtime.
+      const code = text.replace(/\/\*\*[\s\S]*?\*\//g, "");
+      for (const [, to] of code.matchAll(/\bimport\("(\.[^"]+)"\)/g))
         if (!files.has(targetOf(to))) onDemand.push(`${name} ${to}`);
     }
     assert.deepEqual(onDemand, ["backend/index.mjs ./expressive.mjs"]);
@@ -1553,7 +1572,7 @@ const manifest060 = {
 it("audit_v11_control: never replaces a different archive", () => {
   const outDir = join(temp, "collisions");
   mkdirSync(outDir);
-  for (const version of ["0.1.0", "0.6.1"]) {
+  for (const version of ["0.1.0", "0.6.2"]) {
     const path = join(outDir, `voice-${version}.flockplugin`);
     writeFileSync(path, "existing");
     assert.throws(() => pack({ outDir, version }), PackError);
@@ -1564,10 +1583,19 @@ it("audit_v11_control: never replaces a different archive", () => {
 it("audit_v11_regression: defaults to the patch", () => {
   const current = pack({ outDir: join(temp, "default") });
   const next = JSON.parse(current.files.get("plugin.json"));
-  assert.equal(next.version, "0.6.1");
+  assert.equal(next.version, "0.6.2");
   const fields = next.contributes.command.find(({ id }) => id === "speaker-list").fields;
   assert.equal(fields.pop().key, "afterClip");
-  assert.deepEqual({ ...next, version: "0.6.0" }, manifest060);
+  for (const field of next.contributes["settings.schema"][0].fields) {
+    if (!["engine", "qwenVoice", "sileroVoice", "voice"].includes(field.key)) continue;
+    assert.equal(field.setupCommand, "voice-setup");
+    delete field.setupCommand;
+  }
+  assert.equal(next.permissions.pop(), "network");
+  assert.equal(next.contributes.command.splice(1, 1)[0].id, "voice-setup");
+  assert.equal(next.minApp, "0.6.4");
+  delete next.installTerms;
+  assert.deepEqual({ ...next, version: "0.6.0", minApp: "0.6.2" }, manifest060);
 });
 
 it("audit_f_08_regression: resumes without rewriting an identical archive", () => {
@@ -1581,20 +1609,21 @@ it("audit_f_08_regression: resumes without rewriting an identical archive", () =
   assert.equal(digest(readFileSync(path)), sha256);
 });
 
-describe("the package of 0.6.1", () => {
-  const version = "0.6.1";
+describe("the package of 0.6.2", () => {
+  const version = "0.6.2";
   const { path, files, sha256 } = pack({ outDir: join(temp, "out"), version });
   const older = pack({ outDir: join(temp, "out"), version: "0.5.0" });
 
-  it("is deterministic and changes only the manifest and library commands", () => {
-    assert.match(path, /voice-0\.6\.1\.flockplugin$/);
+  it("is deterministic and adds setup to the manifest and library commands", () => {
+    assert.match(path, /voice-0\.6\.2\.flockplugin$/);
     assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "plugin.json")));
     const again = pack({ outDir: join(temp, "again"), version });
     assert.equal(again.sha256, sha256);
-    assert.deepEqual([...files.keys()], [...older.files.keys()]);
+    const common = [...files.keys()].filter((path) => !path.startsWith("backend/setup/"));
+    assert.deepEqual(common, [...older.files.keys()]);
     assert.deepEqual(
-      [...files.keys()].filter((name) => !files.get(name).equals(older.files.get(name))),
-      ["backend/commands.mjs", "plugin.json", "SHA256SUMS"],
+      common.filter((name) => !files.get(name).equals(older.files.get(name))),
+      ["backend/commands.mjs", "backend/index.mjs", "plugin.json", "SHA256SUMS"],
     );
   });
 
@@ -1748,8 +1777,8 @@ describe("the builder refuses", () => {
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
     for (const [from, to] of [
       ['"dataSchema": 5', '"dataSchema": 4'],
-      ['"version": "0.6.1"', '"version": "0.5.0"'],
-      ['"version": "0.6.1"', '"version": "0.6.2"'],
+      ['"version": "0.6.2"', '"version": "0.5.0"'],
+      ['"version": "0.6.2"', '"version": "0.6.3"'],
     ]) {
       assert.ok(text.includes(from), from);
       writeFileSync(join(root, "plugin.json"), text.replace(from, to));

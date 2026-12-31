@@ -18,7 +18,7 @@
 // final name after it has passed, and one that is wrong is reported and left.
 // The runtime and the models of KittenTTS are not touched.
 
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -45,6 +45,8 @@ import {
 const LOCK = fileURLToPath(
   new URL("./silero-requirements.lock.txt", import.meta.url),
 );
+export const bundledModel = (signal) =>
+  createReadStream(new URL(MODELS.open.file, import.meta.url), { signal });
 /**
  * torch for the CPU is on its own index. uv may look into both, because a
  * package with another hash than the one in the lock is refused.
@@ -113,7 +115,8 @@ export async function install({
   lock = LOCK,
   run = runProgram,
   agree,
-  fetchFile = fetchBytes,
+  fetchFile = (url) => url === MODELS.open.url ? bundledModel() : fetchBytes(url, undefined, MODELS.personal.bytes),
+  staging,
   report = () => {},
 }) {
   checkCacheDir(cacheDir);
@@ -132,7 +135,7 @@ export async function install({
     await mkdir(dirname(path), { recursive: true });
     const isThere = existsSync(path);
     if (isThere) await verifyFile(path, model);
-    else await installFile(path, fetchFile(model.url), model);
+    else await installFile(path, fetchFile(model.url), model, staging);
     report(`${model.file}: ${isThere ? "already there" : "installed"}`);
   }
   const isThere = existsSync(runtimeOf(cacheDir));
