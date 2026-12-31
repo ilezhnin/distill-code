@@ -33,20 +33,20 @@ export function ComputerUsePill({
   return (
     <ComposerActionButton
       type="button"
-      size="sm"
+      size="icon-pill-sm"
+      aria-label={t("toolbar.computerUse")}
       disabled={disabled}
       aria-disabled={runActive || undefined}
       aria-pressed={enabled}
       feedbackState={pending ? "loading" : "idle"}
-      loadingVisual="spinnerText"
-      loadingLabel={t("toolbar.computerUse")}
+      loadingVisual="spinner"
+      loadingLabel={tooltip}
       visualState={enabled ? "on" : undefined}
-      leftIcon={pending ? undefined : <Monitor aria-hidden="true" />}
       onClick={() => void toggle()}
       tooltip={tooltip}
       className="shrink-0"
     >
-      {t("toolbar.computerUse")}
+      <Monitor aria-hidden="true" />
     </ComposerActionButton>
   );
 }

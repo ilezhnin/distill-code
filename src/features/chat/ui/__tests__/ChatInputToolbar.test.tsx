@@ -20,6 +20,42 @@ afterEach(() => {
   cleanup();
 });
 
+describe("ChatInputToolbar response speed", () => {
+  it.each([
+    "off",
+    "fast",
+  ] as const)("switches from %s in one click when only Standard and Fast are offered", async (currentValue) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const enabled = currentValue === "fast";
+    render(
+      <ChatInput
+        onSend={vi.fn()}
+        selectedProvider="codex-acp"
+        fastMode={{
+          config: {
+            configId: "fast-mode",
+            name: "Speed",
+            kind: "select",
+            enabled,
+            speed: { currentValue, options: ["off", "fast"] },
+          },
+          onChange,
+        }}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", {
+      name: enabled ? "Response speed, Fast" : "Response speed, Standard",
+      pressed: enabled,
+    });
+    expect(toggle).toHaveTextContent(/^$/);
+    await user.click(toggle);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(!enabled);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
 describe("ChatInputToolbar session cost", () => {
   it("shows estimated cost in the default color with a short hint in the name", () => {
     render(

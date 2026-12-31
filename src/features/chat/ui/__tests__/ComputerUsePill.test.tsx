@@ -43,6 +43,7 @@ describe("ComputerUsePill", () => {
     const user = userEvent.setup();
     render(<ComputerUsePill sessionId="chat-1" />);
     const pill = await screen.findByRole("button", { name: /Computer/ });
+    expect(pill).toHaveTextContent(/^$/);
     expect(pill).toHaveAttribute("aria-pressed", "false");
 
     await user.click(pill);

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { IconChevronDown } from "@tabler/icons-react";
+import { Zap } from "lucide-react";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
 import {
   DropdownMenu,
@@ -28,75 +28,77 @@ export function FastModePill({
   if (!fastMode?.onChange || (!fastMode.config && !supportsFast)) return null;
   const enabled = fastMode.config?.enabled ?? fastMode.desired ?? false;
   const speed = fastMode.config?.speed;
-  if (speed) {
-    const labels = {
-      off: t("toolbar.fastModeStandard"),
-      fast: t("toolbar.fastModeFast"),
-      ultrafast: t("toolbar.fastModeUltrafast"),
-    };
-    const title = t("toolbar.fastModeSpeed");
-    return (
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <ComposerActionButton
-            type="button"
-            size="sm"
-            disabled={disabled}
-            tabIndex={triggerTabIndex}
-            data-picker-nav-item
-            // i18n-check-ignore: joins two translated labels
-            aria-label={`${title}, ${labels[speed.currentValue]}`}
-            tooltip={title}
-            visualState={enabled ? "on" : undefined}
-            className="shrink-0"
-          >
-            {labels[speed.currentValue]}
-            <IconChevronDown aria-hidden="true" />
-          </ComposerActionButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" sideOffset={8}>
-          <DropdownMenuLabel>{title}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={speed.currentValue}
-            onValueChange={(value) => {
-              fastMode.onChange?.(
-                value === "ultrafast" ? value : value === "fast",
-              );
-            }}
-          >
-            {speed.options.map((value) => (
-              <DropdownMenuRadioItem
-                key={value}
-                value={value}
-                disabled={disabled}
-              >
-                {labels[value]}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  }
-  const label =
-    toSentenceCaseLabel(fastMode.config?.name) || t("toolbar.fastMode");
-  return (
+  const labels = {
+    off: t("toolbar.fastModeStandard"),
+    fast: t("toolbar.fastModeFast"),
+    ultrafast: t("toolbar.fastModeUltrafast"),
+  };
+  const title = t("toolbar.fastModeSpeed");
+  const current = speed?.currentValue ?? (enabled ? "fast" : "off");
+  const description = `${title}, ${labels[current]}`;
+  const name =
+    (!speed && toSentenceCaseLabel(fastMode.config?.name)) ||
+    t("toolbar.fastMode");
+  const menu = speed?.options.includes("ultrafast") ? speed : undefined;
+  const tooltip = menu
+    ? description
+    : enabled
+      ? t("toolbar.fastModeDisable", { name })
+      : t("toolbar.fastModeEnable", { name });
+  const trigger = (
     <ComposerActionButton
       type="button"
-      size="sm"
+      size="icon-pill-sm"
       disabled={disabled}
       tabIndex={triggerTabIndex}
-      aria-pressed={enabled}
+      data-picker-nav-item
+      aria-label={speed ? description : name}
+      aria-pressed={menu ? undefined : enabled}
       visualState={enabled ? "on" : undefined}
-      onClick={() => fastMode.onChange?.(!enabled)}
-      tooltip={
-        enabled
-          ? t("toolbar.fastModeDisable", { name: label })
-          : t("toolbar.fastModeEnable", { name: label })
-      }
+      onClick={menu ? undefined : () => fastMode.onChange?.(!enabled)}
+      tooltip={tooltip}
       className="shrink-0"
     >
-      {label}
+      {current === "ultrafast" ? (
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center justify-center -space-x-1"
+        >
+          <Zap className="size-3.5" fill="currentColor" />
+          <Zap className="size-3.5" fill="currentColor" />
+        </span>
+      ) : (
+        <Zap aria-hidden="true" fill={enabled ? "currentColor" : "none"} />
+      )}
     </ComposerActionButton>
+  );
+  if (!menu) return trigger;
+
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" sideOffset={8}>
+        <DropdownMenuLabel>{title}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={menu.currentValue}
+          onValueChange={(value) => {
+            fastMode.onChange?.(
+              value === "ultrafast" ? value : value === "fast",
+            );
+          }}
+        >
+          {menu.options.map((value) => (
+            <DropdownMenuRadioItem
+              key={value}
+              value={value}
+              indicatorSide="end"
+              disabled={disabled}
+            >
+              {labels[value]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
