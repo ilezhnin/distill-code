@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{ipc::Channel, AppHandle, Emitter, Listener, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tokio::sync::OnceCell;
 
@@ -298,13 +298,32 @@ impl Chats for AppChats {
 const HISTORY_DISCLOSURE:&str="Reads earlier messages, replaces normal history and can add hidden background instructions each turn. These can influence tool use and do not appear as your messages.\nLee mensajes anteriores, sustituye el historial habitual y puede añadir instrucciones ocultas en cada turno. Pueden influir en el uso de herramientas y no aparecen como mensajes tuyos.";
 
 /// What the install question says.
-fn install_text(question: &InstallQuestion) -> String {
-    let mut text = format!("Install the plugin {} {}?", question.id, question.version);
+fn install_text(question: &InstallQuestion, es: bool) -> String {
+    let tr = |en: &'static str, spanish: &'static str| if es { spanish } else { en };
+    let mut text = format!(
+        "{} {} {}?",
+        tr("Install the plugin", "¿Instalar el complemento"),
+        question.id,
+        question.version
+    );
     if let Some(from) = &question.replaces {
-        text.push_str(&format!("\nIt replaces version {from}."));
+        text.push_str(&format!(
+            "\n{} {from}.",
+            tr("It replaces version", "Sustituye a la versión")
+        ));
     }
     if question.not_the_approved_package {
-        text.push_str("\nThis is not the package that was approved for this version.");
+        text.push_str(tr(
+            "\nThis is not the package that was approved for this version.",
+            "\nEl paquete difiere del aprobado para esta versión.",
+        ));
+    }
+    if let Some(terms) = &question.terms {
+        text.push_str(tr(
+            "\n\nPublisher's terms and restrictions\n",
+            "\n\nCondiciones y restricciones del autor\n",
+        ));
+        text.push_str(if es { &terms.es } else { &terms.en });
     }
     let shown = question
         .sha256
@@ -313,14 +332,17 @@ fn install_text(question: &InstallQuestion) -> String {
         .map(String::from_utf8_lossy)
         .collect::<Vec<_>>()
         .join(" ");
-    text.push_str(&format!("\n\nPackage SHA-256: {shown}"));
-    text.push_str("\n\nPermissions:");
+    text.push_str(&format!(
+        "\n\n{}: {shown}",
+        tr("Package SHA-256", "SHA-256 del paquete")
+    ));
+    text.push_str(tr("\n\nPermissions:", "\n\nPermisos:"));
     if question.permissions.is_empty() {
-        text.push_str("\n  none");
+        text.push_str(tr("\n  none", "\n  ninguno"));
     }
     for permission in &question.permissions {
         let new = if question.added.contains(permission) {
-            " (new)"
+            tr(" (new)", " (nuevo)")
         } else {
             ""
         };
@@ -334,23 +356,34 @@ fn install_text(question: &InstallQuestion) -> String {
         text.push('\n');
         text.push_str(HISTORY_DISCLOSURE);
     }
-    text.push_str("\nReview expires in 10 minutes. La confirmación caduca en 10 minutos.");
+    text.push_str(tr(
+        "\nReview expires in 10 minutes.",
+        "\nLa confirmación caduca en 10 minutos.",
+    ));
     if let Some(version) = &question.discards_data_of {
-        text.push_str(&format!(
-            "\n\nThe data kept for going back to version {version} will be deleted."
-        ));
+        text.push_str(&if es {
+            format!("\n\nSe eliminarán los datos guardados para volver a la versión {version}.")
+        } else {
+            format!("\n\nThe data kept for going back to version {version} will be deleted.")
+        });
     }
-    text.push_str(
+    text.push_str(tr(
         "\n\nA native plugin runs with your user rights and without an OS sandbox: \
          it can read and change everything you can. Install it only if you trust where it comes from.",
-    );
+        "\n\nUn complemento nativo se ejecuta con tus permisos y sin aislamiento del sistema operativo. Puede leer y cambiar todo lo que tú puedes. Instálalo solo si confías en su origen.",
+    ));
     text
 }
 
 // The first button is the native default. Only the explicitly named action
 // accepts, including when the platform reports a close or Escape as Cancel.
-fn confirmation_buttons(action: &str) -> MessageDialogButtons {
-    MessageDialogButtons::YesNoCancelCustom("Cancel".into(), action.into(), "Close".into())
+fn confirmation_buttons(action: &str, es: bool) -> MessageDialogButtons {
+    let (cancel, close) = if es {
+        ("Cancelar", "Cerrar")
+    } else {
+        ("Cancel", "Close")
+    };
+    MessageDialogButtons::YesNoCancelCustom(cancel.into(), action.into(), close.into())
 }
 
 fn confirmed(result: tauri_plugin_dialog::MessageDialogResult, action: &str) -> bool {
@@ -362,6 +395,7 @@ async fn confirm_action(
     title: &str,
     message: String,
     action: &'static str,
+    es: bool,
 ) -> bool {
     let (answer, answered) = tokio::sync::oneshot::channel();
     let mut dialog = app
@@ -369,7 +403,7 @@ async fn confirm_action(
         .message(message)
         .title(title)
         .kind(MessageDialogKind::Warning)
-        .buttons(confirmation_buttons(action));
+        .buttons(confirmation_buttons(action, es));
     if let Some(window) = app.get_webview_window("main") {
         dialog = dialog.parent(&window);
     }
@@ -379,10 +413,59 @@ async fn confirm_action(
     answered.await.unwrap_or(false)
 }
 
-fn confirm_install(app: AppHandle) -> Confirm {
+// Dropping the confirmation future on timeout or shutdown also removes
+// the listener, even if the renderer never answered.
+struct ReviewListener<'a>(&'a AppHandle, tauri::EventId);
+
+impl Drop for ReviewListener<'_> {
+    fn drop(&mut self) {
+        self.0.unlisten(self.1);
+    }
+}
+
+fn confirm_install(app: AppHandle, review: Option<Channel<Value>>, es: bool) -> Confirm {
     Box::new(move |question| {
         Box::pin(async move {
-            confirm_action(&app, "Install plugin", install_text(&question), "Install").await
+            let action = if let Some(terms) = &question.terms {
+                let Some(review) = review else {
+                    log::error!("Package terms require the review window");
+                    return false;
+                };
+                let reply_to = format!("plugin-review-{}", uuid::Uuid::new_v4());
+                let (send, receive) = tokio::sync::oneshot::channel();
+                let _listener = ReviewListener(
+                    &app,
+                    app.once(reply_to.clone(), move |event| {
+                        let _ = send.send(event.payload() == "true");
+                    }),
+                );
+                if let Err(error) = review.send(json!({
+                    "id": question.id, "version": question.version,
+                    "summary": if es { &terms.es } else { &terms.en },
+                    "files": terms.files, "replyTo": reply_to,
+                })) {
+                    log::error!("Could not display package terms: {error}");
+                    return false;
+                }
+                if receive.await != Ok(true) {
+                    return false;
+                }
+                if es {
+                    "Aceptar e instalar"
+                } else {
+                    "Accept and install"
+                }
+            } else if es {
+                "Instalar"
+            } else {
+                "Install"
+            };
+            let title = if es {
+                "Instalar complemento"
+            } else {
+                "Install plugin"
+            };
+            confirm_action(&app, title, install_text(&question, es), action, es).await
         })
     })
 }
@@ -496,7 +579,7 @@ pub(crate) async fn plugin_sidebar_start(
     };
     if !tokio::time::timeout(
         std::time::Duration::from_secs(600),
-        confirm_action(&host.app, title, message, action),
+        confirm_action(&host.app, title, message, action, false),
     )
     .await
     .map_err(|_| "review_stale")?
@@ -582,12 +665,19 @@ pub async fn plugin_get(
 #[tauri::command]
 pub async fn plugin_install_package(
     app: AppHandle,
+    webview: tauri::Webview,
     host: State<'_, PluginHost>,
     package_path: String,
+    language: Option<String>,
+    review: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<PluginInfo, String> {
+    let review = review.map(|id| id.channel_on(webview));
     host.manager()
         .await?
-        .install(Path::new(&package_path), confirm_install(app))
+        .install(
+            Path::new(&package_path),
+            confirm_install(app, review, language.as_deref() == Some("es")),
+        )
         .await
         .map_err(|error| error.to_string())
 }
@@ -653,7 +743,7 @@ pub async fn plugin_set_chat_enabled(
     let plugin = manager.get(&plugin_id).map_err(|e| e.to_string())?;
     if enabled && plugin.permissions.iter().any(|p| p == "chat.history:read") {
         let message=format!("Enable {plugin_id} in this chat? ¿Activar {plugin_id} en este chat?\n\n{HISTORY_DISCLOSURE}");
-        if !confirm_action(&host.app, "Enable plugin", message, "Enable").await {
+        if !confirm_action(&host.app, "Enable plugin", message, "Enable", false).await {
             return Err("cancelled".into());
         }
     }
@@ -780,7 +870,7 @@ mod tests {
     fn audit_l_5_control() {
         use tauri_plugin_dialog::MessageDialogResult::{Cancel, Custom};
         let MessageDialogButtons::YesNoCancelCustom(default, install, close) =
-            confirmation_buttons("Install")
+            confirmation_buttons("Install", false)
         else {
             panic!("expected the native three-button confirmation");
         };
@@ -790,6 +880,7 @@ mod tests {
         }
         assert!(confirmed(Custom(install), "Install"));
         let mut question = InstallQuestion {
+            terms: None,
             id: "echo".into(),
             version: "2.0.0".into(),
             sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
@@ -799,7 +890,7 @@ mod tests {
             not_the_approved_package: false,
             discards_data_of: None,
         };
-        let text = install_text(&question);
+        let text = install_text(&question, false);
         for part in [
             "echo 2.0.0",
             "replaces version 1.0.0",
@@ -813,9 +904,29 @@ mod tests {
         }
         assert!(!text.contains("0123456789abcdef0"));
         question.sha256.replace_range(63.., "0");
-        let changed = install_text(&question);
+        let changed = install_text(&question, false);
         assert_ne!(text, changed);
         assert!(changed.contains("01234567 89abcde0"));
+        question.terms = Some(crate::services::plugin_host::manager::PackageTerms {
+            en: "Uses are restricted.".into(),
+            es: "Hay restricciones de uso.".into(),
+            files: vec![],
+        });
+        let text = install_text(&question, false);
+        assert!(text.contains("Uses are restricted."));
+        assert!(text.contains("chat.events:text (new)"));
+        let text = install_text(&question, true);
+        for part in [
+            "Hay restricciones de uso.",
+            "versión 1.0.0",
+            "SHA-256",
+            "chat.events:text (nuevo)",
+            "sin aislamiento",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert!(!confirmed(Cancel, "Aceptar e instalar"));
+        assert!(!confirmed(Custom("Cerrar".into()), "Aceptar e instalar"));
     }
 
     #[test]

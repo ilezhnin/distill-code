@@ -8,6 +8,19 @@ import type {
 
 type Values = Readonly<Record<string, PluginSettingValue | undefined>>;
 
+/** Setup commands take only host-supplied arguments, never a free-form submission. */
+export function pluginActions({
+  settings,
+  commands,
+}: PluginInfo["contributions"]) {
+  const internal = new Set(
+    settings.map((field) =>
+      field.type === "select" ? field.setupCommand : undefined,
+    ),
+  );
+  return commands.filter((command) => !internal.has(command.id));
+}
+
 export const ruleHolds = ({ key, is }: PluginRule, values: Values) =>
   is.includes(values[key] ?? "");
 

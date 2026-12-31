@@ -23,6 +23,7 @@ import type {
 } from "../api/plugins";
 import { grouped, settingValues, visibleSettings } from "../lib/pluginRules";
 import { pluginDisplayName, usePluginStore } from "../stores/pluginStore";
+import { PluginSetup, usePluginSetup } from "./PluginSetup";
 
 /** A check that is over sooner is not mentioned: it would only flicker. */
 const CHECKING_SHOWN_AFTER_MS = 300;
@@ -164,6 +165,7 @@ function SettingField({
   const [refusal, setRefusal] = useState<string | null>(null);
   const id = useId();
   const noticeId = refusal || checking ? id : undefined;
+  const setup = usePluginSetup(plugin, field, value);
 
   const commit = async (next: PluginSettingValue) => {
     if (decorates && typeof next === "number") {
@@ -205,7 +207,9 @@ function SettingField({
       label={consent ? t("decoration.sound") : field.label}
       description={consent ? t("decoration.purpose") : field.description}
       details={
-        refusal ? (
+        setup ? (
+          <PluginSetup {...setup} />
+        ) : refusal ? (
           <p id={id} role="alert" className="text-xs text-destructive">
             {refusal}
           </p>
@@ -235,8 +239,8 @@ function SettingField({
           return (
             <Select
               value={typeof value === "string" ? value : undefined}
-              disabled={busy}
-              onValueChange={commit}
+              disabled={busy || setup?.busy}
+              onValueChange={setup ? setup.choose : commit}
             >
               <SelectTrigger
                 size="sm"

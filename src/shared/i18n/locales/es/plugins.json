@@ -16,6 +16,14 @@
     "emptyTitle": "Aún no hay complementos",
     "registryFailed": "No se puede leer la instalación guardada de {{name}}."
   },
+  "review": {
+    "title": "Condiciones del paquete {{name}} {{version}}",
+    "description": "Revisa las restricciones y los archivos del autor. Al continuar se abrirá la confirmación del sistema. La revisión caduca a los 10 minutos.",
+    "cancel": "Cancelar",
+    "continue": "Revisar permisos",
+    "cancelled": "Instalación cancelada. No se hizo ningún cambio.",
+    "failed": "Flock no pudo enviar tu elección. Vuelve a intentarlo."
+  },
   "status": {
     "crashed": "Dejó de funcionar",
     "tampered": "Archivos modificados",
@@ -23,7 +31,7 @@
     "migrationFailed": "Actualización fallida"
   },
   "statusHint": {
-    "crashed": "Este complemento se detuvo de forma inesperada. Reinícialo para volver a usarlo.",
+    "crashed": "{{name}} {{version}} está instalado pero no está en ejecución. Reinicia el complemento para volver a intentarlo.",
     "tampered": "Los archivos del complemento ya no coinciden con lo que se instaló, así que Flock no lo ejecutará. Instálalo de nuevo desde un paquete de confianza.",
     "incompatible": "Este complemento se hizo para otra versión de Flock y no puede ejecutarse en esta.",
     "migrationFailed": "El complemento no pudo adaptar sus datos a su nueva versión. Vuelve a la versión anterior para seguir usándolo."
@@ -146,6 +154,54 @@
     "minutes": "Introduce un número entero de minutos del 1 al 120.",
     "order": "El mínimo no puede superar el máximo.",
     "unit": "Introduce un valor entre 0 y 1."
+  },
+  "setup": {
+    "runtime": "{{name}} {{version}} está instalado. Necesita el entorno de Node.js de Flock para iniciarse.",
+    "runtimeStart": "Descargar Node.js e iniciar",
+    "runtimeProgress": "Preparando Node.js. El complemento se iniciará al finalizar la verificación.",
+    "runtimeFailed": "Flock no pudo preparar Node.js para {{name}}. Comprueba la conexión y el espacio libre y vuelve a intentarlo.",
+    "installed": "Complemento instalado. Falta preparar {{name}}.",
+    "download": "Descarga estimada: {{size}}. Los archivos en caché pueden reducirla.",
+    "file": "Archivo {{index}} de {{total}}",
+    "hardware": "Hardware: {{requirements}}",
+    "terms": "Condiciones: {{terms}}",
+    "accept": "Aceptar y preparar",
+    "later": "Ahora no",
+    "review": "Revisar la preparación",
+    "cancel": "Cancelar",
+    "checking": "Comprobando qué necesita {{name}}. Puede tardar hasta un minuto.",
+    "starting": "Iniciando la preparación de {{name}}. Puede tardar hasta un minuto.",
+    "cancelling": "Deteniendo la preparación de {{name}}. Puede tardar hasta un minuto.",
+    "saving": "Comprobando {{name}} antes de guardar. Puede tardar hasta 5 segundos.",
+    "preparing": "Preparando {{name}}.",
+    "ready": "Ya puedes usar {{name}}.",
+    "failed": "No se pudo preparar {{name}}.",
+    "stage": {
+      "downloading": "Descargando archivos",
+      "runtime": "Descargando el entorno de ejecución",
+      "model": "Descargando el modelo",
+      "verifying": "Verificando archivos",
+      "installing": "Instalando componentes",
+      "checking": "Comprobando la instalación",
+      "cancelling": "Deteniendo y limpiando archivos"
+    },
+    "unavailable": {
+      "downloading": "No se pudo completar la descarga. Comprueba la conexión, revisa la descarga y vuelve a intentarlo.",
+      "verifying": "El complemento no pudo comprobar los archivos. Cierra las aplicaciones que los estén usando y vuelve a intentarlo.",
+      "installing": "El complemento no pudo instalar los componentes. Comprueba el espacio libre en disco, cierra las aplicaciones que estén usando los archivos y vuelve a intentarlo.",
+      "checking": "La prueba de instalación no se completó correctamente. Cierra otras aplicaciones que consuman muchos recursos, revisa la preparación y vuelve a intentarlo.",
+      "cancelling": "El complemento no pudo confirmar que la preparación se hubiera detenido. Reinícialo antes de volver a intentarlo."
+    },
+    "reason": {
+      "transport": "Flock no pudo comunicarse con el complemento. Comprueba que esté activo y vuelve a intentarlo.",
+      "invalidReply": "El complemento devolvió una respuesta de preparación no válida. Comprueba si esta versión admite la preparación o actualiza el complemento.",
+      "network": "Comprueba la conexión y vuelve a intentarlo.",
+      "storage": "Libera espacio en disco y vuelve a intentarlo.",
+      "hardware": "Comprueba que los dispositivos necesarios estén disponibles y cumplan los requisitos de hardware o elige otra opción.",
+      "integrity": "Los archivos no pasaron la verificación. Vuelve a descargarlos.",
+      "interrupted": "Se interrumpió la preparación. Vuelve a intentarlo para revisar la descarga.",
+      "unavailable": "Comprueba que el complemento esté activo y admita la preparación. Vuelve a intentarlo."
+    }
   },
   "settingsForm": {
     "notANumber": "Introduce un número.",

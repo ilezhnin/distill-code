@@ -130,6 +130,9 @@ export function useSidebarItemChat(
       const restore = async () => {
         if (!(await restorePluginChat(plugin.id, sessionId)))
           throw new Error(t("sidebarView.review"));
+        // The host has checked ownership and restored any archived row.
+        // A listed chat can go straight through normal local navigation.
+        if (chat.isChatAvailable?.(sessionId)) return;
         const info = await acpGetSessionInfo(sessionId);
         useChatSessionStore.setState((state) => {
           const { [info.sessionId]: previous, ...rest } =
@@ -210,15 +213,13 @@ export function useSidebarItemChat(
         }
         if (!current()) return refuse();
         await restore();
+        // Only binding changes the list. A refresh temporarily hides owned
+        // chats when private items exist, so finish it before selecting.
+        await usePluginSidebarViewStore.getState().load(plugin.id, view);
       }
       if (currentSidebarPrivacy().hidden.has(sessionId) || !current())
         return refuse();
       chat.onOpenChat(sessionId);
-      const refresh = usePluginSidebarViewStore
-        .getState()
-        .load(plugin.id, view);
-      // Don't allow a second creation before the new binding is listed.
-      if (target.state === "pending") await refresh;
     } catch (error) {
       const message = pluginErrorText(error);
       refuse(explain(message));

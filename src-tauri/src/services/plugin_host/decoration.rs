@@ -802,11 +802,11 @@ impl Inner {
 
     async fn decoration_tampered(&self, id: PluginId, activation: u64) {
         let mut registry = self.registry.lock().await;
-        if !self
+        if self
             .plugins()
             .get(&id.to_string())
             .and_then(|p| p.backend.as_ref())
-            .is_some_and(|b| b.id == activation)
+            .is_none_or(|b| b.id != activation)
         {
             return;
         }

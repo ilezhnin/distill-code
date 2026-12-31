@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
+import { i18n } from "@/shared/i18n";
 
 /** What the host says about an installed plugin's condition. */
 export type PluginStatus =
@@ -101,6 +102,8 @@ export type PluginSettingField =
   | (PluginSettingFieldBase & {
       type: "select";
       default?: string;
+      /** A chat-independent command for preparing the selected option. */
+      setupCommand?: string;
       options: { value: string; label: string }[];
     });
 
@@ -379,8 +382,30 @@ export function getPlugin(pluginId: string) {
   return invoke<PluginInfo>("plugin_get", { pluginId });
 }
 
-export function installPluginPackage(packagePath: string) {
-  return invoke<PluginInfo>("plugin_install_package", { packagePath });
+export interface PackageReview {
+  id: string;
+  version: string;
+  summary: string;
+  files: { path: string; text: string }[];
+  replyTo: string;
+}
+
+export function installPluginPackage(
+  packagePath: string,
+  showReview: (review: PackageReview) => void,
+) {
+  const review = new Channel<PackageReview>();
+  review.onmessage = showReview;
+  return invoke<PluginInfo>("plugin_install_package", {
+    packagePath,
+    language: i18n.resolvedLanguage,
+    review,
+  });
+}
+
+/** Continuing only opens the native question. This event cannot approve it. */
+export function finishPackageReview(review: PackageReview, proceed: boolean) {
+  return emit(review.replyTo, proceed);
 }
 
 export function setPluginEnabled(pluginId: string, enabled: boolean) {

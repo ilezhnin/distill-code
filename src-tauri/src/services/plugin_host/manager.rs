@@ -235,9 +235,59 @@ pub struct Config {
     pub grace: Duration,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TermsFile {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageTerms {
+    pub en: String,
+    pub es: String,
+    pub files: Vec<TermsFile>,
+}
+
+fn package_terms(staged: &registry::Staged) -> Result<Option<PackageTerms>, PluginError> {
+    let Some(terms) = &staged.manifest.install_terms else {
+        return Ok(None);
+    };
+    let folder = staged
+        .folder()
+        .ok_or_else(|| PluginError::Failed("The staged package is gone".into()))?;
+    let package =
+        ApprovedPackage::open(folder, &staged.digests.sums).map_err(RegistryError::from)?;
+    let mut files = Vec::new();
+    for path in &terms.files {
+        let bytes = package
+            .read(path, 64 * 1024)
+            .map_err(|error| PluginError::Failed(format!("installTerms {path}: {error}")))?;
+        let invalid =
+            || PluginError::Failed(format!("installTerms {path}: expected nonempty UTF-8 text"));
+        let text = String::from_utf8(bytes).map_err(|_| invalid())?;
+        if text.trim().is_empty()
+            || text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(invalid());
+        }
+        files.push(TermsFile {
+            path: path.clone(),
+            text,
+        });
+    }
+    Ok(Some(PackageTerms {
+        en: terms.en.clone(),
+        es: terms.es.clone(),
+        files,
+    }))
+}
+
 /// What the operator is asked before a package is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallQuestion {
+    pub terms: Option<PackageTerms>,
     pub id: String,
     pub version: String,
     /// SHA-256 of the package file.
@@ -1208,6 +1258,7 @@ impl PluginManager {
         let review = registry.review(&staged)?;
         let id = staged.manifest.id.clone();
         let question = InstallQuestion {
+            terms: package_terms(&staged)?,
             id: id.to_string(),
             version: staged.manifest.version.to_string(),
             sha256,
@@ -1338,11 +1389,18 @@ impl PluginManager {
                 ));
             }
         }
+        // Capture this commit before another registry operation can replace it.
+        // A launch failure already lives on the installed plugin, alongside
+        // its version and restart action. A failed migration is still an error.
+        let info = inner.info(&id);
         drop(registry);
         inner.emit();
         installed?;
-        started?;
-        inner.info(&id)
+        let info = info?;
+        if info.status != PluginStatus::Crashed {
+            started?;
+        }
+        Ok(info)
     }
 
     // Recover before installing the process-wide feed and context callbacks.
@@ -3662,6 +3720,10 @@ lines.on('line', async (line) => {
     return seen.revoked.push(params);
   }
   if (method === 'initialize') seen.hello = params;
+  if (method === 'initialize' && VERSION === '2.0.0-timeout' && params.cacheDir) {
+    const marker = path.join(params.cacheDir, 'first-start');
+    if (!fs.existsSync(marker)) return fs.writeFileSync(marker, '');
+  }
   if (method === 'migrate') {
     fs.writeFileSync(path.join(seen.hello.dataDir, 'migrated.txt'), params.from + '->' + params.to);
     if (VERSION === '2.0.0-refuse') return refusal(id, 'Migration refused');
@@ -4066,6 +4128,10 @@ for await (const line of createInterface({input:process.stdin})) {
     }
 
     fn host() -> Host {
+        host_with_step(STEP)
+    }
+
+    fn host_with_step(step: Duration) -> Host {
         let root = tempfile::tempdir().unwrap();
         let feed = Arc::new(ChatFeed::default());
         let changes = Arc::new(AtomicUsize::new(0));
@@ -4077,7 +4143,7 @@ for await (const line of createInterface({input:process.stdin})) {
             root: root.path().to_path_buf(),
             app: Version::new(1, 0, 0),
             node: Box::new(move || Some(node.clone())),
-            step: STEP,
+            step,
             grace: STEP,
         };
         let chats = Arc::new(TestChats::default());
@@ -4165,6 +4231,29 @@ for await (const line of createInterface({input:process.stdin})) {
         assert_eq!(reply["version"], "2.0.0");
         assert_eq!(reply["hello"]["dataDir"], fresh.to_string_lossy().as_ref());
         assert!(host.manager.snapshot().registry_errors.is_empty());
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn committed_upgrade_reports_initialize_timeout_and_recovers_on_restart() {
+        let host = host_with_step(Duration::from_secs(3));
+        let first = package(host.root.path(), "1.0.0", 1);
+        let next = package(host.root.path(), "2.0.0-timeout", 2);
+        host.manager.install(&first, answer(true)).await.unwrap();
+        let result = host.manager.install(&next, answer(true)).await;
+        let info = host.manager.get("echo").unwrap();
+        assert_eq!(info.version, "2.0.0-timeout");
+        assert_eq!(info.previous_version.as_deref(), Some("1.0.0"));
+        assert_eq!(info.status, PluginStatus::Crashed);
+        assert_eq!(
+            info.status_detail.as_deref(),
+            Some("The backend did not answer initialize in time")
+        );
+        assert_eq!(result.unwrap(), info);
+        let recovered = host.manager.restart("echo").await.unwrap();
+        assert_eq!(recovered.version, info.version);
+        assert_eq!(recovered.status, PluginStatus::Enabled);
+        assert_eq!(recovered.status_detail, None);
         host.manager.shutdown().await;
     }
 
@@ -4298,6 +4387,81 @@ for await (const line of createInterface({input:process.stdin})) {
             host.manager.get("echo").unwrap().settings_values["voice"],
             "sol"
         );
+        host.manager.shutdown().await;
+    }
+
+    fn terms_fixture(host: &Host, path: &str, text: &[u8]) -> (PathBuf, String) {
+        let manifest = json!({
+            "id":"echo", "version":"2.0.0", "hostApi":"^1.2", "minApp":"1.0.0",
+            "backend":{"kind":"node", "entry":"backend/main.js"}, "dataSchema":1,
+            "permissions":["ui","network"],
+            "installTerms":{"en":"Read this", "es":"Lee esto", "files":["NOTICE",path]}
+        });
+        let bytes = fixture::package_of(&[
+            (MANIFEST, manifest.to_string().as_bytes()),
+            ("backend/main.js", b"throw Error('Must not start')"),
+            ("NOTICE", b"Publisher notice"),
+            ("docs/LICENSE.md", text),
+        ]);
+        fixture::write(host.root.path(), "candidate.flockplugin", &bytes)
+    }
+
+    #[tokio::test]
+    async fn install_terms_are_verified_before_review_or_launch() {
+        let host = host();
+        let oversized = vec![b'x'; 65537];
+        for (path, text) in [
+            ("docs/missing.md", &b"ok"[..]),
+            ("docs/license.md", b"ok"),
+            ("docs/LICENSE.md", b" \n"),
+            ("docs/LICENSE.md", b"bad\0text"),
+            ("docs/LICENSE.md", b"\xff"),
+            ("docs/LICENSE.md", oversized.as_slice()),
+        ] {
+            let (file, _) = terms_fixture(&host, path, text);
+            let error = host
+                .manager
+                .install(&file, Box::new(|_| panic!("invalid review")))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("installTerms"), "{error}");
+        }
+        assert!(host.manager.snapshot().plugins.is_empty());
+    }
+
+    #[tokio::test]
+    async fn install_terms_and_permissions_are_shown_on_first_install_and_upgrade() {
+        let host = host();
+        let (file, digest) = terms_fixture(&host, "docs/LICENSE.md", b"Full terms");
+        for upgrade in [false, true] {
+            if upgrade {
+                let old = package(host.root.path(), "1.0.0", 1);
+                host.manager.install(&old, answer(true)).await.unwrap();
+            }
+            let digest = digest.clone();
+            let cancel: Confirm = Box::new(move |q| {
+                assert_eq!(q.sha256, digest);
+                assert_eq!(q.replaces.as_deref(), upgrade.then_some("1.0.0"));
+                assert_eq!(q.permissions, ["ui", "network"]);
+                assert_eq!(q.added.contains(&"network".to_owned()), upgrade);
+                let terms = q.terms.unwrap();
+                assert_eq!(terms.en, "Read this");
+                assert_eq!(terms.es, "Lee esto");
+                assert_eq!(terms.files[0].text, "Publisher notice");
+                assert_eq!(terms.files[1].path, "docs/LICENSE.md");
+                assert_eq!(terms.files[1].text, "Full terms");
+                Box::pin(std::future::ready(false))
+            });
+            assert_eq!(
+                host.manager.install(&file, cancel).await,
+                Err(PluginError::Cancelled)
+            );
+            if upgrade {
+                assert_eq!(host.manager.get("echo").unwrap().version, "1.0.0");
+            } else {
+                assert!(host.manager.snapshot().plugins.is_empty());
+            }
+        }
         host.manager.shutdown().await;
     }
 

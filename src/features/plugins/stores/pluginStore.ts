@@ -1,5 +1,8 @@
 import { create } from "zustand";
+import { runDoctorFix } from "@/shared/api/doctor";
+import type { Setup } from "./pluginSetup";
 import {
+  finishPackageReview,
   installPluginPackage,
   invokePluginAction,
   listPlugins,
@@ -10,6 +13,7 @@ import {
   setPluginEnabled,
   setPluginSetting,
   uninstallPlugin,
+  type PackageReview,
   type PluginActionInvocation,
   type PluginActiveMessageAction,
   type PluginActiveStatusPill,
@@ -24,6 +28,7 @@ export type PluginOperation =
   | "disable"
   | "rollback"
   | "restart"
+  | "runtime"
   | "uninstall"
   | "chatToggle"
   | "command"
@@ -84,6 +89,8 @@ interface PluginStoreState {
   sidebarOwnedChats: NonNullable<PluginHostSnapshot["sidebarOwnedChats"]>;
   sidebarVisibility: NonNullable<PluginHostSnapshot["sidebarVisibility"]>;
   plugins: readonly PluginInfo[];
+  /** Pending choices survive navigation, but never a change of activation. */
+  setups: Readonly<Record<string, Setup>>;
   /** Session id to the ids of the plugins switched on for that chat. */
   chatEnabled: Readonly<Record<string, readonly string[]>>;
   statusPills: readonly PluginActiveStatusPill[];
@@ -98,6 +105,7 @@ interface PluginStoreState {
   loadState: PluginLoadState;
   loadError: string | null;
   installing: boolean;
+  review: PackageReview | null;
   /** The last install that failed, with the host's words when it gave any. */
   installFailure: { message: string | null } | null;
   /** Plugin id to the operation running on it. */
@@ -112,9 +120,11 @@ interface PluginStoreActions {
   applySnapshot: (snapshot: PluginHostSnapshot) => void;
   /** The id of the plugin that was installed, or `null` when none was. */
   install: (packagePath: string) => Promise<string | null>;
+  finishReview: (review: PackageReview, proceed: boolean) => Promise<void>;
   setEnabled: (pluginId: string, enabled: boolean) => Promise<boolean>;
   rollback: (pluginId: string) => Promise<boolean>;
   restart: (pluginId: string) => Promise<boolean>;
+  prepareRuntime: (plugin: PluginInfo) => Promise<boolean>;
   uninstall: (pluginId: string) => Promise<boolean>;
   setChatEnabled: (
     pluginId: string,
@@ -151,6 +161,30 @@ interface PluginStoreActions {
 
 export type PluginStore = PluginStoreState & PluginStoreActions;
 
+// The supervisor reports this before it can start a Node backend. Only
+// offer Flock's own pinned runtime, never a package-supplied installer.
+const missingNode =
+  "The backend could not be started: No managed Node is installed to run this backend";
+
+export function needsRuntime(plugin: PluginInfo) {
+  return (
+    plugin.status === "crashed" &&
+    plugin.statusDetail === missingNode &&
+    plugin.contributions.settings.some(
+      (field) => field.type === "select" && field.setupCommand,
+    )
+  );
+}
+
+export function currentSetup(setup: Setup, plugin?: PluginInfo) {
+  return (
+    plugin?.status === "enabled" &&
+    plugin.activationId === setup.activationId &&
+    plugin.id === setup.pluginId &&
+    plugin.settingsValues[setup.key] === setup.saved
+  );
+}
+
 let ticket = 0;
 let connection = 0;
 const INITIAL_STATE: PluginStoreState = {
@@ -161,6 +195,7 @@ const INITIAL_STATE: PluginStoreState = {
   sidebarOwnedChats: {},
   sidebarVisibility: {},
   plugins: NO_PLUGINS,
+  setups: {},
   chatEnabled: {},
   statusPills: NO_STATUS_PILLS,
   messageActionStates: NO_ACTION_STATES,
@@ -170,6 +205,7 @@ const INITIAL_STATE: PluginStoreState = {
   loadState: "idle",
   loadError: null,
   installing: false,
+  review: null,
   installFailure: null,
   pending: {},
   failures: {},
@@ -374,6 +410,14 @@ export const usePluginStore = create<PluginStore>((set, get) => {
         sidebarLinks: snapshot.sidebarLinks ?? {},
         registryErrors: snapshot.registryErrors ?? [],
         plugins: kept(state.plugins, snapshot.plugins),
+        setups: Object.fromEntries(
+          Object.entries(state.setups).filter(([, setup]) =>
+            currentSetup(
+              setup,
+              snapshot.plugins.find((plugin) => plugin.id === setup.pluginId),
+            ),
+          ),
+        ),
         chatEnabled: snapshot.chatEnabled,
         statusPills: snapshot.statusPills,
         messageActionStates: snapshot.messageActionStates,
@@ -391,17 +435,62 @@ export const usePluginStore = create<PluginStore>((set, get) => {
 
     install: async (packagePath) => {
       if (get().installing) return null;
+      const before = get().plugins;
+      let reviewed: PackageReview | undefined;
       set({ installing: true, installFailure: null });
       try {
-        const plugin = await installPluginPackage(packagePath);
-        set((state) => ({ ...applyPlugin(state, plugin), installing: false }));
+        const plugin = await installPluginPackage(packagePath, (review) => {
+          reviewed = review;
+          set({ review });
+        });
+        set((state) => ({
+          ...applyPlugin(state, plugin),
+          installing: false,
+          review: null,
+        }));
         return plugin.id;
       } catch (error) {
+        // Older hosts can reject after publishing the committed activation.
+        // Never attribute a different package's crash to this review.
+        const message = pluginErrorText(error);
+        if (reviewed || (message === missingNode && (await get().load()))) {
+          const added = get().plugins.filter(
+            (plugin) =>
+              (reviewed
+                ? plugin.id === reviewed.id &&
+                  plugin.version === reviewed.version &&
+                  plugin.status === "crashed" &&
+                  plugin.statusDetail === message
+                : needsRuntime(plugin)) &&
+              !before.some(
+                (old) =>
+                  old.id === plugin.id &&
+                  old.activationId === plugin.activationId,
+              ),
+          );
+          if (added.length === 1) {
+            set({ installing: false, review: null });
+            return added[0].id;
+          }
+        }
         set({
           installing: false,
-          installFailure: { message: pluginErrorText(error) },
+          review: null,
+          installFailure: { message },
         });
         return null;
+      }
+    },
+
+    finishReview: async (review, proceed) => {
+      if (get().review !== review) return;
+      set({ review: null, installFailure: null });
+      try {
+        await finishPackageReview(review, proceed);
+      } catch (error) {
+        if (get().installing) {
+          set({ review, installFailure: { message: pluginErrorText(error) } });
+        }
       }
     },
 
@@ -418,6 +507,37 @@ export const usePluginStore = create<PluginStore>((set, get) => {
 
     restart: (pluginId) =>
       run(pluginId, "restart", () => restartPlugin(pluginId), applyPlugin),
+
+    prepareRuntime: (plugin) =>
+      run(
+        plugin.id,
+        "runtime",
+        async () => {
+          const current = () =>
+            get().plugins.some(
+              (item) =>
+                item.id === plugin.id &&
+                item.activationId === plugin.activationId &&
+                needsRuntime(item),
+            );
+          if (!current()) return;
+          try {
+            await runDoctorFix("node-runtime", "command");
+          } catch {
+            // Startup can finish installing Node while the offer is open.
+            // Doctor then refuses a redundant download. Check the actual
+            // launch before reporting a failure, hiding diagnostic paths.
+            if (!current()) return;
+            try {
+              return await restartPlugin(plugin.id);
+            } catch {
+              throw new Error();
+            }
+          }
+          if (current()) return restartPlugin(plugin.id);
+        },
+        (state, updated) => (updated ? applyPlugin(state, updated) : {}),
+      ),
 
     uninstall: (pluginId) =>
       run(
@@ -520,7 +640,11 @@ export const usePluginStore = create<PluginStore>((set, get) => {
     setSetting: async (pluginId, key, value) => {
       const outcome = await runForForm(pluginId, "setting", async () => {
         const plugin = await setPluginSetting(pluginId, key, value);
-        set((state) => applyPlugin(state, plugin));
+        // A replacement can activate while the old process checks a setting.
+        const current = get().plugins.find((item) => item.id === pluginId);
+        if (current && current.activationId === plugin.activationId) {
+          set((state) => applyPlugin(state, plugin));
+        }
       });
       return outcome.ok ? { ok: true } : outcome;
     },

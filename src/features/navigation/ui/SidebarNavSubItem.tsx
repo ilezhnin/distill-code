@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { getDesignSystemMetadata } from "@/shared/ui/design-system/metadata";
 import {
@@ -18,6 +19,11 @@ interface SidebarNavSubItemProps {
   isActive: boolean;
   onClick: () => void;
   navId?: string;
+  ariaLabel?: string;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  busy?: boolean;
+  disabled?: boolean;
 }
 
 /**
@@ -31,9 +37,15 @@ export function SidebarNavSubItem({
   isActive,
   onClick,
   navId,
+  ariaLabel,
+  leading,
+  trailing,
+  busy,
+  disabled,
 }: SidebarNavSubItemProps) {
   const className = cn(
     "flex min-w-0 flex-1 cursor-pointer items-center whitespace-nowrap rounded-sm pr-3 text-left",
+    (leading || trailing) && "gap-2",
     SIDEBAR_NESTED_ROW_PADDING_CLASS,
     SIDEBAR_ROW_HEIGHT_CLASS,
     SIDEBAR_ROW_VERTICAL_PADDING_CLASS,
@@ -63,11 +75,16 @@ export function SidebarNavSubItem({
         })}
         type="button"
         data-sidebar-nav-id={navId}
+        aria-label={ariaLabel}
+        aria-busy={busy}
+        disabled={disabled}
         onClick={onClick}
         aria-current={isActive ? "page" : undefined}
         className={className}
       >
+        {leading}
         <span className="min-w-0 flex-1 truncate">{label}</span>
+        {trailing}
       </button>
     </div>
   );

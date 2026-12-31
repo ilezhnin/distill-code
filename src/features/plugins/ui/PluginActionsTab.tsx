@@ -18,7 +18,7 @@ import {
   SettingsSections,
 } from "@/shared/ui/settings-section";
 import type { PluginCommandDescriptor, PluginInfo } from "../api/plugins";
-import { grouped } from "../lib/pluginRules";
+import { grouped, pluginActions } from "../lib/pluginRules";
 import {
   isPluginActiveInChat,
   pluginDisplayName,
@@ -68,7 +68,7 @@ export function PluginActionsTab({
     ...sidebarViews.flatMap((view) => [view.detailCommand, view.avatarCommand]),
     ...(sidebarItemSections ?? []).map((section) => section.detailCommand),
   ]);
-  const commands = plugin.contributions.commands.filter(
+  const commands = pluginActions(plugin.contributions).filter(
     (command) => !internal.has(command.id),
   );
   const opened = commands.find((command) => command.id === openedId);

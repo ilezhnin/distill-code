@@ -427,21 +427,86 @@ describe("AppShell plugin notices and plugin turns", () => {
     );
   }
 
-  it("keeps the gallery on the parent row and opens the selected chat from its preview", async () => {
+  it.each([
+    "avatar",
+    "name",
+    "row",
+  ])("opens the local bound chat from Home via the %s with another item locked", async (part) => {
+    setupShelf();
+    usePluginStore.setState({
+      sidebarVisibility: {
+        "sample-plugin/shelf": {
+          hiddenIds: ["b"],
+          hasPin: true,
+          revealed: false,
+        },
+      },
+    });
+    await renderShell();
+    const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
+    expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    // A plugin list refresh can take longer than the navigation itself.
+    vi.mocked(invokePluginAction).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    const target =
+      part === "avatar"
+        ? row.querySelector('[data-slot="plugin-sidebar-item-mark"]')
+        : part === "name"
+          ? within(row).getByText("Sol")
+          : row;
+    if (!target) throw new Error("Missing preview target");
+    await act(async () => {
+      fireEvent.click(target);
+    });
+    expect(screen.getByTestId("active-view")).toHaveTextContent("chat");
+    expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    expect(mockLoadSessionMessages).toHaveBeenCalledWith("session-1");
+    expect(mockAcpCreateSession).not.toHaveBeenCalled();
+    expect(row).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens a listed binding without reloading session metadata", async () => {
+    setupShelf();
+    await renderShell();
+    const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
+    mockAcpGetSessionInfo.mockRejectedValueOnce(
+      new Error("Metadata unavailable"),
+    );
+    await act(async () => {
+      fireEvent.click(row);
+    });
+    expect(screen.getByTestId("active-view")).toHaveTextContent("chat");
+    expect(mockAcpGetSessionInfo).not.toHaveBeenCalledWith("session-1");
+    expect(mockAcpCreateSession).not.toHaveBeenCalled();
+  });
+
+  async function openShelf() {
+    fireEvent.keyDown(
+      await screen.findByRole("button", { name: "Options for Shelf" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "View Shelf" }),
+    );
+  }
+
+  it("toggles the preview on the parent row and opens the gallery independently", async () => {
     setupShelf();
     await renderShell();
     const toggle = await screen.findByRole("button", {
-      name: "Collapse Shelf",
+      name: "Shelf",
     });
     fireEvent.click(toggle);
     expect(screen.getByTestId("active-view")).toHaveTextContent("home");
     expect(
       screen.queryByRole("button", { name: "Open Shelf: Sol" }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
+    await openShelf();
     fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
     expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Expand Shelf" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.keyDown(toggle, { key: "ArrowRight" });
     const row = screen.getByRole("button", { name: "Open Shelf: Sol" });
     expect(row).not.toHaveAttribute("aria-current");
     fireEvent.click(row);
@@ -474,7 +539,7 @@ describe("AppShell plugin notices and plugin turns", () => {
       setRevealed(false),
     );
     await renderShell();
-    fireEvent.click(await screen.findByRole("button", { name: "Shelf" }));
+    await openShelf();
     fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
     expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Open Shelf: Sol" }));
@@ -596,7 +661,7 @@ describe("AppShell plugin notices and plugin turns", () => {
   it("leaves a private profile as soon as its item is hidden", async () => {
     setupShelf();
     await renderShell();
-    fireEvent.click(await screen.findByRole("button", { name: "Shelf" }));
+    await openShelf();
     fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
     expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
     act(() =>

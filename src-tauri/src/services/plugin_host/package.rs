@@ -198,7 +198,7 @@ pub fn file_digest(path: &Path) -> Result<String, PackageError> {
 /// Checks that `name` is a path below the package folder written with
 /// characters that have no second meaning in a Windows path, and outside
 /// `data/`.
-fn check_name(name: &str) -> Result<(), String> {
+pub(super) fn check_name(name: &str) -> Result<(), String> {
     for part in name.split('/') {
         let plain =
             |byte| matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'_' | b'-');

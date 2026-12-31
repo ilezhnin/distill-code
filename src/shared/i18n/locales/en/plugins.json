@@ -16,6 +16,14 @@
     "emptyTitle": "No plugins yet",
     "registryFailed": "Cannot read the saved installation for {{name}}."
   },
+  "review": {
+    "title": "Package terms for {{name}} {{version}}",
+    "description": "Review the restrictions and files supplied by the publisher. Continuing opens the system confirmation. The review expires after 10 minutes.",
+    "cancel": "Cancel",
+    "continue": "Review permissions",
+    "cancelled": "Installation cancelled. Nothing changed.",
+    "failed": "Flock could not send your choice. Try again."
+  },
   "status": {
     "crashed": "Stopped working",
     "tampered": "Files changed",
@@ -23,7 +31,7 @@
     "migrationFailed": "Update failed"
   },
   "statusHint": {
-    "crashed": "This plugin stopped unexpectedly. Restart it to use it again.",
+    "crashed": "{{name}} {{version}} is installed but isn’t running. Restart the plugin to try again.",
     "tampered": "The plugin's files no longer match what was installed, so Flock will not run it. Install it again from a package you trust.",
     "incompatible": "This plugin was made for another version of Flock and cannot run in this one.",
     "migrationFailed": "The plugin could not bring its data up to its new version. Roll back to the earlier version to keep using it."
@@ -146,6 +154,54 @@
     "minutes": "Enter whole minutes from 1 to 120.",
     "order": "The minimum cannot exceed the maximum.",
     "unit": "Enter a value between 0 and 1."
+  },
+  "setup": {
+    "runtime": "{{name}} {{version}} is installed. It needs Flock’s managed Node.js runtime to start.",
+    "runtimeStart": "Download Node.js and start",
+    "runtimeProgress": "Preparing Node.js. The plugin will start after verification.",
+    "runtimeFailed": "Flock could not prepare Node.js for {{name}}. Check the connection and free disk space, then retry.",
+    "installed": "Installed. Set up {{name}} to continue.",
+    "download": "Estimated download: {{size}}. Cached files may reduce it.",
+    "file": "File {{index}} of {{total}}",
+    "hardware": "Hardware: {{requirements}}",
+    "terms": "Terms: {{terms}}",
+    "accept": "Accept and prepare",
+    "later": "Not now",
+    "review": "Review setup",
+    "cancel": "Cancel",
+    "checking": "Checking what {{name}} needs. This can take up to a minute.",
+    "starting": "Starting setup for {{name}}. This can take up to a minute.",
+    "cancelling": "Stopping setup for {{name}}. This can take up to a minute.",
+    "saving": "Checking {{name}} before saving. This takes up to 5 seconds.",
+    "preparing": "Preparing {{name}}.",
+    "ready": "Ready to use {{name}}.",
+    "failed": "Could not prepare {{name}}.",
+    "stage": {
+      "downloading": "Downloading files",
+      "runtime": "Downloading runtime",
+      "model": "Downloading model",
+      "verifying": "Verifying files",
+      "installing": "Installing components",
+      "checking": "Checking the installation",
+      "cancelling": "Stopping and cleaning up"
+    },
+    "unavailable": {
+      "downloading": "The download could not finish. Check your connection, then review the download and try again.",
+      "verifying": "The plugin could not check the files. Close any apps using them and try again.",
+      "installing": "The plugin could not install the components. Check free disk space, close apps using the files and try again.",
+      "checking": "The installation test did not finish successfully. Close other resource-intensive apps, then review setup and try again.",
+      "cancelling": "The plugin could not confirm that setup stopped. Restart the plugin before trying again."
+    },
+    "reason": {
+      "transport": "Flock could not reach the plugin. Check that it’s running, then try again.",
+      "invalidReply": "The plugin returned an invalid setup response. Check that this version supports setup or update the plugin.",
+      "network": "Check your connection and try again.",
+      "storage": "Free up disk space and try again.",
+      "hardware": "Check that the required devices are available and meet the hardware requirements, or choose another option.",
+      "integrity": "The files failed verification. Download them again.",
+      "interrupted": "Setup was interrupted. Retry to review the download.",
+      "unavailable": "Check that the plugin is running and supports setup, then retry."
+    }
   },
   "settingsForm": {
     "notANumber": "Enter a number.",

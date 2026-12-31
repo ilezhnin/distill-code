@@ -14,8 +14,10 @@ import {
 import { PageHeader } from "@/shared/ui/page-shell";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import type { PluginInfo } from "../api/plugins";
+import { pluginActions } from "../lib/pluginRules";
 import { isSwitchedOn, PLUGIN_TROUBLES } from "../lib/pluginStatus";
 import {
+  needsRuntime,
   pluginDisplayName,
   usePluginStore,
   type PluginOperation,
@@ -28,6 +30,7 @@ import { PluginSettingsForm } from "./PluginSettingsForm";
 
 /** What is said while an operation chosen from the menu goes on. */
 const PROGRESS_KEYS: Partial<Record<PluginOperation, string>> = {
+  runtime: "setup.runtimeProgress",
   restart: "card.restarting",
   rollback: "card.rollingBack",
   uninstall: "card.uninstalling",
@@ -53,6 +56,7 @@ export function PluginDetail({
   const operation = usePluginStore((state) => state.pending[plugin.id]);
   const rollback = usePluginStore((state) => state.rollback);
   const restart = usePluginStore((state) => state.restart);
+  const prepareRuntime = usePluginStore((state) => state.prepareRuntime);
   const uninstall = usePluginStore((state) => state.uninstall);
 
   const name = pluginDisplayName(plugin);
@@ -73,7 +77,7 @@ export function PluginDetail({
       content: <PluginSettingsForm plugin={plugin} />,
     });
   }
-  if (plugin.contributions.commands.length > 0) {
+  if (pluginActions(plugin.contributions).length > 0) {
     tabs.push({
       id: "actions",
       label: t("detail.actions"),
@@ -162,9 +166,26 @@ export function PluginDetail({
       {trouble ? (
         <Alert variant="warning">
           <AlertDescription>
-            <p>{t(trouble.hintKey)}</p>
-            {plugin.statusDetail ? <p>{plugin.statusDetail}</p> : null}
-            {plugin.status === "crashed" ? (
+            {needsRuntime(plugin) ? (
+              <>
+                <p>{t("setup.runtime", { name, version: plugin.version })}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void prepareRuntime(plugin)}
+                >
+                  {t("setup.runtimeStart")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <p>{t(trouble.hintKey, { name, version: plugin.version })}</p>
+                {plugin.statusDetail ? <p>{plugin.statusDetail}</p> : null}
+              </>
+            )}
+            {plugin.status === "crashed" && !needsRuntime(plugin) ? (
               <Button
                 type="button"
                 variant="outline"

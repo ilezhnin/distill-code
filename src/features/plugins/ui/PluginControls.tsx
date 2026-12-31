@@ -15,6 +15,7 @@ const FAILURE_KEYS = {
   disable: "failure.disable",
   rollback: "failure.rollback",
   restart: "failure.restart",
+  runtime: "setup.runtimeFailed",
   uninstall: "failure.uninstall",
   chatToggle: "failure.chatToggle",
 } as const satisfies Record<PluginFailure["operation"], string>;

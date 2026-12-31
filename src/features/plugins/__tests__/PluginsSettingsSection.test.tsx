@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { runDoctorFix } from "@/shared/api/doctor";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
 import { resetPluginStore, usePluginStore } from "../stores/pluginStore";
@@ -34,11 +35,14 @@ vi.mock("@/features/chat/hooks/useAttachmentDropTarget", () => ({
   },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => dialog);
+vi.mock("@/shared/api/doctor", () => ({ runDoctorFix: vi.fn() }));
 
 vi.mock("../api/plugins", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
   listPlugins: vi.fn(),
   installPluginPackage: vi.fn(),
+  finishPackageReview: vi.fn(),
+  invokePluginAction: vi.fn(),
   setPluginEnabled: vi.fn(),
   rollbackPlugin: vi.fn(),
   unlockSidebarVisibility: vi.fn(),
@@ -361,6 +365,136 @@ describe("PluginsSettingsSection", () => {
   });
 
   describe("installing", () => {
+    const timeout = "The backend did not answer initialize in time";
+    const crashed = samplePlugin({
+      version: "2.0.0",
+      activationId: "new",
+      status: "crashed",
+      statusDetail: timeout,
+    });
+
+    it("opens the installed version with recovery when activation times out", async () => {
+      renderWith([samplePlugin()]);
+      await screen.findByText("Sample Plugin");
+      vi.mocked(api.installPluginPackage).mockResolvedValueOnce(crashed);
+      await act(async () =>
+        drop.options?.onDropPaths(["C:/upgrade.flockplugin"]),
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Sample Plugin 2.0.0 is installed");
+      expect(alert).toHaveTextContent(timeout);
+      expect(
+        within(alert).getByRole("button", { name: "Restart" }),
+      ).toBeVisible();
+    });
+
+    it("leaves no stale installation error after restarting a committed upgrade", async () => {
+      renderWith([samplePlugin()]);
+      await screen.findByText("Sample Plugin");
+      const store = usePluginStore.getState();
+      vi.mocked(api.installPluginPackage).mockImplementationOnce(
+        async (_, show) => {
+          show({
+            id: crashed.id,
+            version: crashed.version,
+            files: [],
+            summary: "Review",
+            replyTo: "1",
+          });
+          store.applySnapshot(sampleSnapshot({ plugins: [crashed] }));
+          throw new Error(timeout);
+        },
+      );
+      vi.mocked(api.restartPlugin).mockResolvedValueOnce(
+        samplePlugin({ version: crashed.version, activationId: "recovered" }),
+      );
+      await act(async () => {
+        await store.install("C:/upgrade.flockplugin");
+      });
+      await openDetail();
+      fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+      await waitFor(() =>
+        expect(usePluginStore.getState().plugins[0].status).toBe("enabled"),
+      );
+      expect(screen.queryByText("The plugin was not installed.")).toBeNull();
+      expect(screen.queryByText(timeout)).toBeNull();
+    });
+
+    it("keeps an unrelated package rejection after restarting another plugin", async () => {
+      renderWith([crashed]);
+      await screen.findByText("Sample Plugin");
+      vi.mocked(api.installPluginPackage).mockRejectedValueOnce(
+        "Invalid package",
+      );
+      vi.mocked(api.restartPlugin).mockResolvedValueOnce(samplePlugin());
+      await act(async () => {
+        await usePluginStore.getState().install("C:/other.flockplugin");
+      });
+      await openDetail();
+      fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+      await waitFor(() => expect(screen.queryByText(timeout)).toBeNull());
+      expect(screen.getByText("Invalid package")).toBeVisible();
+    });
+
+    it.each([
+      true,
+      false,
+    ])("shows local terms as text before native confirmation (continue: %s)", async (proceed) => {
+      const review = {
+        id: "sample-plugin",
+        version: "2.0.0",
+        summary: "Section 2 applies to use and redistribution.",
+        replyTo: "review-1",
+        files: [
+          { path: "NOTICE.md", text: "Notice from publisher" },
+          {
+            path: "LICENSE",
+            text: "<a href='https://example.org'>Section 2</a>",
+          },
+        ],
+      };
+      let refuse!: (reason: string) => void;
+      vi.mocked(api.installPluginPackage).mockImplementationOnce(
+        (_, show) =>
+          new Promise((_, reject) => {
+            refuse = reject;
+            show(review);
+          }),
+      );
+      renderWith([samplePlugin()]);
+      await screen.findByText("Sample Plugin");
+      await act(async () =>
+        drop.options?.onDropPaths(["C:/upgrade.flockplugin"]),
+      );
+      const modal = within(await screen.findByRole("dialog"));
+      expect(modal.getByText(review.summary)).toBeVisible();
+      for (const file of review.files) {
+        expect(
+          modal.getByRole("region", { name: file.path }),
+        ).toHaveTextContent(file.text);
+      }
+      expect(modal.queryByRole("link")).toBeNull();
+      expect(api.finishPackageReview).not.toHaveBeenCalled();
+      const user = userEvent.setup();
+      if (proceed)
+        await user.click(
+          modal.getByRole("button", { name: "Review permissions" }),
+        );
+      else await user.keyboard("{Escape}");
+      expect(api.finishPackageReview).toHaveBeenCalledExactlyOnceWith(
+        review,
+        proceed,
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () =>
+        refuse("The install was cancelled. Nothing was changed"),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Installation cancelled. Nothing changed.",
+      );
+      expect(usePluginStore.getState().plugins).toEqual([samplePlugin()]);
+    });
+
     it("asks for a package, and opens the plugin it was", async () => {
       renderWith([]);
       await screen.findByText("No plugins yet");
@@ -382,6 +516,7 @@ describe("PluginsSettingsSection", () => {
       );
       expect(api.installPluginPackage).toHaveBeenCalledWith(
         "C:/packages/sample.flockplugin",
+        expect.any(Function),
       );
       expect(alert).toHaveTextContent("The plugin was not installed.");
       expect(alert).toHaveTextContent("plugin.json: missing id");
@@ -429,6 +564,7 @@ describe("PluginsSettingsSection", () => {
       await act(async () => drop.options?.onDropPaths(["C:/New.FlockPlugin"]));
       expect(api.installPluginPackage).toHaveBeenCalledExactlyOnceWith(
         "C:/New.FlockPlugin",
+        expect.any(Function),
       );
       expect(
         screen.getByRole("heading", { name: "New Plugin" }),
@@ -440,6 +576,399 @@ describe("PluginsSettingsSection", () => {
       drop.isOver = true;
       renderWith([samplePlugin()]);
       expect(await screen.findByText("Drop to install")).toBeInTheDocument();
+    });
+  });
+
+  describe("optional setup on a select setting", () => {
+    const fixture = (activationId = "1") => {
+      const plugin = withSettings({
+        activationId,
+        version: `1.0.${activationId}`,
+        permissions: ["ui", "network"],
+      });
+      const field = plugin.contributions.settings[1];
+      if (field.type !== "select")
+        throw new Error("Expected the engine picker");
+      field.setupCommand = "prepare";
+      plugin.contributions.commands = [
+        { id: "prepare", label: "Internal setup" },
+      ];
+      return plugin;
+    };
+    const offer = {
+      state: "installed",
+      terms: "For personal use only",
+      requirements: "4 GB RAM",
+      downloadBytes: 250000000,
+      token: "offer-1",
+    };
+    const progress = {
+      state: "preparing",
+      stage: "downloading",
+      percent: 31,
+      token: "run-1",
+    };
+    const invoke = vi.mocked(api.invokePluginAction);
+    beforeEach(() => {
+      invoke.mockReset();
+      vi.mocked(api.setPluginSetting).mockReset();
+    });
+    const click = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }));
+
+    it("shows the failed check and safe guidance before a new review", async () => {
+      invoke
+        .mockResolvedValueOnce({
+          state: "failed",
+          reason: "unavailable",
+          stage: "checking",
+          detail: "private process output",
+        })
+        .mockResolvedValueOnce(offer);
+      renderWith([fixture()]);
+      await openDetail();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Checking the installation");
+      expect(alert).toHaveTextContent(/resource-intensive/);
+      expect(alert).not.toHaveTextContent("private process output");
+      await click("Try again");
+      expect(await screen.findByText(/For personal use only/)).toBeVisible();
+      expect(invoke.mock.lastCall?.[0].args).toMatchObject({ op: "review" });
+    });
+
+    it.each([
+      ["checking", "hardware", "Checking the installation", "required devices"],
+      ["verifying", "integrity", "Verifying files", "failed verification"],
+      ["installing", "unavailable", "Installing components", "free disk space"],
+    ])("keeps the safe reason for a failure during %s", async (stage, reason, label, guidance) => {
+      invoke.mockResolvedValueOnce({ state: "failed", stage, reason });
+      renderWith([fixture()]);
+      await openDetail();
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(label);
+      expect(alert).toHaveTextContent(guidance);
+    });
+
+    it("retains the last download stage when a status poll fails", async () => {
+      invoke
+        .mockResolvedValueOnce({ ...progress, downloadKind: "model" })
+        .mockRejectedValueOnce("private process output");
+      renderWith([fixture()]);
+      await openDetail();
+      const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+      expect(alert).toHaveTextContent("Downloading model");
+      expect(alert).toHaveTextContent(/could not reach/i);
+      expect(alert).not.toHaveTextContent("private process output");
+    });
+
+    it.each([
+      false,
+      true,
+    ])("offers the managed runtime in place (already prepared by Flock: %s)", async (prepared) => {
+      if (prepared)
+        vi.mocked(runDoctorFix).mockRejectedValueOnce("No fix offered");
+      const statusDetail =
+        "The backend could not be started: No managed Node is installed to run this backend";
+      renderWith([]);
+      await screen.findByText("No plugins yet");
+      vi.mocked(api.installPluginPackage).mockRejectedValueOnce(statusDetail);
+      vi.mocked(api.listPlugins).mockResolvedValueOnce(
+        sampleSnapshot({
+          plugins: [{ ...fixture(), status: "crashed", statusDetail }],
+        }),
+      );
+      vi.mocked(api.restartPlugin).mockResolvedValueOnce(fixture("2"));
+      invoke.mockResolvedValueOnce(offer);
+      await act(async () =>
+        drop.options?.onDropPaths(["C:/sample.flockplugin"]),
+      );
+      expect(runDoctorFix).not.toHaveBeenCalled();
+      await click("Download Node.js and start");
+      expect(await screen.findByText(/For personal use only/)).toBeVisible();
+      expect(runDoctorFix).toHaveBeenCalledExactlyOnceWith(
+        "node-runtime",
+        "command",
+      );
+      expect(api.restartPlugin).toHaveBeenCalledExactlyOnceWith(
+        "sample-plugin",
+      );
+    });
+
+    it("shares a single offer with a dependent picker using the same command", async () => {
+      const plugin = fixture();
+      plugin.contributions.settings.push({
+        key: "profile",
+        type: "select",
+        label: "Profile",
+        visibleWhen: { key: "engine", is: ["nano"] },
+        options: [
+          { value: "basic", label: "Basic" },
+          { value: "extra", label: "Extra" },
+        ],
+        default: "basic",
+        setupCommand: "prepare",
+      });
+      invoke.mockResolvedValue(offer);
+      renderWith([plugin]);
+      await openDetail();
+      await screen.findByText(/For personal use only/);
+      expect(invoke).toHaveBeenCalledTimes(1);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("combobox", { name: "Profile" }));
+      await user.click(await screen.findByRole("option", { name: "Extra" }));
+      expect(invoke.mock.calls[1][0].args).toEqual({
+        op: "status",
+        key: "profile",
+        value: "extra",
+      });
+      await click("Not now");
+      expect(invoke.mock.calls[2][0].args).toEqual({
+        op: "status",
+        key: "engine",
+        value: "nano",
+      });
+    });
+
+    it("opens the package offer without starting, allows refusal and hides its internal action", async () => {
+      renderWith([]);
+      await screen.findByText("No plugins yet");
+      vi.mocked(api.installPluginPackage).mockResolvedValueOnce(fixture());
+      invoke.mockResolvedValueOnce(offer);
+      await act(async () =>
+        drop.options?.onDropPaths(["C:/sample.flockplugin"]),
+      );
+      expect(await screen.findByText(/For personal use only/)).toBeVisible();
+      expect(
+        screen.getByText(/Estimated download.*250 MB.*cache/i),
+      ).toBeVisible();
+      expect(screen.getByText(/4 GB RAM/)).toBeVisible();
+      expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+      await click("Not now");
+      expect(invoke).toHaveBeenCalledExactlyOnceWith({
+        pluginId: "sample-plugin",
+        sessionId: "",
+        actionId: "prepare",
+        args: { op: "status", key: "engine", value: "nano" },
+      });
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+      expect(screen.getByText(/Installed/)).toBeVisible();
+    });
+
+    it.each([
+      { fileIndex: 1 },
+      { fileCount: 2 },
+      { fileIndex: 3, fileCount: 2 },
+      { fileIndex: 0, fileCount: 2 },
+      { downloadKind: "unknown" },
+      { stage: "checking", fileIndex: 1, fileCount: 2 },
+    ])("refuses inconsistent download progress %o", async (fields) => {
+      invoke.mockResolvedValueOnce({ ...progress, ...fields });
+      renderWith([fixture()]);
+      await openDetail();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /supports setup/,
+      );
+      expect(screen.queryByText(/31%/)).toBeNull();
+    });
+
+    it("labels each download stage and file when the percentage restarts", async () => {
+      const model = {
+        ...progress,
+        downloadKind: "model",
+        fileCount: 2,
+      };
+      invoke
+        .mockResolvedValueOnce({ ...progress, downloadKind: "runtime" })
+        .mockResolvedValueOnce({ ...model, fileIndex: 1, percent: 100 })
+        .mockResolvedValueOnce({ ...model, fileIndex: 2, percent: 0 })
+        .mockResolvedValueOnce({ state: "failed", reason: "interrupted" });
+      renderWith([fixture()]);
+      await openDetail();
+      expect(await screen.findByText(/Downloading runtime.*31%/)).toBeVisible();
+      for (const label of [
+        /Downloading model.*File 1 of 2.*100%/,
+        /Downloading model.*File 2 of 2.*0%/,
+      ]) {
+        expect(
+          await screen.findByText(label, {}, { timeout: 2500 }),
+        ).toBeVisible();
+      }
+      await click("Cancel");
+      expect(invoke.mock.lastCall?.[0].args).toMatchObject({
+        op: "cancel",
+        token: "run-1",
+      });
+    });
+
+    it("cancels the displayed run, reviews an interrupted download and retries with fresh consent", async () => {
+      invoke
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce(progress)
+        .mockResolvedValueOnce({ state: "failed", reason: "interrupted" })
+        .mockResolvedValueOnce({ ...offer, token: "offer-2" })
+        .mockResolvedValueOnce(progress)
+        .mockResolvedValueOnce({ state: "ready" });
+      renderWith([fixture()]);
+      await openDetail();
+      await click("Accept and prepare");
+      expect(await screen.findByText(/Downloading.*31%/)).toBeVisible();
+      await click("Cancel");
+      expect(invoke.mock.calls[2][0].args).toEqual({
+        op: "cancel",
+        key: "engine",
+        value: "nano",
+        token: "run-1",
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(/interrupted/);
+      await click("Try again");
+      await click("Accept and prepare");
+      expect(invoke.mock.calls[4][0].args).toEqual({
+        op: "start",
+        key: "engine",
+        value: "nano",
+        token: "offer-2",
+      });
+      await click("Back to plugins");
+      await openDetail();
+      expect(
+        await screen.findByText(/Ready to use Nano/, {}, { timeout: 2500 }),
+      ).toBeVisible();
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+    });
+
+    it("keeps the current choice until ready and still respects settings validation", async () => {
+      const user = userEvent.setup();
+      invoke
+        .mockResolvedValueOnce({ state: "ready" })
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce({ state: "ready" });
+      vi.mocked(api.setPluginSetting).mockRejectedValueOnce(
+        "Choose a profile first.",
+      );
+      renderWith([fixture()]);
+      await openDetail();
+      await screen.findByText(/Ready to use Nano/);
+      const picker = screen.getByRole("combobox", { name: "Engine" });
+      await user.click(picker);
+      await user.click(await screen.findByRole("option", { name: "Large" }));
+      expect(await screen.findByText(/For personal use only/)).toBeVisible();
+      expect(picker).toHaveTextContent("Nano");
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+      await click("Accept and prepare");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Choose a profile first.",
+      );
+      expect(api.setPluginSetting).toHaveBeenCalledExactlyOnceWith(
+        "sample-plugin",
+        "engine",
+        "large",
+      );
+      expect(picker).toHaveTextContent("Nano");
+    });
+
+    it.each([
+      "network",
+      "ui",
+      "undeclared",
+      "chat",
+    ])("does not invoke a command missing its prerequisites (%s)", async (missing) => {
+      const plugin = fixture();
+      plugin.permissions = plugin.permissions.filter(
+        (name) => name !== missing,
+      );
+      if (missing === "undeclared") plugin.contributions.commands = [];
+      if (missing === "chat")
+        plugin.contributions.commands[0].requiresChatOn = true;
+      renderWith([plugin]);
+      await openDetail();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /supports setup/,
+      );
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it("never runs a disabled plugin or shows a process error as setup instructions", async () => {
+      const plugin = fixture();
+      renderWith([{ ...plugin, status: "disabled" }]);
+      await openDetail();
+      expect(invoke).not.toHaveBeenCalled();
+      invoke
+        .mockRejectedValueOnce("internal command line")
+        .mockResolvedValueOnce({ ...offer, terms: "  " });
+      act(() =>
+        usePluginStore
+          .getState()
+          .applySnapshot(sampleSnapshot({ plugins: [plugin] })),
+      );
+      expect(await screen.findByRole("alert")).not.toHaveTextContent(
+        "internal command line",
+      );
+      await click("Try again");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /supports setup/,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Accept and prepare" }),
+      ).toBeNull();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    });
+
+    it("saves the new option once after setup while the operator is elsewhere", async () => {
+      const user = userEvent.setup();
+      const plugin = fixture();
+      invoke
+        .mockResolvedValueOnce({ state: "ready" })
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce(progress)
+        .mockResolvedValue({ state: "ready" });
+      vi.mocked(api.setPluginSetting).mockResolvedValueOnce({
+        ...plugin,
+        settingsValues: { engine: "large" },
+      });
+      renderWith([plugin]);
+      await openDetail();
+      await screen.findByText(/Ready to use Nano/);
+      await user.click(screen.getByRole("combobox", { name: "Engine" }));
+      await user.click(await screen.findByRole("option", { name: "Large" }));
+      await click("Accept and prepare");
+      await click("Back to plugins");
+      await waitFor(
+        () => expect(api.setPluginSetting).toHaveBeenCalledTimes(1),
+        { timeout: 2500 },
+      );
+      expect(invoke.mock.calls[3][0].args).toEqual({
+        op: "status",
+        key: "engine",
+        value: "large",
+        token: "run-1",
+      });
+      await openDetail();
+      expect(await screen.findByText(/Ready to use Large/)).toBeVisible();
+      expect(
+        screen.getByRole("combobox", { name: "Engine" }),
+      ).toHaveTextContent("Large");
+    });
+
+    it("discards late results across an upgrade and checks the replacement", async () => {
+      let finish!: (result: unknown) => void;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      invoke
+        .mockResolvedValueOnce(offer)
+        .mockReturnValueOnce(pending)
+        .mockResolvedValueOnce({ ...offer, terms: "Updated terms" });
+      renderWith([fixture()]);
+      await openDetail();
+      await click("Accept and prepare");
+      vi.mocked(api.installPluginPackage).mockResolvedValueOnce(fixture("2"));
+      await act(async () =>
+        drop.options?.onDropPaths(["C:/upgrade.flockplugin"]),
+      );
+      await screen.findByText(/Updated terms/);
+      await act(async () => finish({ state: "ready" }));
+      expect(screen.getByText(/Updated terms/)).toBeVisible();
+      expect(screen.queryByText(/Ready to use Nano/)).toBeNull();
     });
   });
 

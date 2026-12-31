@@ -35,6 +35,7 @@ own agents under `distro/`. Start from the audience that fits you.
 | [Color token mapping](color-token-mapping.md) | Which semantic tokens to use, and which raw CSS consumers remain. |
 | [flockctl architecture](flockctl-architecture.md) | The app command registry, its generated contracts and the safety model behind the CLI. |
 | [Driving the running app](app-e2e.md) | Exercising the dev build from a script or an agent, locally or through the relay. |
+| [Plugin installation and setup](plugin-installation.md) | Package terms, native approval and optional downloads for settings. |
 | [Assistive UX](assistive-ux.md) | The pattern for discover, suggest and auto-apply moments in the UI. |
 
 ## Help the app ships to its agents

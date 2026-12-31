@@ -113,6 +113,7 @@ describe("pluginStore", () => {
     );
     expect(api.installPluginPackage).toHaveBeenCalledWith(
       "C:/packages/sample.zip",
+      expect.any(Function),
     );
     expect(state().plugins).toHaveLength(1);
 

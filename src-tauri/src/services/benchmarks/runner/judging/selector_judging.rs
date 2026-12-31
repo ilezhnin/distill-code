@@ -371,7 +371,7 @@ impl BenchmarkService {
             if let Err(error) = checked {
                 if checking_answer {
                     self.store.hold_for_seal(&saved).await?;
-                } else if !waiting && !(automatic && error.code == "evidence_missing") {
+                } else if !(waiting || automatic && error.code == "evidence_missing") {
                     hold(&mut saved, &error);
                     self.store.save_attempt(&saved).await?;
                 }

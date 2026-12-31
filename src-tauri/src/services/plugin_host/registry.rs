@@ -450,7 +450,8 @@ impl Registry {
         let digests = package::unpack(file, shown, &folder)?;
         // Owns the folder from here on, so every refusal deletes it.
         let cleanup = StagedFolder(Some(folder.clone()));
-        let bytes = fs::read(folder.join(MANIFEST)).map_err(|error| io_error(MANIFEST, error))?;
+        let bytes = package::ApprovedPackage::open(&folder, &digests.sums)?
+            .read(MANIFEST, super::manifest::MAX_MANIFEST_BYTES as u64)?;
         let manifest = Manifest::read(&bytes, None, host)?;
         manifest
             .backend

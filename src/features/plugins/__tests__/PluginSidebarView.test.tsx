@@ -504,7 +504,8 @@ describe("plugin sidebar views", () => {
     answerCommands([]);
     setPlugins([plugin()]);
     const { onOpen } = renderNav();
-    fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
+    await menu("Options for Shelf");
+    fireEvent.click(screen.getByRole("menuitem", { name: "View Shelf" }));
     expect(onOpen).toHaveBeenCalledWith({
       pluginId: "sample-plugin",
       viewId: "shelf",
@@ -559,7 +560,7 @@ describe("plugin sidebar views", () => {
     setPlugins([plugin()]);
     renderNav();
     const toggle = await screen.findByRole("button", {
-      name: "Collapse Shelf",
+      name: "Shelf",
     });
     const save = vi.spyOn(rootSettings, "saveSidebarDisclosure");
     try {
@@ -588,7 +589,7 @@ describe("plugin sidebar views", () => {
     setPlugins([sample]);
     const { onOpen, chat, unmount } = renderNav();
     const toggle = await screen.findByRole("button", {
-      name: "Collapse Shelf",
+      name: "Shelf",
     });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(toggle);
@@ -607,19 +608,20 @@ describe("plugin sidebar views", () => {
     expect(chat.onCreateChat).not.toHaveBeenCalled();
     unmount();
     const again = renderNav();
-    fireEvent.click(screen.getByRole("button", { name: "Expand Shelf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
     expect(
       screen.getByRole("button", { name: "Open Shelf: Sol" }),
     ).toBeVisible();
     expect(again.onOpen).not.toHaveBeenCalled();
     again.unmount();
     renderNav();
-    expect(
-      screen.getByRole("button", { name: "Collapse Shelf" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Shelf" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
-  it("restores a bound chat before opening and refreshing the list", async () => {
+  it("verifies the binding before opening without invalidating the list", async () => {
     answerCommands(ITEMS);
     usePluginStore.getState().applySnapshot(
       sampleSnapshot({
@@ -640,14 +642,13 @@ describe("plugin sidebar views", () => {
     expect(chat.onCreateChat).not.toHaveBeenCalled();
     expect(api.setPluginChatEnabled).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
-    expect(api.invokePluginAction).toHaveBeenCalledExactlyOnceWith({
+    expect(api.sidebarStart).toHaveBeenCalledExactlyOnceWith({
+      op: "begin",
       pluginId: "sample-plugin",
-      actionId: "list",
-      sessionId: "",
+      viewId: "shelf",
+      itemId: "b",
     });
-    expect(chat.onOpenChat).toHaveBeenCalledBefore(
-      vi.mocked(api.invokePluginAction),
-    );
+    expect(api.invokePluginAction).not.toHaveBeenCalled();
   });
 
   it("does not replace a chat when SQLite could not answer", async () => {
@@ -889,7 +890,8 @@ describe("plugin sidebar views", () => {
     const preview = await screen.findByRole("button", {
       name: "Open Shelf: Mira Vale",
     });
-    expect(within(preview).getByTitle("12 messages")).toHaveTextContent("12");
+    expect(within(preview).queryByText("12")).toBeNull();
+    expect(within(preview).queryByTitle("12 messages")).toBeNull();
     expect(preview.querySelector(".lucide-moon")).not.toBeNull();
   });
 

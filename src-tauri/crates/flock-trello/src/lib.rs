@@ -256,7 +256,7 @@ mod channel {
                 _ = stopped => (),
                 _ = changed.changed() => (),
                 _ = serve(pending, writer, &server, || {
-                    if !active.upgrade().is_some_and(|a| a.get().is_some()) {
+                    if active.upgrade().is_none_or(|a| a.get().is_none()) {
                         return Err(REFUSED.into());
                     }
                     let client = server.client()?;

@@ -68,6 +68,7 @@ pub struct Manifest {
     pub name: Option<String>,
     /// One line on what it is for.
     pub description: Option<String>,
+    pub install_terms: Option<InstallTerms>,
     pub version: Version,
     /// The host API version both sides will speak.
     pub api: ApiVersion,
@@ -81,6 +82,46 @@ pub struct Manifest {
     /// The shape of the plugin's own data. An upgrade to another number has
     /// to migrate it.
     pub data_schema: u32,
+}
+
+/// A publisher's pre-install disclosure. All documents belong to this package.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallTerms {
+    pub en: String,
+    pub es: String,
+    pub files: Vec<String>,
+}
+
+fn install_terms<'de, D: Deserializer<'de>>(de: D) -> Result<Option<InstallTerms>, D::Error> {
+    // Missing is allowed for existing packages. An explicit null is malformed.
+    let Object(terms) = Object::<InstallTerms>::deserialize(de)?;
+    for summary in [&terms.en, &terms.es] {
+        if summary.trim().is_empty()
+            || summary.trim() != summary
+            || summary.chars().count() > 320
+            || summary.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+        {
+            return Err(D::Error::custom(
+                "installTerms needs one plain line per language, up to 320 characters",
+            ));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    if !(1..=4).contains(&terms.files.len())
+        || terms.files.iter().any(|file| {
+            file.len() > 256
+                || super::package::check_name(file).is_err()
+                || !seen.insert(file.to_ascii_lowercase())
+        })
+    {
+        return Err(D::Error::custom(
+            "installTerms needs 1 to 4 distinct package paths, up to 256 bytes each",
+        ));
+    }
+    Ok(Some(terms))
 }
 
 /// Something the plugin adds to the app.
@@ -144,6 +185,8 @@ struct Body {
     name: Option<String>,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default, rename = "installTerms", deserialize_with = "install_terms")]
+    install_terms: Option<InstallTerms>,
     backend: Object<Backend>,
     #[serde(default)]
     permissions: Vec<String>,
@@ -443,6 +486,7 @@ impl Manifest {
             id,
             name,
             description,
+            install_terms: body.install_terms,
             version,
             api,
             oldest_api,
@@ -818,6 +862,25 @@ mod tests {
             matches!(&error, ManifestError::Invalid(text) if text.contains("icon")),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn install_terms_require_local_files_and_bounded_summaries() {
+        let terms = json!({"en":"Read before use.", "es":"Leer antes de usar.", "files":["docs/LICENSE.md"]});
+        read(&with("installTerms", terms.clone())).unwrap();
+        for bad in [
+            Value::Null,
+            json!([terms["en"], terms["es"], terms["files"]]),
+            json!({"en":"x","es":"y","files":[]}),
+            json!({"en":"x","es":"y","files":["../outside.txt"]}),
+            json!({"en":"x","es":"y","files":["x","x"]}),
+            json!({"en":"x","files":["LICENSE"]}),
+            json!({"en":"x","es":"y","files":["LICENSE"],"url":"x"}),
+            json!({"en":"x\nInstall","es":"y","files":["LICENSE"]}),
+            json!({"en":"x","es":"x".repeat(321),"files":["LICENSE"]}),
+        ] {
+            assert!(read(&with("installTerms", bad.clone())).is_err(), "{bad}");
+        }
     }
 
     #[test]

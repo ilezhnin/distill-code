@@ -6,12 +6,68 @@ import { cn } from "@/shared/lib/cn";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { SettingsPage } from "@/shared/ui/SettingsPage";
 import { usePluginStore } from "../stores/pluginStore";
 import { PluginDetail } from "./PluginDetail";
 import { PluginList } from "./PluginList";
 
 const PACKAGE_EXTENSION = "flockplugin";
+
+function PackageReviewDialog() {
+  const { t } = useTranslation("plugins");
+  const review = usePluginStore((state) => state.review);
+  const finish = usePluginStore((state) => state.finishReview);
+  const failure = usePluginStore((state) => state.installFailure);
+  if (!review) return null;
+  const cancel = () => void finish(review, false);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) cancel();
+      }}
+    >
+      <DialogContent size="xl" closeLabel={t("review.cancel")}>
+        <DialogHeader>
+          <DialogTitle>
+            {t("review.title", { name: review.id, version: review.version })}
+          </DialogTitle>
+          <DialogDescription>{t("review.description")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody
+          tabIndex={0}
+          className="space-y-4 text-sm select-text wrap-anywhere"
+        >
+          <p className="font-medium">{review.summary}</p>
+          {review.files.map(({ path, text }) => (
+            <section key={path} aria-label={path} className="space-y-2">
+              <h3 className="font-medium">{path}</h3>
+              <p className="whitespace-pre-wrap">{text}</p>
+            </section>
+          ))}
+        </DialogBody>
+        <DialogFooter>
+          {failure && <p role="alert">{t("review.failed")}</p>}
+          <Button type="button" variant="outline" onClick={cancel}>
+            {t("review.cancel")}
+          </Button>
+          <Button type="button" onClick={() => void finish(review, true)}>
+            {t("review.continue")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** Asks for a package file. Nothing chosen comes back as null. */
 async function pickPluginPackagePath(fileType: string): Promise<string | null> {
@@ -101,14 +157,30 @@ export function PluginsSettingsSection({
     loadState === "ready" &&
     plugins.length === 0 &&
     registryErrors.length === 0;
+  // PluginError::Cancelled also covers closing the native confirmation.
+  const cancelled =
+    !dropRefused &&
+    installFailure?.message ===
+      "The install was cancelled. Nothing was changed";
 
   const notices = (
     <>
       {dropRefused || installFailure ? (
-        <Alert variant="destructive" role="alert">
+        <Alert
+          variant={cancelled ? "default" : "destructive"}
+          role={cancelled ? "status" : "alert"}
+        >
           <AlertDescription>
-            <p>{t(dropRefused ? "page.dropRefused" : "page.installFailed")}</p>
-            {!dropRefused && installFailure?.message ? (
+            <p>
+              {t(
+                cancelled
+                  ? "review.cancelled"
+                  : dropRefused
+                    ? "page.dropRefused"
+                    : "page.installFailed",
+              )}
+            </p>
+            {!dropRefused && !cancelled && installFailure?.message ? (
               <p>{installFailure.message}</p>
             ) : null}
             <Button
@@ -171,11 +243,18 @@ export function PluginsSettingsSection({
           "outline-2 outline-offset-8 outline-dashed outline-ring",
       )}
     >
+      <PackageReviewDialog />
       {selected ? (
         <div className="space-y-4">
           {notices}
           <PluginDetail
-            key={selected.id}
+            key={
+              selected.contributions.settings.some(
+                (field) => field.type === "select" && field.setupCommand,
+              )
+                ? JSON.stringify([selected.id, selected.activationId])
+                : selected.id
+            }
             plugin={selected}
             sessionId={sessionId}
             onBack={() => {
