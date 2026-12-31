@@ -247,7 +247,10 @@ export type SidebarStart =
   | { state: "pending"; ticket: string; sessionId: string }
   | { state: "bound"; sessionId: string };
 export function sidebarStart(request: SidebarStartRequest) {
-  return invoke<SidebarStart>("plugin_sidebar_start", { request });
+  return invoke<SidebarStart>("plugin_sidebar_start", {
+    request,
+    language: i18n.resolvedLanguage,
+  });
 }
 
 export function restorePluginChat(pluginId: string, sessionId: string) {
@@ -432,6 +435,7 @@ export function setPluginChatEnabled(
   sidebarTicket?: string,
 ) {
   return invoke<void>("plugin_set_chat_enabled", {
+    language: i18n.resolvedLanguage,
     sidebarTicket,
     pluginId,
     sessionId,

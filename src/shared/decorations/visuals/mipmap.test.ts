@@ -3,7 +3,7 @@ import type { Layer, Picture } from "../contract";
 import type { ActiveDecoration } from "../store";
 import { Images } from "./images";
 import { drawing } from "./layout";
-import { Painter } from "./paint";
+import { Painter, releaseMipmaps } from "./paint";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -73,7 +73,8 @@ function fixture() {
   }
   const offscreen = vi.fn(makeOffscreen);
   vi.stubGlobal("OffscreenCanvas", offscreen);
-  const painter = new Painter();
+  const lost = vi.fn(() => releaseMipmaps(atlas));
+  const painter = new Painter(lost);
   const noop = () => {};
   const cache = new Images(noop);
   const active = { pack: {}, key: { revision: "1" } } as ActiveDecoration;
@@ -90,6 +91,7 @@ function fixture() {
         f = 0;
       return {
         canvas,
+        isContextLost: () => false,
         reset: noop,
         save: noop,
         restore: noop,
@@ -186,8 +188,24 @@ function fixture() {
     );
     return { peak, final };
   }
-  return { draw, thread, stages, cache, active, atlas, alpha, offscreen };
+  return { draw, thread, stages, cache, active, atlas, alpha, offscreen, lost };
 }
+
+it("discards lost reduction surfaces and regenerates levels from the same atlas", () => {
+  const { draw, offscreen, lost, atlas } = fixture();
+  const first = draw(1200, 1, 0, 0.45);
+  const reduction = offscreen.mock.results[0].value;
+  reduction.dispatchEvent(new Event("contextlost"));
+  expect(lost).toHaveBeenCalledOnce();
+  expect(first.final.width).toBe(0);
+  expect(atlas.close).not.toHaveBeenCalled();
+  const next = draw(1200, 1, 0, 0.45);
+  expect(next.final).not.toBe(first.final);
+  expect(next.peak).toBeGreaterThan(0);
+  expect(offscreen).toHaveBeenCalledTimes(2);
+  reduction.dispatchEvent(new Event("contextlost"));
+  expect(lost).toHaveBeenCalledOnce();
+});
 
 const offsets = [0, 0.25, 0.5, 0.75];
 

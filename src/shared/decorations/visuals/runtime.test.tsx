@@ -581,6 +581,32 @@ it("restores Home after chat and after leaving reduced motion without a resize o
   expect(frames.size).toBe(0);
 });
 
+it("repaints a restored still canvas without decoding again or waking a detached surface", async () => {
+  const { frames, tick, media, paint, prepare, bitmap } = playback();
+  media.matches = true;
+  publish(select("1"));
+  const app = render(
+    <DecorationVisualRuntime>
+      <DecorationOrnament slot="avatar" />
+    </DecorationVisualRuntime>,
+  );
+  const canvas = prepare(app.container.querySelector("canvas"));
+  tick(110);
+  await vi.waitFor(() => expect(createImageBitmap).toHaveBeenCalledOnce());
+  tick(120);
+  expect(frames.size).toBe(0);
+  paint.mockClear();
+  canvas.dispatchEvent(new Event("contextrestored"));
+  tick(130);
+  expect(paint).toHaveBeenCalledOnce();
+  expect(paint.mock.calls[0][1].get("atlas")).toBe(bitmap);
+  expect(readDecorationResource).toHaveBeenCalledOnce();
+  app.rerender(<DecorationVisualRuntime>{null}</DecorationVisualRuntime>);
+  tick(140);
+  canvas.dispatchEvent(new Event("contextrestored"));
+  expect(frames.size).toBe(0);
+});
+
 function entrance(loop: boolean): Layer {
   return {
     ...layer,

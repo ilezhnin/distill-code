@@ -17,7 +17,7 @@ import {
   type Tables,
 } from "./layout";
 import { envelope } from "./motion";
-import { Painter } from "./paint";
+import { Painter, releaseMipmaps } from "./paint";
 
 interface Mount {
   slot: Placement;
@@ -74,8 +74,13 @@ class Player {
   private active: ActiveDecoration | null = null;
   private clock = new VisibleClock();
   private director = new Director();
-  private painter = new Painter();
   private images = new Images(() => this.invalidate());
+  private painter = new Painter(() => {
+    // GPU-backed levels can retain their dimensions but lose every pixel.
+    // Rebuild them from the original decoded atlases, including idle ones.
+    for (const bitmap of this.images.ready.values()) releaseMipmaps(bitmap);
+    this.invalidate();
+  });
   private reported = new Set<string>();
   private frame?: number;
   private timer?: number;
@@ -108,6 +113,7 @@ class Player {
     if (slot === "composer" || slot === "composer-hang")
       space = canvas.closest("[data-decoration-chat]") ?? undefined;
     this.mounts.set(canvas, { slot, view, space, visible: false, entrance });
+    canvas.addEventListener("contextrestored", this.invalidate);
     this.sizes?.observe(canvas);
     if (space) this.sizes?.observe(space);
     this.intersections?.observe(canvas);
@@ -115,6 +121,7 @@ class Player {
     this.invalidate();
     return () => {
       this.mounts.delete(canvas);
+      canvas.removeEventListener("contextrestored", this.invalidate);
       this.sizes?.unobserve(canvas);
       if (
         space &&

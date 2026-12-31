@@ -295,7 +295,18 @@ impl Chats for AppChats {
     }
 }
 
-const HISTORY_DISCLOSURE:&str="Reads earlier messages, replaces normal history and can add hidden background instructions each turn. These can influence tool use and do not appear as your messages.\nLee mensajes anteriores, sustituye el historial habitual y puede añadir instrucciones ocultas en cada turno. Pueden influir en el uso de herramientas y no aparecen como mensajes tuyos.";
+// The renderer sends i18n.resolvedLanguage, never the wording of a trusted prompt.
+fn spanish(language: Option<&str>) -> bool {
+    language == Some("es")
+}
+
+fn history_disclosure(es: bool) -> &'static str {
+    if es {
+        "Lee mensajes anteriores, sustituye el historial habitual y puede añadir instrucciones ocultas en cada turno. Pueden influir en el uso de herramientas y no aparecen como mensajes tuyos."
+    } else {
+        "Reads earlier messages, replaces normal history and can add hidden background instructions each turn. These can influence tool use and do not appear as your messages."
+    }
+}
 
 /// What the install question says.
 fn install_text(question: &InstallQuestion, es: bool) -> String {
@@ -354,7 +365,7 @@ fn install_text(question: &InstallQuestion, es: bool) -> String {
         .any(|p| p == "chat.history:read")
     {
         text.push('\n');
-        text.push_str(HISTORY_DISCLOSURE);
+        text.push_str(history_disclosure(es));
     }
     text.push_str(tr(
         "\nReview expires in 10 minutes.",
@@ -390,13 +401,56 @@ fn confirmed(result: tauri_plugin_dialog::MessageDialogResult, action: &str) -> 
     matches!(result, tauri_plugin_dialog::MessageDialogResult::Custom(s) if s == action)
 }
 
-async fn confirm_action(
-    app: &AppHandle,
-    title: &str,
+struct Confirmation {
+    title: &'static str,
     message: String,
     action: &'static str,
     es: bool,
-) -> bool {
+}
+
+fn install_confirmation(question: &InstallQuestion, es: bool) -> Confirmation {
+    Confirmation {
+        title: if es {
+            "Instalar complemento"
+        } else {
+            "Install plugin"
+        },
+        message: install_text(question, es),
+        action: match (es, question.terms.is_some()) {
+            (true, true) => "Aceptar e instalar",
+            (true, false) => "Instalar",
+            (false, true) => "Accept and install",
+            (false, false) => "Install",
+        },
+        es,
+    }
+}
+
+fn enable_confirmation(plugin_id: &str, es: bool) -> Confirmation {
+    let question = if es {
+        format!("¿Activar {plugin_id} en este chat?")
+    } else {
+        format!("Enable {plugin_id} in this chat?")
+    };
+    Confirmation {
+        title: if es {
+            "Activar complemento"
+        } else {
+            "Enable plugin"
+        },
+        message: format!("{question}\n\n{}", history_disclosure(es)),
+        action: if es { "Activar" } else { "Enable" },
+        es,
+    }
+}
+
+async fn confirm_action(app: &AppHandle, prompt: Confirmation) -> bool {
+    let Confirmation {
+        title,
+        message,
+        action,
+        es,
+    } = prompt;
     let (answer, answered) = tokio::sync::oneshot::channel();
     let mut dialog = app
         .dialog()
@@ -426,7 +480,7 @@ impl Drop for ReviewListener<'_> {
 fn confirm_install(app: AppHandle, review: Option<Channel<Value>>, es: bool) -> Confirm {
     Box::new(move |question| {
         Box::pin(async move {
-            let action = if let Some(terms) = &question.terms {
+            if let Some(terms) = &question.terms {
                 let Some(review) = review else {
                     log::error!("Package terms require the review window");
                     return false;
@@ -450,22 +504,8 @@ fn confirm_install(app: AppHandle, review: Option<Channel<Value>>, es: bool) -> 
                 if receive.await != Ok(true) {
                     return false;
                 }
-                if es {
-                    "Aceptar e instalar"
-                } else {
-                    "Accept and install"
-                }
-            } else if es {
-                "Instalar"
-            } else {
-                "Install"
-            };
-            let title = if es {
-                "Instalar complemento"
-            } else {
-                "Install plugin"
-            };
-            confirm_action(&app, title, install_text(&question, es), action, es).await
+            }
+            confirm_action(&app, install_confirmation(&question, es)).await
         })
     })
 }
@@ -551,35 +591,85 @@ pub async fn plugin_list(host: State<'_, PluginHost>) -> Result<PluginHostSnapsh
     Ok(host.manager().await?.snapshot())
 }
 
+fn linked_chat_confirmation(result: &Value, es: bool) -> Result<Option<Confirmation>, String> {
+    let prompt = match result["state"].as_str() {
+        Some("review") => {
+            let name = result["title"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+                .take(120)
+                .collect::<String>();
+            let created = result["created"].as_str().ok_or("review_required")?;
+            let chat = result["sessionId"].as_str().ok_or("review_required")?;
+            let plugin = result["plugin"].as_str().ok_or("review_required")?;
+            let switching = result["previous"].as_str().is_some_and(|old| old != chat);
+            let mut message = String::new();
+            if !result["archived"].is_null() {
+                message.push_str(if es {
+                    "Restaurar chat archivado\n"
+                } else {
+                    "Restore archived chat\n"
+                });
+            }
+            let label = if es { "Creado" } else { "Created" };
+            message.push_str(&format!("{name}\n{label}: {created}\nID: {chat}\n\n"));
+            if switching {
+                message.push_str(if es {
+                    "Se sustituirá el vínculo anterior y se conservará el chat.\n"
+                } else {
+                    "This replaces the previous link. The old chat is kept.\n"
+                });
+            }
+            message.push_str(&if es {
+                format!("¿Conectar el elemento seleccionado de {plugin} a este chat y abrirlo? Saldrá de la lista general y no se archivará automáticamente.")
+            } else {
+                format!("Connect the selected {plugin} item to this chat and open it? It will leave the general list and stay out of automatic archiving.")
+            });
+            Confirmation {
+                title: if es { "Reconectar chat" } else { "Reconnect chat" },
+                message,
+                action: if es { "Reconectar" } else { "Reconnect" },
+                es,
+            }
+        }
+        Some("replace") => Confirmation {
+            title: if es { "Crear un chat nuevo" } else { "Create a new chat" },
+            message: if es {
+                "El chat vinculado ya no existe. ¿Crear otro chat para este elemento? Se conservará el historial guardado."
+            } else {
+                "The linked chat no longer exists. Create a new chat for this item? Saved history will be kept."
+            }.into(),
+            action: if es { "Crear chat" } else { "Create chat" },
+            es,
+        },
+        _ => return Ok(None),
+    };
+    Ok(Some(prompt))
+}
+
 #[tauri::command]
 pub(crate) async fn plugin_sidebar_start(
     webview: tauri::Webview,
     host: State<'_, PluginHost>,
     request: crate::services::plugin_host::sidebar_chats::Request,
+    language: Option<String>,
 ) -> Result<Value, String> {
     if webview.label() != "main" || webview.window().label() != "main" {
         return Err("Main window required".into());
     }
     let manager = host.manager().await?;
     let result = manager.sidebar_start(request.clone(), None).await?;
-    let (title,message,action) = match result["state"].as_str() {
-        Some("review") => {
-            let name = result["title"].as_str().unwrap_or_default().chars()
-                .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')).take(120).collect::<String>();
-            let created = result["created"].as_str().ok_or("review_required")?;
-            let chat = result["sessionId"].as_str().ok_or("review_required")?;
-            let plugin = result["plugin"].as_str().ok_or("review_required")?;
-            let switching = result["previous"].as_str().is_some_and(|old| old!=chat);
-            let change = if switching {"This replaces the previous link. The old chat is kept.\nSe sustituirá el vínculo anterior y se conservará el chat.\n"} else {""};
-            let archived = if result["archived"].is_null() {""} else {"Restore archived chat / Restaurar chat archivado\n"};
-            ("Reconnect chat",format!("{archived}{name}\nCreated / Creado: {created}\nID: {chat}\n\n{change}Connect the selected {plugin} item to this chat and open it? It will leave the general list and stay out of automatic archiving.\n¿Conectar el elemento seleccionado de {plugin} a este chat y abrirlo? Saldrá de la lista general y no se archivará automáticamente."),"Reconnect")
-        }
-        Some("replace") => ("Create a new chat", "The linked chat no longer exists. Create a new chat for this item? Saved history will be kept.\nEl chat vinculado ya no existe. ¿Crear otro chat para este elemento? Se conservará el historial guardado.".into(),"Create chat"),
-        _ => return Ok(result),
+    let Some(prompt) = linked_chat_confirmation(&result, spanish(language.as_deref()))? else {
+        return Ok(result);
     };
     if !tokio::time::timeout(
         std::time::Duration::from_secs(600),
-        confirm_action(&host.app, title, message, action, false),
+        confirm_action(&host.app, prompt),
     )
     .await
     .map_err(|_| "review_stale")?
@@ -676,7 +766,7 @@ pub async fn plugin_install_package(
         .await?
         .install(
             Path::new(&package_path),
-            confirm_install(app, review, language.as_deref() == Some("es")),
+            confirm_install(app, review, spanish(language.as_deref())),
         )
         .await
         .map_err(|error| error.to_string())
@@ -738,12 +828,13 @@ pub async fn plugin_set_chat_enabled(
     session_id: String,
     enabled: bool,
     sidebar_ticket: Option<String>,
+    language: Option<String>,
 ) -> Result<(), String> {
     let manager = host.manager().await?;
     let plugin = manager.get(&plugin_id).map_err(|e| e.to_string())?;
     if enabled && plugin.permissions.iter().any(|p| p == "chat.history:read") {
-        let message=format!("Enable {plugin_id} in this chat? ¿Activar {plugin_id} en este chat?\n\n{HISTORY_DISCLOSURE}");
-        if !confirm_action(&host.app, "Enable plugin", message, "Enable", false).await {
+        let prompt = enable_confirmation(&plugin_id, spanish(language.as_deref()));
+        if !confirm_action(&host.app, prompt).await {
             return Err("cancelled".into());
         }
     }
@@ -927,6 +1018,184 @@ mod tests {
         }
         assert!(!confirmed(Cancel, "Aceptar e instalar"));
         assert!(!confirmed(Custom("Cerrar".into()), "Aceptar e instalar"));
+    }
+
+    fn check_prompt(prompt: &Confirmation, es: bool, english: (&str, &str), spanish: (&str, &str)) {
+        use tauri_plugin_dialog::MessageDialogResult::{Cancel, Custom};
+
+        let (title, action) = if es { spanish } else { english };
+        assert_eq!(prompt.title, title);
+        assert_eq!(prompt.action, action);
+        let MessageDialogButtons::YesNoCancelCustom(default, accept, close) =
+            confirmation_buttons(prompt.action, prompt.es)
+        else {
+            panic!("expected the native three-button confirmation");
+        };
+        assert_eq!(default, if es { "Cancelar" } else { "Cancel" });
+        assert_eq!(close, if es { "Cerrar" } else { "Close" });
+        for result in [Custom(default), Custom(close), Cancel] {
+            assert!(!confirmed(result, action));
+        }
+        assert!(confirmed(Custom(accept), action));
+    }
+
+    fn check_language(text: &str, es: bool, pairs: &[(&str, &str)]) {
+        for &(english, spanish) in pairs {
+            let (expected, unwanted) = if es {
+                (spanish, english)
+            } else {
+                (english, spanish)
+            };
+            assert!(text.contains(expected), "missing {expected:?} in {text}");
+            assert!(
+                !text.contains(unwanted),
+                "unexpected {unwanted:?} in {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn history_consent_and_upgrade_use_only_the_resolved_language() {
+        for (language, es) in [
+            (None, false),
+            (Some("fr"), false),
+            (Some("en"), false),
+            (Some("es"), true),
+        ] {
+            let resolved = spanish(language);
+            let mut question = InstallQuestion {
+                id: "echo".into(),
+                version: "2.0.0".into(),
+                sha256: "ab".repeat(32),
+                permissions: vec!["chat.history:read".into()],
+                added: vec!["chat.history:read".into()],
+                replaces: Some("1.0.0".into()),
+                not_the_approved_package: true,
+                discards_data_of: Some("0.9.0".into()),
+                terms: None,
+            };
+            check_prompt(
+                &install_confirmation(&question, resolved),
+                es,
+                ("Install plugin", "Install"),
+                ("Instalar complemento", "Instalar"),
+            );
+            question.terms = Some(crate::services::plugin_host::manager::PackageTerms {
+                en: "Terms apply.".into(),
+                es: "Se aplican condiciones.".into(),
+                files: vec![],
+            });
+            let install = install_confirmation(&question, resolved);
+            check_prompt(
+                &install,
+                es,
+                ("Install plugin", "Accept and install"),
+                ("Instalar complemento", "Aceptar e instalar"),
+            );
+            check_language(
+                &install.message,
+                es,
+                &[
+                    ("Install the plugin", "¿Instalar el complemento"),
+                    ("replaces version 1.0.0", "Sustituye a la versión 1.0.0"),
+                    ("not the package", "El paquete difiere"),
+                    ("Publisher's terms", "Condiciones y restricciones"),
+                    ("Terms apply.", "Se aplican condiciones."),
+                    ("Package SHA-256", "SHA-256 del paquete"),
+                    ("Permissions:", "Permisos:"),
+                    ("chat.history:read (new)", "chat.history:read (nuevo)"),
+                    (
+                        "Review expires in 10 minutes.",
+                        "La confirmación caduca en 10 minutos.",
+                    ),
+                    ("version 0.9.0 will be deleted", "Se eliminarán los datos"),
+                    ("without an OS sandbox", "sin aislamiento"),
+                ],
+            );
+            let enable = enable_confirmation("echo", resolved);
+            check_prompt(
+                &enable,
+                es,
+                ("Enable plugin", "Enable"),
+                ("Activar complemento", "Activar"),
+            );
+            check_language(
+                &enable.message,
+                es,
+                &[("Enable echo in this chat?", "¿Activar echo en este chat?")],
+            );
+            for prompt in [install, enable] {
+                check_language(
+                    &prompt.message,
+                    es,
+                    &[
+                        ("Reads earlier messages", "Lee mensajes anteriores"),
+                        ("hidden background instructions", "instrucciones ocultas"),
+                        ("influence tool use", "influir en el uso de herramientas"),
+                        (
+                            "do not appear as your messages",
+                            "no aparecen como mensajes tuyos",
+                        ),
+                    ],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn linked_chat_prompts_keep_metadata_and_warnings_in_one_language() {
+        let review = json!({
+            "state": "review", "sessionId": "c2", "previous": "c1", "plugin": "echo",
+            "title": "A\n\u{202e}B", "created": "2026-01-01", "archived": "2026-03-01"
+        });
+        for es in [false, true] {
+            let link = linked_chat_confirmation(&review, es).unwrap().unwrap();
+            check_prompt(
+                &link,
+                es,
+                ("Reconnect chat", "Reconnect"),
+                ("Reconectar chat", "Reconectar"),
+            );
+            assert!(link.message.contains("\nAB\n"));
+            assert!(link.message.contains("ID: c2"));
+            check_language(
+                &link.message,
+                es,
+                &[
+                    ("Restore archived chat", "Restaurar chat archivado"),
+                    ("Created: 2026-01-01", "Creado: 2026-01-01"),
+                    ("The old chat is kept.", "se conservará el chat."),
+                    (
+                        "Connect the selected echo",
+                        "¿Conectar el elemento seleccionado de echo",
+                    ),
+                    ("automatic archiving", "archivará automáticamente"),
+                ],
+            );
+            let replace = linked_chat_confirmation(&json!({"state":"replace"}), es)
+                .unwrap()
+                .unwrap();
+            check_prompt(
+                &replace,
+                es,
+                ("Create a new chat", "Create chat"),
+                ("Crear un chat nuevo", "Crear chat"),
+            );
+            check_language(
+                &replace.message,
+                es,
+                &[
+                    (
+                        "The linked chat no longer exists.",
+                        "El chat vinculado ya no existe.",
+                    ),
+                    (
+                        "Saved history will be kept.",
+                        "Se conservará el historial guardado.",
+                    ),
+                ],
+            );
+        }
     }
 
     #[test]

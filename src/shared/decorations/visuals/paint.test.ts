@@ -27,6 +27,7 @@ it.each([
   const canvas = document.createElement("canvas");
   Object.defineProperty(canvas, "currentCSSZoom", { value: 1.25 });
   const ctx = {
+    isContextLost: () => false,
     reset: vi.fn(),
     scale: vi.fn(),
     translate: vi.fn(),
@@ -81,6 +82,7 @@ it("masks overlapping children together, between unmasked sibling layers", () =>
       const surface = this === canvas ? "target" : "buffer";
       return {
         canvas: this,
+        isContextLost: () => false,
         globalAlpha: 1,
         globalCompositeOperation: "source-over",
         reset: noop,

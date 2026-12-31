@@ -69,17 +69,32 @@ export class Painter {
   private tile?: HTMLCanvasElement;
   private reduction?: OffscreenCanvasRenderingContext2D;
 
+  constructor(private readonly onLoss?: () => void) {}
+
+  private lost = () => {
+    this.clear();
+    this.onLoss?.();
+  };
+
   clear() {
-    for (const canvas of this.groups) canvas.width = 0;
+    for (const canvas of [...this.groups, this.tile, this.reduction?.canvas]) {
+      if (!canvas) continue;
+      canvas.removeEventListener("contextlost", this.lost);
+      canvas.width = 0;
+    }
     this.groups = [];
-    if (this.tile) this.tile.width = 0;
     this.tile = undefined;
-    if (this.reduction) this.reduction.canvas.width = 0;
     this.reduction = undefined;
   }
 
+  private scratch() {
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("contextlost", this.lost);
+    return canvas;
+  }
+
   private buffer(depth: number, target: HTMLCanvasElement) {
-    this.groups[depth] ??= document.createElement("canvas");
+    this.groups[depth] ??= this.scratch();
     return context(this.groups[depth], target.width, target.height);
   }
 
@@ -88,7 +103,7 @@ export class Painter {
     if (w === bitmap.width && h === bitmap.height) return bitmap;
     // Crop at 1:1 first. Filtering outside the source rectangle would
     // otherwise sample adjacent sprites during rotation and downscaling.
-    this.tile ??= document.createElement("canvas");
+    this.tile ??= this.scratch();
     const tile = context(this.tile, w, h);
     tile.imageSmoothingEnabled = false;
     tile.drawImage(bitmap, x, y, w, h, 0, 0, w, h);
@@ -105,6 +120,7 @@ export class Painter {
     if (!this.reduction) {
       const ctx = new OffscreenCanvas(w, h).getContext("2d");
       if (!ctx) throw new Error("Canvas unavailable");
+      ctx.canvas.addEventListener("contextlost", this.lost);
       this.reduction = ctx;
     }
     const { canvas } = this.reduction;
@@ -188,6 +204,7 @@ export class Painter {
       Math.ceil(box.width * scale),
       Math.ceil(height * scale),
     );
+    if (target.isContextLost()) return false;
     target.scale(canvas.width / box.width, canvas.height / height);
     target.translate(0, box.rise);
     guard(target, drawing);
