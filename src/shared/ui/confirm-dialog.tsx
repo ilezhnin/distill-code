@@ -28,6 +28,9 @@ interface ConfirmDialogProps {
   contentClassName?: string;
   overlayClassName?: string;
   positionerClassName?: string;
+  onCloseAutoFocus?: React.ComponentProps<
+    typeof DialogContent
+  >["onCloseAutoFocus"];
   onConfirm: () => void | Promise<void>;
   onConfirmError?: (error: unknown) => void;
 }
@@ -46,6 +49,7 @@ export function ConfirmDialog({
   contentClassName = "max-w-sm",
   overlayClassName,
   positionerClassName,
+  onCloseAutoFocus,
   onConfirm,
   onConfirmError,
 }: ConfirmDialogProps) {
@@ -71,6 +75,7 @@ export function ConfirmDialog({
         className={contentClassName}
         overlayClassName={overlayClassName}
         positionerClassName={positionerClassName}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

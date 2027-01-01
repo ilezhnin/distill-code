@@ -7,6 +7,10 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  consumePendingPluginTarget,
+  requestOpenSettings,
+} from "@/features/settings/lib/settingsEvents";
 import { runDoctorFix } from "@/shared/api/doctor";
 import { renderWithProviders } from "@/test/render";
 import * as api from "../api/plugins";
@@ -130,6 +134,148 @@ describe("PluginsSettingsSection", () => {
     vi.clearAllMocks();
     resetPluginStore();
     drop.isOver = false;
+    consumePendingPluginTarget();
+  });
+
+  describe("the page of a plugin", () => {
+    const shelves = (id: string, label: string) => ({
+      id,
+      label,
+      singularLabel: "thing",
+      itemArg: "thing",
+      listCommand: "list-things",
+    });
+    const withShelves = (overrides: Partial<api.PluginInfo> = {}) => {
+      const base = withSettings();
+      return {
+        ...base,
+        contributions: {
+          ...base.contributions,
+          commands: [
+            { id: "list-things", label: "List" },
+            { id: "check", label: "Check" },
+          ],
+          // A plugin may name a collection as the page names a tab of its own.
+          collections: [shelves("boxes", "Boxes"), shelves("info", "Crates")],
+        },
+        ...overrides,
+      };
+    };
+    const tabs = () => screen.getAllByRole("tab").map((tab) => tab.textContent);
+    const active = () => screen.getByRole("tab", { selected: true });
+    beforeEach(() => {
+      vi.mocked(api.invokePluginAction).mockResolvedValue({ items: [] });
+    });
+
+    it("orders its tabs, with the plugin's lists after the settings", async () => {
+      renderWith([withShelves()]);
+      await openDetail();
+      expect(tabs()).toEqual(["Settings", "Boxes", "Crates", "Tools", "Info"]);
+      expect(active()).toHaveTextContent("Settings");
+    });
+
+    it("has no Tools tab when every command belongs elsewhere", async () => {
+      const plugin = withShelves();
+      plugin.contributions.commands = [{ id: "list-things", label: "List" }];
+      renderWith([plugin]);
+      await openDetail();
+      expect(tabs()).toEqual(["Settings", "Boxes", "Crates", "Info"]);
+    });
+
+    it.each([
+      ["enabled", "Enabled"],
+      ["disabled", "Off"],
+      ["crashed", "Stopped working"],
+      ["tampered", "Files changed"],
+    ] as const)("names the state and version of a plugin that is %s", async (status, label) => {
+      renderWith([withShelves({ status })]);
+      await openDetail();
+      const heading = screen.getByRole("heading", { name: "Sample Plugin" });
+      const line = within(heading.parentElement as HTMLElement);
+      expect(line.getByText(label)).toBeInTheDocument();
+      expect(line.getByText("v1.2.0")).toHaveClass("font-mono");
+    });
+
+    it("names an operation while it goes on", async () => {
+      renderWith([withShelves()]);
+      let finish!: (plugin: api.PluginInfo) => void;
+      vi.mocked(api.setPluginEnabled).mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      await openDetail();
+      fireEvent.click(
+        screen.getByRole("switch", { name: "Turn off Sample Plugin" }),
+      );
+      expect(screen.getByText("Turning off…")).toHaveAttribute(
+        "role",
+        "status",
+      );
+      await act(async () => finish(withShelves({ status: "disabled" })));
+      expect(screen.queryByText("Turning off…")).toBeNull();
+      expect(screen.getByText("Off")).toBeInTheDocument();
+    });
+
+    it("opens where a link that came before it leads, once", async () => {
+      requestOpenSettings("plugins", {
+        pluginId: "sample-plugin",
+        pluginTab: "boxes",
+      });
+      const { unmount } = renderWith([withShelves()]);
+      await waitFor(() => expect(active()).toHaveTextContent("Boxes"));
+      unmount();
+      renderWith([withShelves()]);
+      expect(
+        await screen.findByRole("button", { name: "Configure Sample Plugin" }),
+      ).toBeInTheDocument();
+    });
+
+    it("follows a link, and the same one again, while it is open", async () => {
+      renderWith([withShelves(), samplePlugin({ id: "b", name: "Other" })]);
+      await openDetail("Other");
+      const follow = (pluginTab?: string) =>
+        act(async () =>
+          requestOpenSettings("plugins", {
+            pluginId: "sample-plugin",
+            pluginTab,
+          }),
+        );
+      await follow("boxes");
+      expect(active()).toHaveTextContent("Boxes");
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Tools" }), {
+        button: 0,
+      });
+      expect(active()).toHaveTextContent("Tools");
+      await follow("boxes");
+      expect(active()).toHaveTextContent("Boxes");
+      // The plugin's own list wins over the page's tab of the same name.
+      await follow("info");
+      expect(active()).toHaveTextContent("Crates");
+      // A link to no tab in particular leaves the one that is open.
+      await follow();
+      expect(active()).toHaveTextContent("Crates");
+    });
+
+    it("forgets the link once the operator goes back", async () => {
+      requestOpenSettings("plugins", {
+        pluginId: "sample-plugin",
+        pluginTab: "boxes",
+      });
+      renderWith([withShelves()]);
+      await waitFor(() => expect(active()).toHaveTextContent("Boxes"));
+      fireEvent.click(screen.getByRole("button", { name: "Back to plugins" }));
+      await openDetail();
+      expect(active()).toHaveTextContent("Settings");
+    });
+
+    it("shows the list for a link to a plugin that is not installed", async () => {
+      requestOpenSettings("plugins", { pluginId: "gone", pluginTab: "boxes" });
+      renderWith([withShelves()]);
+      expect(
+        await screen.findByRole("button", { name: "Configure Sample Plugin" }),
+      ).toBeInTheDocument();
+    });
   });
 
   describe("sidebar privacy", () => {
@@ -742,7 +888,7 @@ describe("PluginsSettingsSection", () => {
         screen.getByText(/Estimated download.*250 MB.*cache/i),
       ).toBeVisible();
       expect(screen.getByText(/4 GB RAM/)).toBeVisible();
-      expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "Tools" })).toBeNull();
       await click("Not now");
       expect(invoke).toHaveBeenCalledExactlyOnceWith({
         pluginId: "sample-plugin",
@@ -852,7 +998,8 @@ describe("PluginsSettingsSection", () => {
       await user.click(picker);
       await user.click(await screen.findByRole("option", { name: "Large" }));
       expect(await screen.findByText(/For personal use only/)).toBeVisible();
-      expect(picker).toHaveTextContent("Nano");
+      // The picker shows what is being prepared, and nothing is saved yet.
+      expect(picker).toHaveTextContent("Large");
       expect(api.setPluginSetting).not.toHaveBeenCalled();
       await click("Accept and prepare");
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -863,7 +1010,12 @@ describe("PluginsSettingsSection", () => {
         "engine",
         "large",
       );
+      expect(picker).toHaveTextContent("Large");
+      // Giving up goes back to the kept choice, without a write.
+      invoke.mockResolvedValueOnce({ state: "ready" });
+      await click("Not now");
       expect(picker).toHaveTextContent("Nano");
+      expect(api.setPluginSetting).toHaveBeenCalledTimes(1);
     });
 
     it.each([
@@ -980,8 +1132,8 @@ describe("PluginsSettingsSection", () => {
       expect(back).toHaveFocus();
       expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
         "Settings",
-        "Actions",
-        "Permissions & info",
+        "Tools",
+        "Info",
       ]);
       fireEvent.click(back);
       expect(

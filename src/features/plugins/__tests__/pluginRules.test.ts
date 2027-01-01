@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type {
   PluginCommandDescriptor,
+  PluginCommandField,
   PluginSettingField,
 } from "../api/plugins";
+import { commandArgs, initialValues } from "../lib/commandForm";
 import {
   commandNeedsChat,
   grouped,
   settingValues,
+  shouldAutoCollapseGroup,
   visibleSettings,
+  visibleStandaloneCommands,
 } from "../lib/pluginRules";
 import { samplePlugin } from "./pluginFixtures";
 
@@ -135,5 +139,250 @@ describe("grouped", () => {
       ["B", [1, 4]],
       ["A", [3]],
     ]);
+  });
+});
+
+describe("visibleStandaloneCommands", () => {
+  const cmd = (
+    id: string,
+    extra: Partial<PluginCommandDescriptor> = {},
+  ): PluginCommandDescriptor => ({
+    id,
+    label: id,
+    ...extra,
+  });
+
+  it("hides hidden:true and every command owned by settings, command options, collections, sidebarViews, and sidebarItemSections", () => {
+    const contributions = {
+      ...samplePlugin().contributions,
+      settings: [
+        {
+          key: "mode",
+          label: "Mode",
+          type: "select" as const,
+          setupCommand: "set-setup",
+          options: [{ value: "a", label: "A" }],
+        },
+        {
+          key: "preset",
+          label: "Preset",
+          type: "select" as const,
+          optionsCommand: "set-opts",
+          saveCommand: "set-save",
+          saveArgKey: "id",
+        },
+      ],
+      collections: [
+        {
+          id: "items",
+          label: "Items",
+          singularLabel: "Item",
+          itemArg: "item",
+          listCommand: "col-list",
+          createCommand: "col-create",
+          deleteCommand: "col-delete",
+          actions: [{ id: "rename", label: "Rename", command: "col-action" }],
+          children: {
+            label: "Parts",
+            singularLabel: "Part",
+            listCommand: "child-list",
+            parentArg: "item",
+            createCommand: "child-create",
+            deleteCommand: "child-delete",
+            deleteArg: "part",
+            previewCommand: "child-preview",
+            previewArg: "part",
+          },
+        },
+      ],
+      sidebarViews: [
+        {
+          id: "shelf",
+          label: "Shelf",
+          listCommand: "sv-list",
+          createCommand: "sv-create",
+          detailCommand: "sv-detail",
+          avatarCommand: "sv-avatar",
+          primaryCommand: "sv-primary",
+          deleteCommand: "sv-delete",
+          startChatCommand: "sv-start",
+        },
+      ],
+      sidebarItemSections: [
+        {
+          id: "sec",
+          title: "Section",
+          commands: ["sec-legacy"],
+          detailCommand: "sec-detail",
+          binding: {
+            label: "Bind",
+            optionsCommand: "sec-bind-opts",
+            valueKey: "v",
+            saveCommand: "sec-bind-save",
+            saveArgKey: "v",
+          },
+          quickActions: [{ command: "sec-quick", label: "Quick" }],
+        },
+      ],
+      commands: [
+        cmd("explicit-hidden", { hidden: true }),
+        cmd("set-setup"),
+        cmd("set-opts"),
+        cmd("set-save"),
+        cmd("cmd-field-opts"),
+        cmd("col-list"),
+        cmd("col-create"),
+        cmd("col-delete"),
+        cmd("col-action"),
+        cmd("child-list"),
+        cmd("child-create"),
+        cmd("child-delete"),
+        cmd("child-preview"),
+        cmd("sv-list"),
+        cmd("sv-create"),
+        cmd("sv-detail"),
+        cmd("sv-avatar"),
+        cmd("sv-primary"),
+        cmd("sv-delete"),
+        cmd("sv-start"),
+        cmd("sec-detail"),
+        cmd("sec-bind-opts"),
+        cmd("sec-bind-save"),
+        cmd("sec-quick"),
+        cmd("sec-legacy"),
+        cmd("diagnostic-check", {
+          inlineResult: true,
+          fields: [
+            {
+              key: "target",
+              label: "Target",
+              type: "select",
+              optionsCommand: "cmd-field-opts",
+            },
+          ],
+        }),
+      ],
+    };
+
+    expect(
+      visibleStandaloneCommands(contributions).map((item) => item.id),
+    ).toEqual(["sec-legacy", "diagnostic-check"]);
+  });
+});
+
+describe("shouldAutoCollapseGroup", () => {
+  const bools = (count: number): PluginSettingField[] =>
+    Array.from({ length: count }, (_, index) => ({
+      key: `flag-${index}`,
+      label: `Flag ${index}`,
+      type: "boolean" as const,
+    }));
+
+  it("auto-collapses groups with >= 8 visible boolean-only fields unless opted out", () => {
+    expect(shouldAutoCollapseGroup(bools(8))).toBe(true);
+    expect(shouldAutoCollapseGroup(bools(12), { collapsible: true })).toBe(
+      true,
+    );
+    expect(shouldAutoCollapseGroup(bools(8), { defaultOpen: false })).toBe(
+      true,
+    );
+  });
+
+  it("does not auto-collapse groups below threshold, mixed types, or with collapsible: false", () => {
+    expect(shouldAutoCollapseGroup(bools(7))).toBe(false);
+    expect(shouldAutoCollapseGroup([...bools(8), field("note")])).toBe(false);
+    expect(shouldAutoCollapseGroup(bools(10), { collapsible: false })).toBe(
+      false,
+    );
+  });
+});
+
+describe("commandForm dynamic selects", () => {
+  const dynamicOptional: PluginCommandField = {
+    key: "target",
+    label: "Target",
+    type: "select",
+    optionsCommand: "list-targets",
+  };
+  const dynamicAllowEmpty: PluginCommandField = {
+    key: "cleared",
+    label: "Cleared",
+    type: "select",
+    optionsCommand: "list-targets",
+    allowEmpty: true,
+  };
+  const dynamicRequired: PluginCommandField = {
+    key: "owner",
+    label: "Owner",
+    type: "select",
+    optionsCommand: "list-targets",
+    required: true,
+  };
+
+  it("seeds valid dynamic select values and rejects malformed seeds", () => {
+    expect(
+      initialValues([dynamicOptional, dynamicAllowEmpty], {
+        target: "item-1",
+        cleared: "",
+      }),
+    ).toEqual({ target: "item-1", cleared: "" });
+
+    // Negative controls: control chars, overlong string, and empty when allowEmpty is false
+    expect(initialValues([dynamicOptional], { target: "bad\u0007id" })).toEqual(
+      { target: undefined },
+    );
+    expect(
+      initialValues([dynamicOptional], { target: "x".repeat(201) }),
+    ).toEqual({ target: undefined });
+    expect(initialValues([dynamicOptional], { target: "" })).toEqual({
+      target: undefined,
+    });
+  });
+
+  it("guards missing options array on a malformed static select", () => {
+    const brokenStatic = {
+      key: "choice",
+      label: "Choice",
+      type: "select",
+    } as unknown as PluginCommandField;
+    expect(initialValues([brokenStatic], { choice: "a" })).toEqual({
+      choice: undefined,
+    });
+  });
+
+  it("omits unfilled optional dynamic selects from args and honors allowEmpty and required", () => {
+    // Unfilled optional dynamic field is omitted rather than sent as ""
+    expect(commandArgs([dynamicOptional], { target: "" })).toEqual({
+      ok: true,
+    });
+    expect(commandArgs([dynamicOptional], { target: undefined })).toEqual({
+      ok: true,
+    });
+
+    // Explicit allowEmpty sends ""
+    expect(commandArgs([dynamicAllowEmpty], { cleared: "" })).toEqual({
+      ok: true,
+      args: { cleared: "" },
+    });
+
+    // Valid value passes through
+    expect(
+      commandArgs([dynamicOptional, dynamicRequired], {
+        target: "t-1",
+        owner: "o-1",
+      }),
+    ).toEqual({ ok: true, args: { target: "t-1", owner: "o-1" } });
+
+    // Negative control: required dynamic select left blank fails
+    expect(commandArgs([dynamicRequired], { owner: "" })).toEqual({
+      ok: false,
+      field: dynamicRequired,
+      reason: "required",
+    });
+    expect(commandArgs([dynamicRequired], { owner: "   " })).toEqual({
+      ok: false,
+      field: dynamicRequired,
+      reason: "required",
+    });
   });
 });

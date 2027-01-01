@@ -8,6 +8,11 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
+import userEvent from "@testing-library/user-event";
+import {
+  consumePendingPluginTarget,
+  OPEN_SETTINGS_EVENT,
+} from "@/features/settings/lib/settingsEvents";
 import { deleteUserAvatar } from "@/shared/api/avatars";
 import { useAvatarMedia } from "@/shared/hooks/useAvatarSrc";
 import { renderWithProviders } from "@/test/render";
@@ -27,7 +32,12 @@ import {
 vi.mock("../api/plugins", async (original) => ({
   ...(await original<typeof api>()),
   invokePluginAction: vi.fn(),
+  setPluginChatEnabled: vi.fn(),
 }));
+if (!HTMLElement.prototype.hasPointerCapture)
+  HTMLElement.prototype.hasPointerCapture = () => false;
+if (!HTMLElement.prototype.scrollIntoView)
+  HTMLElement.prototype.scrollIntoView = () => {};
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
@@ -446,6 +456,346 @@ describe("item settings", () => {
       sessionId: "one",
     });
     expect(calls("apply")[0].args).not.toHaveProperty("itemId");
+  });
+});
+
+describe("a section with one bound choice", () => {
+  const binding: api.PluginItemSectionBinding = {
+    label: "Kit",
+    description: "Used in this item's chat.",
+    optionsCommand: "kits",
+    valueKey: "kit",
+    saveCommand: "bind",
+    saveArgKey: "kit",
+    fixedArgs: { to: "chat" },
+    allowEmpty: true,
+    emptyLabel: "Use the default kit",
+    requiresChatOn: true,
+  };
+  const binder = (
+    section: Partial<api.PluginSidebarItemSectionDescriptor> = {},
+  ) =>
+    samplePlugin({
+      id: "extra",
+      name: "Tools",
+      contributions: {
+        ...samplePlugin().contributions,
+        sidebarItemSections: [
+          {
+            id: "kits",
+            title: "Extras",
+            commands: [],
+            detailCommand: "inspect",
+            binding,
+            quickActions: [
+              {
+                command: "part-add",
+                label: "Add part",
+                requiresSelection: true,
+                bindArgKey: "kit",
+              },
+              {
+                command: "kit-add",
+                label: "New kit",
+                variant: "ghost",
+                selectCreated: true,
+                createdIdKey: "kit",
+              },
+            ],
+            manageLink: { label: "Manage all kits", collectionId: "kits" },
+            ...section,
+          },
+        ],
+        commands: [
+          { id: "inspect", label: "Inspect", requiresChatOn: true },
+          { id: "kits", label: "Kits" },
+          {
+            id: "bind",
+            label: "Bind",
+            fields: [
+              context[1],
+              { key: "kit", label: "Kit ID", type: "string" },
+            ],
+          },
+          {
+            id: "part-add",
+            label: "Add",
+            fields: [
+              { key: "kit", label: "Kit ID", type: "string", required: true },
+              { key: "words", label: "Words", type: "string" },
+            ],
+          },
+          {
+            id: "kit-add",
+            label: "Add",
+            fields: [{ key: "name", label: "Kit name", type: "string" }],
+          },
+        ],
+      },
+    });
+  let kit: string;
+  let kits: { value: string; label: string; description?: string }[];
+  let list: { id: string; name: string; chatId?: string }[];
+  let made: unknown;
+  const picker = () => screen.getByRole("combobox", { name: "Kit" });
+  const show = async (plugin = binder(), grant = true) => {
+    snapshot([owner, plugin], grant);
+    draw("x");
+    await screen.findByDisplayValue("Local");
+    tab("Extras");
+  };
+  const create = async (name = "Third") => {
+    fireEvent.click(button("New kit"));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Kit name"), {
+      target: { value: name },
+    });
+    await act(async () =>
+      fireEvent.click(dialog.getByRole("button", { name: "New kit" })),
+    );
+  };
+
+  beforeEach(() => {
+    consumePendingPluginTarget();
+    kit = "k-1";
+    kits = [
+      { value: "k-1", label: "First kit", description: "3 parts" },
+      { value: "k-2", label: "Second kit" },
+    ];
+    list = items;
+    made = { kit: "k-3" };
+    mockAction.mockImplementation(async ({ actionId, args }) => {
+      switch (actionId) {
+        case "list":
+          return list;
+        case "read":
+          return live;
+        case "inspect":
+          return { values: { kit } };
+        case "kits":
+          return { options: kits };
+        case "bind":
+          kit = String(args?.kit);
+          return null;
+        case "kit-add":
+          kits = [...kits, { value: "k-3", label: "Third kit" }];
+          return made;
+        default:
+          return null;
+      }
+    });
+  });
+
+  it("shows one picker in place of the forms, and saves a choice at once", async () => {
+    const user = userEvent.setup();
+    await show(binder({ commands: ["part-add"] }));
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    expect(
+      screen.getByText("Current choice: First kit (3 parts)."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/k-1|k-2/);
+    await user.click(picker());
+    await user.click(await screen.findByRole("option", { name: "Second kit" }));
+    await waitFor(() =>
+      expect(calls("bind")).toEqual([
+        {
+          pluginId: "extra",
+          actionId: "bind",
+          sessionId: "one",
+          args: { itemName: "First Item", to: "chat", kit: "k-2" },
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText("Current choice: Second kit."),
+    ).toBeInTheDocument();
+    // The plugin is asked again what it keeps.
+    await waitFor(() => expect(calls("inspect")).toHaveLength(2));
+  });
+
+  it("saves the empty choice as an empty value", async () => {
+    const user = userEvent.setup();
+    await show();
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    await user.click(picker());
+    await user.click(
+      await screen.findByRole("option", { name: "Use the default kit" }),
+    );
+    await waitFor(() => expect(calls("bind")[0].args?.kit).toBe(""));
+    expect(
+      await screen.findByText("Current choice: Use the default kit."),
+    ).toBeInTheDocument();
+    expect(button("Add part")).toBeDisabled();
+  });
+
+  it("goes back and says why when it is refused", async () => {
+    const user = userEvent.setup();
+    await show();
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    await user.click(picker());
+    const option = await screen.findByRole("option", { name: "Second kit" });
+    mockAction.mockRejectedValueOnce("Second kit is empty");
+    await user.click(option);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Second kit is empty",
+    );
+    expect(picker()).toHaveTextContent("First kit");
+  });
+
+  it("asks for a chat first when the item has none", async () => {
+    list = [{ id: "x", name: "First Item" }];
+    await show(binder(), false);
+    expect(
+      screen.getByText("Start a chat with this item first to configure this."),
+    ).toHaveAttribute("role", "status");
+    expect(picker()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Turn on/ })).toBeNull();
+    expect(calls("inspect")).toHaveLength(0);
+    expect(calls("kits")).toHaveLength(0);
+
+    // Something made now can only be chosen later.
+    await create();
+    expect(
+      await screen.findByText(/You can select it here once the chat is active/),
+    ).toHaveAttribute("role", "status");
+    expect(calls("kit-add")[0]).toMatchObject({
+      sessionId: "",
+      args: { name: "Third" },
+    });
+    expect(calls("bind")).toHaveLength(0);
+  });
+
+  it("turns the plugin on for the item's chat in place", async () => {
+    vi.mocked(api.setPluginChatEnabled)
+      .mockRejectedValueOnce("Not in this chat")
+      .mockResolvedValueOnce(undefined);
+    await show(binder(), false);
+    expect(
+      screen.getByText("Tools is turned off for this item's chat."),
+    ).toBeInTheDocument();
+    expect(picker()).toBeDisabled();
+    expect(calls("inspect")).toHaveLength(0);
+    const turnOn = button("Turn on Tools for this chat");
+    fireEvent.click(turnOn);
+    expect(await screen.findByText("Not in this chat")).toBeInTheDocument();
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    expect(picker()).toBeEnabled();
+    expect(api.setPluginChatEnabled).toHaveBeenLastCalledWith(
+      "extra",
+      "one",
+      true,
+    );
+    expect(screen.queryByText(/is turned off/)).toBeNull();
+  });
+
+  it("works without a chat when it does not need one", async () => {
+    list = [{ id: "x", name: "First Item" }];
+    await show(
+      binder({
+        binding: { ...binding, requiresChatOn: undefined },
+        detailCommand: undefined,
+      }),
+      false,
+    );
+    await waitFor(() => expect(picker()).toBeEnabled());
+    expect(screen.queryByText(/Start a chat/)).toBeNull();
+    await create();
+    await waitFor(() =>
+      expect(calls("bind")[0]).toMatchObject({
+        sessionId: "",
+        args: { kit: "k-3" },
+      }),
+    );
+  });
+
+  it("opens an action with the choice bound out of sight", async () => {
+    await show();
+    await waitFor(() => expect(button("Add part")).toBeEnabled());
+    fireEvent.click(button("Add part"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByRole("heading", { name: "Add part for First kit" }),
+    ).toBeInTheDocument();
+    expect(dialog.queryByLabelText(/Kit ID/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Words"), {
+      target: { value: "Hello" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Add part" }));
+    await waitFor(() =>
+      expect(calls("part-add")[0].args).toEqual({ words: "Hello", kit: "k-1" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(button("Add part")).toHaveFocus());
+    expect(calls("bind")).toHaveLength(0);
+  });
+
+  it("chooses what was just made", async () => {
+    await show();
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    await create();
+    await waitFor(() => expect(calls("bind")).toHaveLength(1));
+    expect(calls("bind")[0]).toMatchObject({
+      sessionId: "one",
+      args: { kit: "k-3", to: "chat" },
+    });
+    await waitFor(() => expect(picker()).toHaveTextContent("Third kit"));
+  });
+
+  it("says so when the answer does not name what was made", async () => {
+    made = { id: "k-3" };
+    await show();
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    await create();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "could not be selected",
+    );
+    expect(calls("bind")).toHaveLength(0);
+  });
+
+  it("reads `id` unless the manifest names another key", async () => {
+    made = { id: "k-3" };
+    await show(
+      binder({
+        quickActions: [
+          { command: "kit-add", label: "New kit", selectCreated: true },
+        ],
+      }),
+    );
+    await waitFor(() => expect(picker()).toHaveTextContent("First kit"));
+    await create();
+    await waitFor(() => expect(calls("bind")[0].args?.kit).toBe("k-3"));
+  });
+
+  it("leads to the plugin's own list", async () => {
+    const asked = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, asked);
+    try {
+      await show();
+      fireEvent.click(button("Manage all kits"));
+      expect(asked).toHaveBeenCalledOnce();
+      expect(asked.mock.calls[0][0].detail).toMatchObject({
+        section: "plugins",
+      });
+      expect(consumePendingPluginTarget()).toEqual({
+        pluginId: "extra",
+        pluginTab: "kits",
+      });
+    } finally {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, asked);
+    }
+  });
+
+  it("survives a section that came without either", async () => {
+    const plugin = binder({ binding: undefined });
+    delete (
+      plugin.contributions.sidebarItemSections as { commands?: string[] }[]
+    )[0].commands;
+    await show(plugin);
+    expect(
+      screen.getByText("This item has no additional settings."),
+    ).toBeInTheDocument();
   });
 });
 

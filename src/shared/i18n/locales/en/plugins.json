@@ -28,7 +28,9 @@
     "crashed": "Stopped working",
     "tampered": "Files changed",
     "incompatible": "Not compatible",
-    "migrationFailed": "Update failed"
+    "migrationFailed": "Update failed",
+    "enabled": "Enabled",
+    "disabled": "Off"
   },
   "statusHint": {
     "crashed": "{{name}} {{version}} is installed but isn’t running. Restart the plugin to try again.",
@@ -46,17 +48,20 @@
     "rollingBack": "Rolling back…",
     "uninstall": "Uninstall",
     "uninstalling": "Uninstalling…",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "enabling": "Turning on…",
+    "disabling": "Turning off…"
   },
   "detail": {
     "open": "Configure {{name}}",
     "back": "Back to plugins",
     "more": "More actions for {{name}}",
     "settings": "Settings",
-    "actions": "Actions",
-    "info": "Permissions & info",
+    "info": "Info",
     "off": "{{name}} is off. Turn it on to run its actions.",
-    "turnOn": "Turn on"
+    "turnOn": "Turn on",
+    "tools": "Tools",
+    "version": "v{{version}}"
   },
   "uninstallDialog": {
     "title": "Uninstall {{name}}?",
@@ -201,13 +206,26 @@
       "integrity": "The files failed verification. Download them again.",
       "interrupted": "Setup was interrupted. Retry to review the download.",
       "unavailable": "Check that the plugin is running and supports setup, then retry."
-    }
+    },
+    "waitsFor": "Finish setting up {{name}} first."
   },
   "settingsForm": {
     "notANumber": "Enter a number.",
     "belowMin": "Enter {{min}} or more.",
     "aboveMax": "Enter {{max}} or less.",
-    "checking": "{{name}} is checking this. It takes 5 seconds at most."
+    "checking": "{{name}} is checking this. It takes 5 seconds at most.",
+    "notSet": "Not set",
+    "activeCount": "{{count}} on",
+    "activeSummary": "{{count}} {{label}}",
+    "show": "Show",
+    "hide": "Hide",
+    "clearAll": "Clear all",
+    "clearAllIn": "Clear all: {{name}}",
+    "clearing": "Clearing…",
+    "clearFailed": "Not cleared: {{names}}.",
+    "filter": "Filter options…",
+    "filterIn": "Filter: {{name}}",
+    "noMatch": "No matching options"
   },
   "commands": {
     "running": "Running…",
@@ -233,7 +251,9 @@
     "offInChat": "{{name}} is off in \"{{chat}}\".",
     "turnOnHere": "Turn on in this chat",
     "browse": "Browse",
-    "browseFailed": "Could not open the file picker."
+    "browseFailed": "Could not open the file picker.",
+    "runCheck": "Run check",
+    "runCheckLabel": "Run check: {{label}}"
   },
   "info": {
     "enforced": "Allowed by you, enforced by Flock",
@@ -320,12 +340,74 @@
     "conflict": "This chat is linked to another item. Check its binding before retrying.",
     "locked": "Unlock the item before opening its chat.",
     "recover": "Retry to use the same chat.",
-    "saveFailed": "Could not save sidebar preferences."
+    "saveFailed": "Could not save sidebar preferences.",
+    "startChatFirst": "Start a chat with this item first to configure this.",
+    "offInItemChat": "{{name}} is turned off for this item's chat.",
+    "turnOnInItemChat": "Turn on {{name}} for this chat",
+    "currentChoice": "Current choice: {{label}}.",
+    "actionDone": "Done: {{action}}.",
+    "createdForLater": "The item was created. You can select it here once the chat is active.",
+    "createdUnknown": "The item was created but could not be selected. Choose it from the list."
   },
   "context": {
     "active": "{{name}} · Context for this account · {{blocks}} blocks, {{chars}} characters",
     "withheld": "{{name}} · Context withheld for this account",
     "empty": "{{name}} · No context yet",
     "partial": " · Some context withheld"
+  },
+  "result": {
+    "copy": "Copy output",
+    "copied": "Copied",
+    "copyFailed": "Not copied"
+  },
+  "options": {
+    "none": "None",
+    "choose": "Choose…",
+    "loading": "Loading options…",
+    "loadFailed": "The options could not be read.",
+    "empty": "No options yet",
+    "unavailable": "Unavailable selection",
+    "gone": "The previously selected item no longer exists. Choose another.",
+    "off": "Turn on {{name}} to load choices.",
+    "saving": "{{name}} is saving this choice.",
+    "manage": "Manage {{label}}"
+  },
+  "collection": {
+    "new": "New {{label}}",
+    "add": "Add {{label}}",
+    "delete": "Delete {{label}}",
+    "off": "{{name}} is off. Turn it on to see this list.",
+    "loading": "Loading: {{label}}…",
+    "loadFailed": "The list could not be read: {{label}}.",
+    "emptyTitle": "Nothing here yet: {{label}}",
+    "search": "Search…",
+    "searchIn": "Search: {{label}}",
+    "noMatch": "Nothing matches.",
+    "actionFor": "{{action}}: {{title}}",
+    "actionsOf": "Actions for {{title}}",
+    "formFor": "{{action}} for {{title}}",
+    "openChatFirst": "Open a chat first.",
+    "childCount": "{{label}} ({{total}})",
+    "childList": "{{title}}: {{label}}",
+    "childEmpty": "Nothing in {{title}} yet.",
+    "taggedChild": "{{tag}} {{label}}",
+    "numberedChild": "{{label}} {{number}}",
+    "showFull": "Show full",
+    "showLess": "Show less",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "previewPlay": "Play {{label}}",
+    "previewStop": "Stop preview",
+    "previewStarting": "Starting preview…",
+    "previewFailed": "The preview did not play.",
+    "confirmTitle": "{{action}}: {{title}}?",
+    "confirmDescription": "This cannot be undone.",
+    "deleteTitle": "Delete {{title}}?",
+    "deleteDescription": "This permanently deletes the item and everything inside it. This cannot be undone.",
+    "deleteChildDescription": "This permanently deletes it from {{parent}}. This cannot be undone.",
+    "created": "Created: {{label}}.",
+    "added": "Added to {{title}}: {{label}}.",
+    "deleted": "Deleted: {{title}}.",
+    "done": "Done: {{title}}, {{action}}."
   }
 }

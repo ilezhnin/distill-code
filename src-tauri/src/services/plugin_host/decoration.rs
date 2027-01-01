@@ -65,7 +65,7 @@ fn valid_option_list(field: &Value) -> bool {
     })
 }
 
-fn check_field(key: &str, field: &Value, completion: bool) -> Result<(), String> {
+fn check_field(api: ApiVersion, key: &str, field: &Value, completion: bool) -> Result<(), String> {
     let kind = field["type"].as_str().ok_or("Missing setting type")?;
     let expected = match key {
         "soundEnabled" | "atmosphere" | "surfaceDecoration" | "avatarDecoration" | "rareScenes" => {
@@ -77,6 +77,9 @@ fn check_field(key: &str, field: &Value, completion: bool) -> Result<(), String>
     let allowed = |member: &str| match member {
         "key" | "type" | "default" | "label" | "group" | "description" | "visibleWhen" => true,
         "min" | "max" | "step" => kind == "number",
+        "control" | "displayFormat" | "unit" => {
+            kind == "number" && api.includes(descriptors::WORKBENCH_SINCE)
+        }
         "options" => kind == "select",
         "placeholder" => kind == "string",
         _ => false,
@@ -132,7 +135,7 @@ pub(crate) fn effective(
             if values.len() >= 64 || values.contains_key(key) {
                 return Err("Expected at most 64 distinct decoration settings".into());
             }
-            check_field(key, field, completion)?;
+            check_field(manifest.api, key, field, completion)?;
             let value = stored.get(key).unwrap_or(&field["default"]);
             check_setting(field, value)?;
             values.insert(key.into(), value.clone());
@@ -1210,6 +1213,51 @@ mod tests {
             let mut bad = good.clone();
             bad.as_object_mut().unwrap().remove(name);
             assert!(Reply::parse(bad, &key, 10).is_none());
+        }
+    }
+
+    #[test]
+    fn number_controls_need_api_1_7_and_options_stay_fixed() {
+        let pack = |host_api: &str, field: Value| {
+            let mut written = paper();
+            written["hostApi"] = json!(host_api);
+            written["contributes"]["settings.schema"] = json!([{"id":"controls","fields":[field]}]);
+            written["contributes"]["command"] = json!([{"id":"list"}]);
+            manifest(&written.to_string()).map_err(|error| error.to_string())
+        };
+        let refused = "Invalid decoration setting";
+        let plain =
+            json!({"key":"intensity","type":"number","min":0,"max":1,"step":0.05,"default":0.5});
+        pack("~1.6", plain.clone()).unwrap();
+        for (member, values) in [
+            ("control", &["slider", "input"][..]),
+            (
+                "displayFormat",
+                &["number", "percent", "multiplier", "signed"],
+            ),
+            ("unit", &["dB"]),
+        ] {
+            for value in values {
+                let mut field = plain.clone();
+                field[member] = json!(value);
+                pack("^1.7", field.clone()).unwrap();
+                let error = pack("~1.6", field).unwrap_err();
+                assert!(error.contains(refused), "{member}: {error}");
+            }
+            let mut field = plain.clone();
+            field[member] = json!("");
+            assert!(pack("^1.7", field).is_err(), "{member}");
+            let field =
+                json!({"key":"atmosphere","type":"boolean","default":true,member:values[0]});
+            assert!(pack("^1.7", field).is_err(), "{member}");
+        }
+        let fixed = json!({"key":"look","type":"select","default":"a",
+            "options":[{"value":"a","label":"A"}]});
+        pack("^1.7", fixed).unwrap();
+        let varying = json!({"key":"look","type":"select","default":"a","optionsCommand":"list"});
+        for host_api in ["^1.7", "^1.6", "~1.6"] {
+            let error = pack(host_api, varying.clone()).unwrap_err();
+            assert!(error.contains(refused), "{host_api}: {error}");
         }
     }
 }

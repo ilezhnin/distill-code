@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/button";
+import { Progress } from "@/shared/ui/progress";
 import type {
   PluginInfo,
   PluginSettingField,
@@ -42,7 +43,16 @@ export function usePluginSetup(
   const target = setup?.value ?? saved;
   const result = setup?.result;
   const pending = target !== saved;
+  // One selection is prepared at a time. Choosing here now would drop the
+  // parent's, and with it the reason this field is shown.
+  const waitsFor =
+    owner !== select &&
+    shared?.key === owner.key &&
+    shared.value !== (plugin.settingsValues[owner.key] ?? owner.default)
+      ? owner.label
+      : undefined;
   const busy =
+    waitsFor !== undefined ||
     shared?.result.state === "preparing" ||
     shared?.result.state === "starting" ||
     shared?.result.state === "cancelling" ||
@@ -50,6 +60,9 @@ export function usePluginSetup(
   return {
     busy,
     pending,
+    waitsFor,
+    /** What the picker shows: the choice being prepared, or the kept one. */
+    target,
     result,
     label:
       select.options.find((option) => option.value === target)?.label ??
@@ -70,6 +83,7 @@ export function usePluginSetup(
 
 export function PluginSetup({
   label: name,
+  waitsFor,
   result,
   pending,
   start,
@@ -78,6 +92,13 @@ export function PluginSetup({
   dismiss,
 }: NonNullable<ReturnType<typeof usePluginSetup>>) {
   const { t, i18n } = useTranslation("plugins");
+  if (waitsFor !== undefined) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t("setup.waitsFor", { name: waitsFor })}
+      </p>
+    );
+  }
   if (!result) return null;
   const actions = (label: string, onClick: () => void, canDismiss = false) => (
     <div className="flex flex-wrap gap-2">
@@ -141,6 +162,12 @@ export function PluginSetup({
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {result.percent !== undefined && (
+              <Progress
+                value={result.percent}
+                aria-label={t("setup.preparing", { name })}
+              />
+            )}
             {result.stage !== "cancelling" &&
               actions(t("setup.cancel"), cancel)}
           </>

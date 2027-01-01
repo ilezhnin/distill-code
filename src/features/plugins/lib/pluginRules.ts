@@ -3,10 +3,14 @@ import type {
   PluginInfo,
   PluginRule,
   PluginSettingField,
+  PluginSettingsGroupOptions,
   PluginSettingValue,
 } from "../api/plugins";
 
 type Values = Readonly<Record<string, PluginSettingValue | undefined>>;
+
+/** Minimum number of visible boolean-only settings in a group to auto-collapse. */
+export const AUTO_COLLAPSE_BOOLEAN_GROUP_MIN = 8;
 
 /** Setup commands take only host-supplied arguments, never a free-form submission. */
 export function pluginActions({
@@ -19,6 +23,90 @@ export function pluginActions({
     ),
   );
   return commands.filter((command) => !internal.has(command.id));
+}
+
+/**
+ * Standalone commands shown in the Tools tab. Hides `hidden: true` commands
+ * and every command owned by settings, command dynamic selects, collections,
+ * sidebar views (all 7 command props), or sidebar item sections.
+ */
+export function visibleStandaloneCommands(
+  contributions: PluginInfo["contributions"],
+): PluginCommandDescriptor[] {
+  const owned = new Set<string>();
+  const claim = (id: string | undefined) => {
+    if (id) owned.add(id);
+  };
+
+  for (const field of contributions.settings) {
+    if (field.type === "select") {
+      claim(field.setupCommand);
+      claim(field.optionsCommand);
+      claim(field.saveCommand);
+    }
+  }
+
+  for (const command of contributions.commands) {
+    for (const field of command.fields ?? []) {
+      if (field.type === "select") {
+        claim(field.optionsCommand);
+      }
+    }
+  }
+
+  for (const collection of contributions.collections ?? []) {
+    claim(collection.listCommand);
+    claim(collection.createCommand);
+    claim(collection.deleteCommand);
+    for (const action of collection.actions ?? []) {
+      claim(action.command);
+    }
+    if (collection.children) {
+      claim(collection.children.listCommand);
+      claim(collection.children.createCommand);
+      claim(collection.children.deleteCommand);
+      claim(collection.children.previewCommand);
+    }
+  }
+
+  for (const view of contributions.sidebarViews) {
+    claim(view.listCommand);
+    claim(view.createCommand);
+    claim(view.detailCommand);
+    claim(view.avatarCommand);
+    claim(view.primaryCommand);
+    claim(view.deleteCommand);
+    claim(view.startChatCommand);
+  }
+
+  for (const section of contributions.sidebarItemSections ?? []) {
+    claim(section.detailCommand);
+    claim(section.binding?.optionsCommand);
+    claim(section.binding?.saveCommand);
+    for (const action of section.quickActions ?? []) {
+      claim(action.command);
+    }
+  }
+
+  return contributions.commands.filter(
+    (command) => command.hidden !== true && !owned.has(command.id),
+  );
+}
+
+/**
+ * Host automatic collapse guardrail: a group with at least 8 visible fields
+ * that are all boolean collapses by default unless the manifest explicitly
+ * opts out with `collapsible: false`.
+ */
+export function shouldAutoCollapseGroup(
+  entries: readonly PluginSettingField[],
+  groupOptions?: PluginSettingsGroupOptions,
+): boolean {
+  if (groupOptions?.collapsible === false) return false;
+  return (
+    entries.length >= AUTO_COLLAPSE_BOOLEAN_GROUP_MIN &&
+    entries.every((entry) => entry.type === "boolean")
+  );
 }
 
 export const ruleHolds = ({ key, is }: PluginRule, values: Values) =>

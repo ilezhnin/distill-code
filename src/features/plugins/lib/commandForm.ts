@@ -1,5 +1,8 @@
 import type { PluginCommandField, PluginSettingValue } from "../api/plugins";
 
+const MAX_DYNAMIC_SELECT_VALUE_CHARS = 200;
+const CONTROL_CHAR_PATTERN = /[\p{Cc}\p{Cs}]/u;
+
 /** The words an answer is written with, in the operator's language. */
 export interface CommandResultWords {
   yes: string;
@@ -19,6 +22,22 @@ function readableKey(key: string): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDynamicSelect(field: PluginCommandField): boolean {
+  return field.type === "select" && typeof field.optionsCommand === "string";
+}
+
+function isValidDynamicSelectValue(
+  value: unknown,
+  allowEmpty: boolean,
+): value is string {
+  return (
+    typeof value === "string" &&
+    Array.from(value).length <= MAX_DYNAMIC_SELECT_VALUE_CHARS &&
+    !CONTROL_CHAR_PATTERN.test(value) &&
+    (value !== "" || allowEmpty)
+  );
 }
 
 /** A value on one line: a list entry, or what stands after a key. */
@@ -90,10 +109,19 @@ export function initialValues(
   const values: FormValues = {};
   for (const field of fields) {
     const value = seed?.[field.key];
-    const valid =
-      field.type === "select"
-        ? field.options.some((option) => option.value === value)
-        : typeof value === field.type;
+    let valid: boolean;
+    if (field.type === "select") {
+      if (typeof field.optionsCommand === "string") {
+        valid = isValidDynamicSelectValue(value, field.allowEmpty === true);
+      } else {
+        const options = field.options ?? [];
+        valid =
+          typeof value === "string" &&
+          options.some((option) => option.value === value);
+      }
+    } else {
+      valid = typeof value === field.type;
+    }
     values[field.key] = valid ? value : field.default;
   }
   return values;
@@ -114,6 +142,28 @@ export function commandArgs(
   const args: Record<string, PluginSettingValue> = {};
   for (const field of fields) {
     const value = values[field.key];
+    if (isDynamicSelect(field) && field.type === "select") {
+      const allowEmpty = field.allowEmpty === true;
+      if (value === undefined) {
+        if (field.required) return { ok: false, field, reason: "required" };
+        continue;
+      }
+      if (value === "") {
+        if (allowEmpty) {
+          args[field.key] = "";
+          continue;
+        }
+        if (field.required) return { ok: false, field, reason: "required" };
+        continue;
+      }
+      if (typeof value !== "string" || value.trim() === "") {
+        if (field.required) return { ok: false, field, reason: "required" };
+        continue;
+      }
+      args[field.key] = value;
+      continue;
+    }
+
     const blank = typeof value === "string" && value.trim() === "";
     if (field.required && (value === undefined || blank)) {
       return { ok: false, field, reason: "required" };

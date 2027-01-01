@@ -376,6 +376,153 @@ describe("PluginActionsTab", () => {
   });
 });
 
+describe("tools", () => {
+  const COMMANDS_17: api.PluginCommandDescriptor[] = [
+    {
+      id: "check",
+      label: "Check parts",
+      description: "Looks at each part.",
+      inlineResult: true,
+    },
+    {
+      id: "find",
+      label: "Find a part",
+      fields: [
+        {
+          key: "part",
+          label: "Part",
+          type: "select",
+          optionsCommand: "parts",
+          emptyLabel: "Any part",
+        },
+        {
+          key: "gain",
+          label: "Gain",
+          type: "number",
+          min: -12,
+          max: 12,
+          step: 0.5,
+          default: 0,
+          control: "slider",
+          displayFormat: "signed",
+          unit: "dB",
+        },
+      ],
+    },
+    { id: "parts", label: "List parts" },
+    { id: "internal", label: "Internal", hidden: true },
+  ];
+  const draw17 = (
+    commands = COMMANDS_17,
+    options: Parameters<typeof draw>[0] = {},
+  ) =>
+    draw({
+      contributions: { ...plugin().contributions, commands },
+      ...options,
+    });
+  const invoke = vi.mocked(api.invokePluginAction);
+
+  beforeEach(() => {
+    loadPluginStrings();
+    vi.clearAllMocks();
+    invoke.mockReset();
+    resetPluginStore();
+  });
+
+  it("lists neither hidden commands nor those another surface runs", () => {
+    draw17();
+    expect(screen.getByText("Find a part")).toBeInTheDocument();
+    for (const label of ["List parts", "Internal"])
+      expect(screen.queryByText(label)).toBeNull();
+  });
+
+  it("runs a check in place and answers under it", async () => {
+    invoke.mockResolvedValue({
+      kind: "status-list",
+      items: [{ label: "Wheel", status: "ready", statusLabel: "Ready" }],
+    });
+    draw17();
+    const run = screen.getByRole("button", { name: "Run check: Check parts" });
+    expect(run).toHaveTextContent("Run check");
+    fireEvent.click(run);
+    const answer = await screen.findByLabelText("Answer of Check parts");
+    expect(within(answer).getByText("Ready")).toHaveClass("text-success");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith({
+      pluginId: "sample-plugin",
+      actionId: "check",
+      sessionId: "",
+    });
+  });
+
+  it("says in place why a check did not run", async () => {
+    invoke.mockRejectedValue("The workshop is closed");
+    draw17();
+    fireEvent.click(screen.getByRole("button", { name: /^Run check/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The workshop is closed",
+    );
+    expect(screen.queryByLabelText("Answer of Check parts")).toBeNull();
+  });
+
+  it("refuses a check in place when the plugin is off", () => {
+    draw17(COMMANDS_17, { status: "disabled" });
+    fireEvent.click(screen.getByRole("button", { name: /^Run check/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Sample Plugin is off");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("opens the form of a check that has fields", () => {
+    draw17([
+      {
+        ...COMMANDS_17[0],
+        fields: [{ key: "deep", label: "Deep", type: "boolean" }],
+      },
+    ]);
+    expect(screen.queryByRole("button", { name: /^Run check/ })).toBeNull();
+    fireEvent.click(rowOf("Check parts"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("fills a form from a live list and a slider", async () => {
+    invoke.mockImplementation(async ({ actionId }) =>
+      actionId === "parts"
+        ? { options: [{ value: "p-1", label: "Wheel" }] }
+        : null,
+    );
+    draw17();
+    const dialog = open("Find a part");
+    const part = dialog.getByRole("combobox", { name: "Part" });
+    await waitFor(() => expect(part).toHaveTextContent("Any part"));
+    const gain = dialog.getByRole("slider", { name: "Gain" });
+    expect(gain).toHaveAttribute("aria-valuetext", "0 dB");
+    fireEvent.change(gain, { target: { value: "2.5" } });
+    expect(dialog.getByText("+2.5 dB")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Find a part" }));
+    await dialog.findByText("Done.");
+    // A choice left open is not sent at all.
+    const sent = invoke.mock.calls
+      .map(([request]) => request)
+      .filter(({ actionId }) => actionId === "find");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].args).toEqual({ gain: 2.5 });
+  });
+
+  it("survives a list field that came without its entries", () => {
+    draw17([
+      {
+        id: "odd",
+        label: "Odd",
+        fields: [
+          { key: "kind", label: "Kind", type: "select" },
+        ] as unknown as api.PluginCommandField[],
+      },
+    ]);
+    const dialog = open("Odd");
+    expect(dialog.getByRole("combobox", { name: "Kind" })).toBeInTheDocument();
+  });
+});
+
 describe("a command's form and answer", () => {
   it("reads a form into arguments and writes an answer in plain words", () => {
     expect(commandArgs([], {})).toEqual({ ok: true });

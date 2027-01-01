@@ -12,7 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::descriptors::{
-    self, COMMAND, ITEM_COMMANDS, ITEM_FORMS_SINCE, SIDEBAR_ITEM_SECTION, SIDEBAR_VIEW,
+    self, COLLECTION, COMMAND, ITEM_COMMANDS, ITEM_FORMS_SINCE, MAX_COLLECTIONS, SETTINGS,
+    SIDEBAR_ITEM_SECTION, SIDEBAR_VIEW, WORKBENCH_SINCE,
 };
 use super::types::{is_slug, ApiVersion, Object, Permission, PluginId};
 use crate::services::flock_root::reject_document_links;
@@ -439,11 +440,21 @@ impl Manifest {
             if kind == descriptors::DECORATION && descriptors.len() != 1 {
                 return Err(Invalid("Declare exactly one decoration.pack".into()));
             }
-            let available = host.contributions.contains(&kind.as_str())
-                && (kind != SIDEBAR_ITEM_SECTION || api.includes(ITEM_FORMS_SINCE));
+            let since = match kind.as_str() {
+                SIDEBAR_ITEM_SECTION => Some(ITEM_FORMS_SINCE),
+                COLLECTION => Some(WORKBENCH_SINCE),
+                _ => None,
+            }
+            .filter(|since| !api.includes(*since));
+            let available = host.contributions.contains(&kind.as_str()) && since.is_none();
             if available && kind == SIDEBAR_ITEM_SECTION && descriptors.len() > MAX_VIEW_SECTIONS {
                 return Err(Invalid(format!(
                     "A plugin can declare at most {MAX_VIEW_SECTIONS} sidebar.itemSection entries"
+                )));
+            }
+            if available && kind == COLLECTION && descriptors.len() > MAX_COLLECTIONS {
+                return Err(Invalid(format!(
+                    "A plugin can declare at most {MAX_COLLECTIONS} collection entries"
                 )));
             }
             for Descriptor {
@@ -459,9 +470,9 @@ impl Manifest {
                     return Err(Invalid(format!("two contributions have the id {id:?}")));
                 }
                 if !available && !optional {
-                    if kind == SIDEBAR_ITEM_SECTION && !api.includes(ITEM_FORMS_SINCE) {
+                    if let Some(since) = since {
                         return Err(Unsupported(format!(
-                            "{kind} {id:?} requires host API {ITEM_FORMS_SINCE} or newer"
+                            "{kind} {id:?} requires host API {since} or newer"
                         )));
                     }
                     return Err(Unsupported(format!(
@@ -479,7 +490,7 @@ impl Manifest {
         }
 
         if api.includes(ITEM_FORMS_SINCE) {
-            check_sidebar(&contributions).map_err(Invalid)?;
+            check_references(api, &contributions).map_err(Invalid)?;
         }
 
         let manifest = Self {
@@ -511,77 +522,196 @@ pub(super) fn is_arg_key(key: &str) -> bool {
             .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
 }
 
+/// What a contribution of this package can name: its available commands and
+/// collections, and none of another package.
+struct Local<'a>(&'a [Contribution]);
+
+impl<'a> Local<'a> {
+    fn find(&self, kind: &str, id: &Value) -> Option<&'a Value> {
+        self.0
+            .iter()
+            .find(|entry| entry.available && entry.kind == kind && *id == entry.id)
+            .map(|entry| &entry.descriptor)
+    }
+
+    /// The command `id`, which `member` names.
+    fn command(&self, member: &str, id: &Value) -> Result<&'a Value, String> {
+        let command = self
+            .find(COMMAND, id)
+            .ok_or_else(|| format!("{member} must name a local command, got {id}"))?;
+        if let Some(label) = command.get("label") {
+            descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)
+                .map_err(|why| format!("command {id}: {why}"))?;
+        }
+        for field in command["fields"].as_array().into_iter().flatten() {
+            if !field["key"].as_str().is_some_and(is_arg_key) {
+                return Err(format!(
+                    "command {id} has an invalid argument key {}",
+                    field["key"]
+                ));
+            }
+        }
+        Ok(command)
+    }
+
+    /// The commands `owner` names in those of `members` it has.
+    fn commands(&self, owner: &Value, members: &[&str]) -> Result<(), String> {
+        for member in members {
+            if let Some(id) = owner.get(*member) {
+                self.command(member, id)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn collection(&self, member: &str, id: &Value) -> Result<(), String> {
+        match self.find(COLLECTION, id) {
+            Some(_) => Ok(()),
+            None => Err(format!("{member} must name a local collection, got {id}")),
+        }
+    }
+}
+
 /// Resolve references only after reading every contribution, within this package.
-fn check_sidebar(contributions: &[Contribution]) -> Result<(), String> {
-    let commands: std::collections::BTreeMap<_, _> = contributions
-        .iter()
-        .filter(|entry| entry.available && entry.kind == COMMAND)
-        .map(|entry| (entry.id.as_str(), &entry.descriptor))
-        .collect();
+fn check_references(api: ApiVersion, contributions: &[Contribution]) -> Result<(), String> {
+    let local = Local(contributions);
+    let workbench = api.includes(WORKBENCH_SINCE);
     for entry in contributions.iter().filter(|entry| entry.available) {
         let descriptor = &entry.descriptor;
-        let section = entry.kind == SIDEBAR_ITEM_SECTION;
-        if !section
-            && (entry.kind != SIDEBAR_VIEW
-                || !ITEM_COMMANDS
-                    .iter()
-                    .any(|member| descriptor.get(*member).is_some()))
-        {
-            continue;
+        match entry.kind.as_str() {
+            SIDEBAR_VIEW => check_view(&local, descriptor),
+            SIDEBAR_ITEM_SECTION => check_section(&local, descriptor, workbench),
+            SETTINGS | COMMAND if workbench => check_fields(&local, descriptor),
+            COLLECTION => check_collection(&local, descriptor),
+            _ => Ok(()),
         }
-        let owner = format!("{} {:?}", entry.kind, entry.id);
-        let check = |member: &str, value: &Value| -> Result<(), String> {
-            let command = value
-                .as_str()
-                .and_then(|id| commands.get(id))
-                .ok_or_else(|| {
-                    format!("{owner}: {member} must name a local command, got {value}")
-                })?;
-            if let Some(label) = command.get("label") {
-                descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)
-                    .map_err(|why| format!("{owner}: command {value}: {why}"))?;
+        .map_err(|why| format!("{} {:?}: {why}", entry.kind, entry.id))?;
+    }
+    Ok(())
+}
+
+fn check_view(local: &Local, view: &Value) -> Result<(), String> {
+    if !ITEM_COMMANDS
+        .iter()
+        .any(|member| view.get(*member).is_some())
+    {
+        return Ok(());
+    }
+    if let Some(label) = view.get("label") {
+        descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)?;
+    }
+    if let Some(arg) = view.get("itemArg") {
+        if !arg.as_str().is_some_and(is_arg_key) {
+            return Err("itemArg is not a valid argument key".into());
+        }
+    }
+    local.commands(view, &ITEM_COMMANDS)
+}
+
+fn check_section(local: &Local, section: &Value, workbench: bool) -> Result<(), String> {
+    descriptors::check_line("title", &section["title"], MAX_VIEW_LABEL_CHARS)?;
+    let bound = workbench && section.get("binding").is_some();
+    if !bound || section.get("commands").is_some() {
+        let ids = section["commands"]
+            .as_array()
+            .filter(|ids| (1..=MAX_VIEW_SECTION_COMMANDS).contains(&ids.len()))
+            .ok_or_else(|| format!("expected 1 to {MAX_VIEW_SECTION_COMMANDS} commands"))?;
+        for id in ids {
+            local.command("commands", id)?;
+        }
+    }
+    local.commands(section, &["detailCommand"])?;
+    if !workbench {
+        return Ok(());
+    }
+    if let Some(binding) = section.get("binding") {
+        local
+            .commands(binding, &["optionsCommand", "saveCommand"])
+            .map_err(|why| format!("binding: {why}"))?;
+    }
+    for action in section["quickActions"].as_array().into_iter().flatten() {
+        local
+            .commands(action, &["command"])
+            .map_err(|why| format!("quickActions: {why}"))?;
+    }
+    match section["manageLink"].get("collectionId") {
+        Some(id) => local.collection("manageLink: collectionId", id),
+        None => Ok(()),
+    }
+}
+
+/// What the fields of settings or of a command name.
+fn check_fields(local: &Local, form: &Value) -> Result<(), String> {
+    for field in form["fields"].as_array().into_iter().flatten() {
+        check_field(local, field).map_err(|why| format!("field {}: {why}", field["key"]))?;
+    }
+    Ok(())
+}
+
+fn check_field(local: &Local, field: &Value) -> Result<(), String> {
+    local.commands(field, &["optionsCommand"])?;
+    if let Some(id) = field.get("saveCommand") {
+        let command = local.command("saveCommand", id)?;
+        let arg = &field["saveArgKey"];
+        let takes_arg = command["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|known| known["key"] == *arg);
+        if !takes_arg {
+            return Err(format!("saveArgKey {arg} is no field of the command {id}"));
+        }
+    }
+    match field.get("manageCollectionId") {
+        Some(id) => local.collection("manageCollectionId", id),
+        None => Ok(()),
+    }
+}
+
+fn check_collection(local: &Local, collection: &Value) -> Result<(), String> {
+    local.commands(
+        collection,
+        &["listCommand", "createCommand", "deleteCommand"],
+    )?;
+    if let Some(children) = collection.get("children") {
+        local
+            .commands(
+                children,
+                &[
+                    "listCommand",
+                    "createCommand",
+                    "deleteCommand",
+                    "previewCommand",
+                ],
+            )
+            .map_err(|why| format!("children: {why}"))?;
+    }
+    for action in collection["actions"].as_array().into_iter().flatten() {
+        let check = || {
+            let command = local.command("command", &action["command"])?;
+            if action["mode"] != "instant" {
+                return Ok(());
             }
-            for field in command["fields"].as_array().into_iter().flatten() {
-                if !field["key"].as_str().is_some_and(is_arg_key) {
-                    return Err(format!(
-                        "{owner}: command {value} has an invalid argument key {}",
-                        field["key"]
-                    ));
-                }
-            }
-            Ok(())
-        };
-        if section {
-            descriptors::check_line("title", &descriptor["title"], MAX_VIEW_LABEL_CHARS)
-                .map_err(|why| format!("{owner}: {why}"))?;
-            let ids = descriptor["commands"]
+            // Nobody fills in a form, so what it requires has to be here.
+            let item = action.get("argKey").unwrap_or(&collection["itemArg"]);
+            let missing = command["fields"]
                 .as_array()
-                .filter(|ids| (1..=MAX_VIEW_SECTION_COMMANDS).contains(&ids.len()))
-                .ok_or_else(|| {
-                    format!("{owner}: expected 1 to {MAX_VIEW_SECTION_COMMANDS} commands")
-                })?;
-            for id in ids {
-                check("commands", id)?;
+                .into_iter()
+                .flatten()
+                .filter(|field| field["required"] == true)
+                .map(|field| &field["key"])
+                .find(|key| {
+                    let fixed = key
+                        .as_str()
+                        .is_some_and(|key| action["fixedArgs"].get(key).is_some());
+                    *key != item && !fixed
+                });
+            match missing {
+                Some(key) => Err(format!("instant leaves the required field {key} empty")),
+                None => Ok(()),
             }
-            if let Some(detail) = descriptor.get("detailCommand") {
-                check("detailCommand", detail)?;
-            }
-        } else {
-            if let Some(label) = descriptor.get("label") {
-                descriptors::check_line("label", label, MAX_VIEW_LABEL_CHARS)
-                    .map_err(|why| format!("{owner}: {why}"))?;
-            }
-            if let Some(arg) = descriptor.get("itemArg") {
-                if !arg.as_str().is_some_and(is_arg_key) {
-                    return Err(format!("{owner}: itemArg is not a valid argument key"));
-                }
-            }
-            for member in ITEM_COMMANDS {
-                if let Some(id) = descriptor.get(member) {
-                    check(member, id)?;
-                }
-            }
-        }
+        };
+        check().map_err(|why: String| format!("action {}: {why}", action["id"]))?;
     }
     Ok(())
 }
@@ -1420,5 +1550,235 @@ mod tests {
         bytes.push(b' ');
         let error = Manifest::read(&bytes, None, HOST).unwrap_err();
         assert!(error.to_string().contains("65537 bytes"), "{error}");
+    }
+
+    const WORKBENCH_HOST: Host<'static> = Host {
+        app: &APP,
+        api: &[ApiVersion(1, 6), ApiVersion(1, 7)],
+        contributions: &[
+            COMMAND,
+            SETTINGS,
+            COLLECTION,
+            SIDEBAR_VIEW,
+            SIDEBAR_ITEM_SECTION,
+        ],
+    };
+
+    /// A package whose contributions name commands and collections wherever
+    /// they can.
+    fn workbench() -> Value {
+        let item = json!({ "key": "item", "type": "string", "required": true });
+        let mut manifest = with(
+            "contributes",
+            json!({
+                "settings.schema": [{ "id": "settings", "fields": [
+                    { "key": "pick", "type": "select", "optionsCommand": "options",
+                      "saveCommand": "save", "saveArgKey": "item", "manageCollectionId": "items" }] }],
+                "collection": [{ "id": "items", "label": "Items", "singularLabel": "item",
+                    "itemArg": "item", "listCommand": "options", "createCommand": "create",
+                    "deleteCommand": "save",
+                    "actions": [{ "id": "use", "label": "Use", "command": "save",
+                        "mode": "instant" }],
+                    "children": { "label": "Parts", "singularLabel": "part",
+                        "listCommand": "options", "parentArg": "item", "createCommand": "create",
+                        "deleteCommand": "save", "deleteArg": "item",
+                        "previewCommand": "save", "previewArg": "item" } }],
+                "sidebar.itemSection": [{ "id": "tab", "title": "Tab", "detailCommand": "options",
+                    "binding": { "label": "Item", "optionsCommand": "options", "valueKey": "item",
+                        "saveCommand": "save", "saveArgKey": "item" },
+                    "quickActions": [{ "command": "create", "label": "New" }],
+                    "manageLink": { "label": "All", "collectionId": "items" } }],
+                "command": [
+                    { "id": "options" },
+                    { "id": "save", "fields": [item, { "key": "to", "type": "string" }] },
+                    { "id": "create", "fields": [
+                        { "key": "name", "type": "string", "required": true },
+                        { "key": "like", "type": "select", "optionsCommand": "options" }] },
+                ],
+            }),
+        );
+        manifest["hostApi"] = json!("^1.7");
+        manifest
+    }
+
+    fn at(pointer: &str, value: Value) -> Value {
+        let mut manifest = workbench();
+        let (owner, member) = pointer.rsplit_once('/').unwrap();
+        let owner = manifest["contributes"].pointer_mut(owner).unwrap();
+        owner.as_object_mut().unwrap().insert(member.into(), value);
+        manifest
+    }
+
+    fn take(manifest: &Value) -> Manifest {
+        Manifest::read(manifest.to_string().as_bytes(), None, WORKBENCH_HOST)
+            .unwrap_or_else(|error| panic!("{error}: {manifest}"))
+    }
+
+    #[test]
+    fn what_1_7_members_name_is_in_the_same_package() {
+        take(&workbench());
+        for pointer in [
+            "/settings.schema/0/fields/0/optionsCommand",
+            "/settings.schema/0/fields/0/saveCommand",
+            "/command/2/fields/1/optionsCommand",
+            "/collection/0/listCommand",
+            "/collection/0/createCommand",
+            "/collection/0/deleteCommand",
+            "/collection/0/actions/0/command",
+            "/collection/0/children/listCommand",
+            "/collection/0/children/createCommand",
+            "/collection/0/children/deleteCommand",
+            "/collection/0/children/previewCommand",
+            "/sidebar.itemSection/0/detailCommand",
+            "/sidebar.itemSection/0/binding/optionsCommand",
+            "/sidebar.itemSection/0/binding/saveCommand",
+            "/sidebar.itemSection/0/quickActions/0/command",
+        ] {
+            // One nobody declared, and one that is no command.
+            for id in ["missing", "items"] {
+                let wrong = at(pointer, json!(id));
+                let error = refusal(&wrong, WORKBENCH_HOST, ManifestError::Invalid);
+                let (_, member) = pointer.rsplit_once('/').unwrap();
+                assert!(
+                    error.contains(&format!("{member} must name a local command")),
+                    "{pointer}: {error}"
+                );
+            }
+        }
+        for pointer in [
+            "/settings.schema/0/fields/0/manageCollectionId",
+            "/sidebar.itemSection/0/manageLink/collectionId",
+        ] {
+            for id in ["missing", "save"] {
+                let wrong = at(pointer, json!(id));
+                let error = refusal(&wrong, WORKBENCH_HOST, ManifestError::Invalid);
+                assert!(
+                    error.contains("must name a local collection"),
+                    "{pointer}: {error}"
+                );
+            }
+        }
+        let wrong = at("/settings.schema/0/fields/0/saveArgKey", json!("other"));
+        let error = refusal(&wrong, WORKBENCH_HOST, ManifestError::Invalid);
+        assert!(error.contains("saveArgKey"), "{error}");
+        // An agreement without these members looks for nothing they name.
+        let mut older = at("/command/2/fields/1/optionsCommand", json!("missing"));
+        older["hostApi"] = json!("~1.6");
+        let contributes = older["contributes"].as_object_mut().unwrap();
+        contributes.remove(COLLECTION);
+        contributes.remove(SIDEBAR_ITEM_SECTION);
+        assert_eq!(take(&older).api, ApiVersion(1, 6));
+    }
+
+    #[test]
+    fn an_action_without_a_form_has_all_its_command_requires() {
+        let action = |more: Value| {
+            let mut action = json!({ "id": "use", "label": "Use", "command": "save",
+                "mode": "instant" });
+            let members = more.as_object().unwrap().clone();
+            action.as_object_mut().unwrap().extend(members);
+            at("/collection/0/actions", json!([action]))
+        };
+        for covered in [
+            json!({}),
+            json!({ "argKey": "item" }),
+            json!({ "argKey": "to", "fixedArgs": { "item": "all" } }),
+            json!({ "command": "create", "fixedArgs": { "name": "New" } }),
+            json!({ "command": "create", "argKey": "name" }),
+            json!({ "command": "options" }),
+            // A form asks for what is missing.
+            json!({ "command": "create", "mode": "dialog" }),
+        ] {
+            take(&action(covered));
+        }
+        for (open, key) in [
+            (json!({ "argKey": "to" }), "item"),
+            (json!({ "command": "create" }), "name"),
+            (
+                json!({ "command": "create", "fixedArgs": { "like": "a" } }),
+                "name",
+            ),
+            // The title only fills in a form.
+            (
+                json!({ "command": "create", "seedTitleArg": "name" }),
+                "name",
+            ),
+        ] {
+            let error = refusal(&action(open), WORKBENCH_HOST, ManifestError::Invalid);
+            assert!(
+                error.contains(&format!("required field \"{key}\"")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn collections_are_bounded_and_need_api_1_7() {
+        let collections = |count: usize, optional: bool| {
+            let entries: Vec<_> = (0..count)
+                .map(|at| {
+                    json!({ "id": format!("items-{at}"), "label": "Items", "singularLabel": "item",
+                    "itemArg": "item", "listCommand": "list", "optional": optional })
+                })
+                .collect();
+            let mut manifest = with(
+                "contributes",
+                json!({ "command": [{ "id": "list" }], "collection": entries }),
+            );
+            manifest["hostApi"] = json!("^1.6");
+            manifest
+        };
+        let available = |manifest: &Value| -> Vec<bool> {
+            let manifest = take(manifest);
+            let collections = manifest.contributions.iter();
+            collections
+                .filter(|entry| entry.kind == COLLECTION)
+                .map(|entry| entry.available)
+                .collect()
+        };
+        assert_eq!(
+            available(&collections(MAX_COLLECTIONS, false)),
+            [true; MAX_COLLECTIONS]
+        );
+        let error = refusal(
+            &collections(MAX_COLLECTIONS + 1, false),
+            WORKBENCH_HOST,
+            ManifestError::Invalid,
+        );
+        assert!(error.contains("at most 4 collection"), "{error}");
+
+        let mut older = collections(1, false);
+        older["hostApi"] = json!("~1.6");
+        let error = refusal(&older, WORKBENCH_HOST, ManifestError::Unsupported);
+        assert!(error.contains("requires host API 1.7"), "{error}");
+        let mut older = collections(1, true);
+        older["hostApi"] = json!("~1.6");
+        assert_eq!(available(&older), [false]);
+    }
+
+    #[test]
+    fn a_section_without_commands_needs_a_binding_and_api_1_7() {
+        let section = "/sidebar.itemSection/0/commands";
+        take(&at(section, json!(["create"])));
+        for commands in [
+            json!([]),
+            json!(null),
+            json!(["missing"]),
+            json!(vec!["create"; 13]),
+        ] {
+            let error = refusal(
+                &at(section, commands),
+                WORKBENCH_HOST,
+                ManifestError::Invalid,
+            );
+            assert!(error.contains("commands"), "{error}");
+        }
+        let mut older = workbench();
+        older["hostApi"] = json!("~1.6");
+        older["contributes"][COLLECTION][0]["optional"] = json!(true);
+        let error = refusal(&older, WORKBENCH_HOST, ManifestError::Invalid);
+        assert!(error.contains("expected 1 to 12 commands"), "{error}");
+        older["contributes"][SIDEBAR_ITEM_SECTION][0]["commands"] = json!(["create"]);
+        take(&older);
     }
 }

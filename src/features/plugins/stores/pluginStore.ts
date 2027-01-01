@@ -112,6 +112,8 @@ interface PluginStoreState {
   pending: Readonly<Record<string, PluginOperation>>;
   /** Plugin id to its last failed operation. */
   failures: Readonly<Record<string, PluginFailure>>;
+  /** Plugin id to a counter bumped after each successful command or setting write. */
+  dataRevision: Readonly<Record<string, number>>;
 }
 
 interface PluginStoreActions {
@@ -209,6 +211,7 @@ const INITIAL_STATE: PluginStoreState = {
   installFailure: null,
   pending: {},
   failures: {},
+  dataRevision: {},
 };
 
 /** The host's refusal as text, or nothing when it carried none. */
@@ -632,10 +635,21 @@ export const usePluginStore = create<PluginStore>((set, get) => {
       return failure === null;
     },
 
-    runCommand: (invocation) =>
-      runForForm(invocation.pluginId, "command", () =>
+    runCommand: async (invocation) => {
+      const outcome = await runForForm(invocation.pluginId, "command", () =>
         invokePluginAction(invocation),
-      ),
+      );
+      if (outcome.ok) {
+        set((state) => ({
+          dataRevision: {
+            ...state.dataRevision,
+            [invocation.pluginId]:
+              (state.dataRevision[invocation.pluginId] ?? 0) + 1,
+          },
+        }));
+      }
+      return outcome;
+    },
 
     setSetting: async (pluginId, key, value) => {
       const outcome = await runForForm(pluginId, "setting", async () => {
@@ -646,6 +660,14 @@ export const usePluginStore = create<PluginStore>((set, get) => {
           set((state) => applyPlugin(state, plugin));
         }
       });
+      if (outcome.ok) {
+        set((state) => ({
+          dataRevision: {
+            ...state.dataRevision,
+            [pluginId]: (state.dataRevision[pluginId] ?? 0) + 1,
+          },
+        }));
+      }
       return outcome.ok ? { ok: true } : outcome;
     },
 

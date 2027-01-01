@@ -28,7 +28,9 @@
     "crashed": "Dejó de funcionar",
     "tampered": "Archivos modificados",
     "incompatible": "No compatible",
-    "migrationFailed": "Actualización fallida"
+    "migrationFailed": "Actualización fallida",
+    "enabled": "Activado",
+    "disabled": "Desactivado"
   },
   "statusHint": {
     "crashed": "{{name}} {{version}} está instalado pero no está en ejecución. Reinicia el complemento para volver a intentarlo.",
@@ -46,17 +48,20 @@
     "rollingBack": "Volviendo a la versión anterior…",
     "uninstall": "Desinstalar",
     "uninstalling": "Desinstalando…",
-    "dismiss": "Descartar"
+    "dismiss": "Descartar",
+    "enabling": "Activando…",
+    "disabling": "Desactivando…"
   },
   "detail": {
     "open": "Configurar {{name}}",
     "back": "Volver a los complementos",
     "more": "Más acciones de {{name}}",
     "settings": "Ajustes",
-    "actions": "Acciones",
-    "info": "Permisos e información",
+    "info": "Información",
     "off": "{{name}} está desactivado. Actívalo para usar sus acciones.",
-    "turnOn": "Activar"
+    "turnOn": "Activar",
+    "tools": "Herramientas",
+    "version": "v{{version}}"
   },
   "uninstallDialog": {
     "title": "¿Desinstalar {{name}}?",
@@ -201,13 +206,26 @@
       "integrity": "Los archivos no pasaron la verificación. Vuelve a descargarlos.",
       "interrupted": "Se interrumpió la preparación. Vuelve a intentarlo para revisar la descarga.",
       "unavailable": "Comprueba que el complemento esté activo y admita la preparación. Vuelve a intentarlo."
-    }
+    },
+    "waitsFor": "Termina primero de preparar {{name}}."
   },
   "settingsForm": {
     "notANumber": "Introduce un número.",
     "belowMin": "Introduce {{min}} o más.",
     "aboveMax": "Introduce {{max}} o menos.",
-    "checking": "{{name}} lo está comprobando. Tarda 5 segundos como máximo."
+    "checking": "{{name}} lo está comprobando. Tarda 5 segundos como máximo.",
+    "notSet": "Sin definir",
+    "activeCount": "{{count}} activos",
+    "activeSummary": "{{count}} {{label}}",
+    "show": "Mostrar",
+    "hide": "Ocultar",
+    "clearAll": "Quitar todo",
+    "clearAllIn": "Quitar todo: {{name}}",
+    "clearing": "Quitando…",
+    "clearFailed": "No se quitaron: {{names}}.",
+    "filter": "Filtrar opciones…",
+    "filterIn": "Filtrar: {{name}}",
+    "noMatch": "Ninguna opción coincide"
   },
   "commands": {
     "running": "Ejecutando…",
@@ -233,7 +251,9 @@
     "offInChat": "{{name}} está desactivado en \"{{chat}}\".",
     "turnOnHere": "Activar en este chat",
     "browse": "Examinar",
-    "browseFailed": "No se pudo abrir el selector de archivos."
+    "browseFailed": "No se pudo abrir el selector de archivos.",
+    "runCheck": "Comprobar",
+    "runCheckLabel": "Comprobar: {{label}}"
   },
   "info": {
     "enforced": "Permitido por ti, controlado por Flock",
@@ -320,12 +340,74 @@
     "conflict": "Este chat está vinculado a otro elemento. Revisa el vínculo antes de volver a intentarlo.",
     "locked": "Desbloquea el elemento antes de abrir su chat.",
     "recover": "Vuelve a intentarlo para usar el mismo chat.",
-    "saveFailed": "No se pudieron guardar las preferencias de la barra lateral."
+    "saveFailed": "No se pudieron guardar las preferencias de la barra lateral.",
+    "startChatFirst": "Inicia primero un chat con este elemento para configurarlo.",
+    "offInItemChat": "{{name}} está desactivado en el chat de este elemento.",
+    "turnOnInItemChat": "Activar {{name}} en este chat",
+    "currentChoice": "Elección actual: {{label}}.",
+    "actionDone": "Hecho: {{action}}.",
+    "createdForLater": "El elemento se creó. Podrás seleccionarlo aquí cuando el chat esté activo.",
+    "createdUnknown": "El elemento se creó, pero no se pudo seleccionar. Elígelo en la lista."
   },
   "context": {
     "active": "{{name}} · Contexto para esta cuenta · {{blocks}} bloques, {{chars}} caracteres",
     "withheld": "{{name}} · Contexto excluido para esta cuenta",
     "empty": "{{name}} · Aún sin contexto",
     "partial": " · Parte del contexto excluida"
+  },
+  "result": {
+    "copy": "Copiar resultado",
+    "copied": "Copiado",
+    "copyFailed": "No se copió"
+  },
+  "options": {
+    "none": "Ninguno",
+    "choose": "Elegir…",
+    "loading": "Cargando opciones…",
+    "loadFailed": "No se pudieron leer las opciones.",
+    "empty": "Aún no hay opciones",
+    "unavailable": "Selección no disponible",
+    "gone": "El elemento seleccionado antes ya no existe. Elige otro.",
+    "off": "Activa {{name}} para cargar las opciones.",
+    "saving": "{{name}} está guardando esta elección.",
+    "manage": "Gestionar {{label}}"
+  },
+  "collection": {
+    "new": "Nuevo: {{label}}",
+    "add": "Añadir: {{label}}",
+    "delete": "Eliminar: {{label}}",
+    "off": "{{name}} está desactivado. Actívalo para ver esta lista.",
+    "loading": "Cargando: {{label}}…",
+    "loadFailed": "No se pudo leer la lista: {{label}}.",
+    "emptyTitle": "Aún no hay nada: {{label}}",
+    "search": "Buscar…",
+    "searchIn": "Buscar: {{label}}",
+    "noMatch": "No hay coincidencias.",
+    "actionFor": "{{action}}: {{title}}",
+    "actionsOf": "Acciones de {{title}}",
+    "formFor": "{{action}}: {{title}}",
+    "openChatFirst": "Abre primero un chat.",
+    "childCount": "{{label}} ({{total}})",
+    "childList": "{{title}}: {{label}}",
+    "childEmpty": "Aún no hay nada en {{title}}.",
+    "taggedChild": "{{label}} {{tag}}",
+    "numberedChild": "{{label}} {{number}}",
+    "showFull": "Mostrar completo",
+    "showLess": "Mostrar menos",
+    "loadMore": "Cargar más",
+    "loadingMore": "Cargando…",
+    "previewPlay": "Reproducir {{label}}",
+    "previewStop": "Detener la reproducción",
+    "previewStarting": "Iniciando la reproducción…",
+    "previewFailed": "No se pudo reproducir.",
+    "confirmTitle": "¿{{action}}: {{title}}?",
+    "confirmDescription": "Esta acción no se puede deshacer.",
+    "deleteTitle": "¿Eliminar {{title}}?",
+    "deleteDescription": "Se eliminarán para siempre el elemento y todo lo que contiene. Esta acción no se puede deshacer.",
+    "deleteChildDescription": "Se eliminará para siempre de {{parent}}. Esta acción no se puede deshacer.",
+    "created": "Creado: {{label}}.",
+    "added": "Añadido a {{title}}: {{label}}.",
+    "deleted": "Eliminado: {{title}}.",
+    "done": "Hecho: {{title}}, {{action}}."
   }
 }

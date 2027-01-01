@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  consumePendingPluginTarget,
+  OPEN_SETTINGS_EVENT,
+  requestOpenSettings,
+  type OpenSettingsEventDetail,
+} from "@/features/settings/lib/settingsEvents";
 import * as api from "../api/plugins";
 import {
   resetPluginStore,
@@ -469,5 +475,113 @@ describe("pluginStore", () => {
 
     stop();
     expect(unlisten).toHaveBeenCalled();
+  });
+
+  it("bumps dataRevision per plugin on successful runCommand and setSetting only", async () => {
+    state().applySnapshot(sampleSnapshot());
+    expect(state().dataRevision).toEqual({});
+
+    vi.mocked(api.invokePluginAction).mockResolvedValueOnce({ ok: true });
+    await expect(
+      state().runCommand({
+        pluginId: "sample-plugin",
+        actionId: "refresh",
+        sessionId: "",
+      }),
+    ).resolves.toEqual({ ok: true, result: { ok: true } });
+    expect(state().dataRevision["sample-plugin"]).toBe(1);
+
+    vi.mocked(api.setPluginSetting).mockResolvedValueOnce(
+      samplePlugin({ settingsValues: { speed: 1.5 } }),
+    );
+    await expect(
+      state().setSetting("sample-plugin", "speed", 1.5),
+    ).resolves.toEqual({ ok: true });
+    expect(state().dataRevision["sample-plugin"]).toBe(2);
+
+    // Negative controls: refused command, refused setting, and busy rejection do not bump
+    vi.mocked(api.invokePluginAction).mockRejectedValueOnce("refused");
+    await expect(
+      state().runCommand({
+        pluginId: "sample-plugin",
+        actionId: "bad",
+        sessionId: "",
+      }),
+    ).resolves.toEqual({ ok: false, message: "refused" });
+    expect(state().dataRevision["sample-plugin"]).toBe(2);
+
+    vi.mocked(api.setPluginSetting).mockRejectedValueOnce("bad value");
+    await expect(
+      state().setSetting("sample-plugin", "speed", 99),
+    ).resolves.toEqual({ ok: false, message: "bad value" });
+    expect(state().dataRevision["sample-plugin"]).toBe(2);
+
+    // Independent tracking for another plugin
+    vi.mocked(api.invokePluginAction).mockResolvedValueOnce("done");
+    await state().runCommand({
+      pluginId: "other-plugin",
+      actionId: "ping",
+      sessionId: "",
+    });
+    expect(state().dataRevision).toEqual({
+      "sample-plugin": 2,
+      "other-plugin": 1,
+    });
+  });
+
+  it("stores and consumes one-shot plugin deep-link targets via settingsEvents", () => {
+    expect(consumePendingPluginTarget()).toBeNull();
+
+    requestOpenSettings("plugins", {
+      pluginId: "sample-plugin",
+      pluginTab: "items",
+    });
+    expect(consumePendingPluginTarget()).toEqual({
+      pluginId: "sample-plugin",
+      pluginTab: "items",
+    });
+    // One-shot: second consume returns null
+    expect(consumePendingPluginTarget()).toBeNull();
+
+    // Calling requestOpenSettings without plugin target clears any unconsumed target
+    requestOpenSettings("plugins", { pluginId: "sample-plugin" });
+    requestOpenSettings("general");
+    expect(consumePendingPluginTarget()).toBeNull();
+
+    // Verify CustomEvent carries pluginId and pluginTab when window exists
+    const dispatched: CustomEvent<OpenSettingsEventDetail>[] = [];
+    const originalWindow = globalThis.window;
+    const fakeWindow = {
+      dispatchEvent: (event: Event) => {
+        dispatched.push(event as CustomEvent<OpenSettingsEventDetail>);
+        return true;
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      value: fakeWindow,
+      configurable: true,
+    });
+    try {
+      requestOpenSettings("plugins", {
+        pluginId: "sample-plugin",
+        pluginTab: "catalog",
+      });
+      expect(dispatched).toHaveLength(1);
+      expect(dispatched[0].type).toBe(OPEN_SETTINGS_EVENT);
+      expect(dispatched[0].detail).toEqual({
+        section: "plugins",
+        pluginId: "sample-plugin",
+        pluginTab: "catalog",
+      });
+      expect(consumePendingPluginTarget()).toEqual({
+        pluginId: "sample-plugin",
+        pluginTab: "catalog",
+      });
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        value: originalWindow,
+        configurable: true,
+      });
+    }
   });
 });

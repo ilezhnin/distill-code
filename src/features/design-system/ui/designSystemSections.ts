@@ -62,6 +62,7 @@ export type DesignSystemSection =
   | "component-settings-row"
   | "component-sheet"
   | "component-skeleton"
+  | "component-slider"
   | "component-toaster"
   | "component-spinner"
   | "component-split-button"
@@ -92,6 +93,7 @@ export const DESIGN_SYSTEM_COMPONENT_SECTIONS: Array<{
 }> = [
   { id: "component-alert", label: "Alert" },
   { id: "component-alert-dialog", label: "Alert Dialog" },
+  { id: "component-breadcrumb", label: "Breadcrumb" },
   { id: "component-button", label: "Button" },
   { id: "component-card", label: "Card" },
   { id: "component-badge", label: "Badge" },
@@ -132,6 +134,7 @@ export const DESIGN_SYSTEM_COMPONENT_SECTIONS: Array<{
   { id: "component-settings-row", label: "Settings Row" },
   { id: "component-sheet", label: "Sheet" },
   { id: "component-skeleton", label: "Skeleton" },
+  { id: "component-slider", label: "Slider" },
   { id: "component-toaster", label: "Toaster" },
   { id: "component-spinner", label: "Spinner" },
   { id: "component-switch", label: "Switch" },
@@ -151,7 +154,6 @@ export const DESIGN_SYSTEM_UNUSED_COMPONENT_SECTIONS: Array<{
   { id: "component-aspect-ratio", label: "Aspect Ratio" },
   { id: "component-avatar", label: "Avatar" },
   { id: "component-button-group", label: "Button Group" },
-  { id: "component-breadcrumb", label: "Breadcrumb" },
   { id: "component-calendar", label: "Calendar" },
   { id: "component-carousel", label: "Carousel" },
   { id: "component-drawer", label: "Drawer" },

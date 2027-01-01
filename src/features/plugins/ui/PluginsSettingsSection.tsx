@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Puzzle } from "lucide-react";
 import { useAttachmentDropTarget } from "@/features/chat/hooks/useAttachmentDropTarget";
+import {
+  consumePendingPluginTarget,
+  OPEN_SETTINGS_EVENT,
+} from "@/features/settings/lib/settingsEvents";
 import { cn } from "@/shared/lib/cn";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
@@ -90,6 +94,10 @@ export function PluginsSettingsSection({
   const { t } = useTranslation("plugins");
   const page = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The tab a link to the selected plugin asked for. */
+  const [link, setLink] = useState<{ tab?: string; count: number }>({
+    count: 0,
+  });
   const [leftId, setLeftId] = useState<string | null>(null);
   const [dropRefused, setDropRefused] = useState(false);
   const plugins = usePluginStore((state) => state.plugins);
@@ -111,10 +119,29 @@ export function PluginsSettingsSection({
     void load();
   }, [load]);
 
+  // The link that opened Settings waits for this page. One followed while
+  // the page is open is told of by the event.
+  useEffect(() => {
+    const follow = () => {
+      const target = consumePendingPluginTarget();
+      if (!target?.pluginId) return;
+      setSelectedId(target.pluginId);
+      setLink(({ count }) => ({ tab: target.pluginTab, count: count + 1 }));
+    };
+    follow();
+    window.addEventListener(OPEN_SETTINGS_EVENT, follow);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, follow);
+  }, []);
+
+  const select = (pluginId: string | null) => {
+    setSelectedId(pluginId);
+    setLink(({ count }) => ({ count }));
+  };
+
   const installPackage = async (packagePath: string) => {
     setDropRefused(false);
     const installedId = await install(packagePath);
-    if (installedId) setSelectedId(installedId);
+    if (installedId) select(installedId);
   };
 
   const installFromFile = async () => {
@@ -257,9 +284,11 @@ export function PluginsSettingsSection({
             }
             plugin={selected}
             sessionId={sessionId}
+            initialTab={link.tab}
+            tabRequest={link.count}
             onBack={() => {
               setLeftId(selected.id);
-              setSelectedId(null);
+              select(null);
             }}
           />
         </div>
@@ -298,7 +327,7 @@ export function PluginsSettingsSection({
               <PluginList
                 plugins={plugins}
                 focusedId={leftId}
-                onOpen={setSelectedId}
+                onOpen={select}
               />
             ) : null}
 

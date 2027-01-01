@@ -65,6 +65,25 @@ export interface PluginStatusPillDescriptor {
 
 export type PluginSettingValue = string | number | boolean;
 
+/** Semantic badge tones shared by dynamic options and collections. */
+export type PluginBadgeTone =
+  | "default"
+  | "success"
+  | "warning"
+  | "destructive"
+  | "info"
+  | "muted";
+
+/** How a numeric field is rendered in settings and command forms. */
+export type PluginNumberControl = "slider" | "input";
+
+/** How a numeric slider readout is formatted. */
+export type PluginNumberDisplayFormat =
+  | "number"
+  | "percent"
+  | "multiplier"
+  | "signed";
+
 /** Holds when the field `key` has one of these values. */
 export interface PluginRule {
   key: string;
@@ -84,6 +103,42 @@ interface PluginSettingFieldBase {
   visibleWhen?: PluginRule;
 }
 
+/** A select field whose choices are fixed in the manifest. */
+export type PluginStaticSelectField = PluginSettingFieldBase & {
+  type: "select";
+  default?: string;
+  /** A chat-independent command for preparing the selected option. */
+  setupCommand?: string;
+  options: { value: string; label: string }[];
+  optionsCommand?: never;
+  allowEmpty?: never;
+  emptyLabel?: never;
+  emptyStateText?: never;
+  saveCommand?: never;
+  saveArgKey?: never;
+  saveFixedArgs?: never;
+  manageCollectionId?: never;
+};
+
+/** A select field whose choices are loaded from a local plugin command. */
+export type PluginDynamicSelectField = PluginSettingFieldBase & {
+  type: "select";
+  default?: string;
+  /** Local command returning `{ options, selected? }`. */
+  optionsCommand: string;
+  options?: never;
+  setupCommand?: never;
+  allowEmpty?: boolean;
+  emptyLabel?: string;
+  emptyStateText?: string;
+  /** Local command that persists the choice outside `flock-settings.json`. */
+  saveCommand?: string;
+  saveArgKey?: string;
+  saveFixedArgs?: Record<string, PluginSettingValue>;
+  /** Local collection ID opened by an inline manage link. */
+  manageCollectionId?: string;
+};
+
 /** One field of a plugin's settings form, as its manifest describes it. */
 export type PluginSettingField =
   | (PluginSettingFieldBase & { type: "boolean"; default?: boolean })
@@ -98,14 +153,12 @@ export type PluginSettingField =
       min?: number;
       max?: number;
       step?: number;
+      control?: PluginNumberControl;
+      displayFormat?: PluginNumberDisplayFormat;
+      unit?: string;
     })
-  | (PluginSettingFieldBase & {
-      type: "select";
-      default?: string;
-      /** A chat-independent command for preparing the selected option. */
-      setupCommand?: string;
-      options: { value: string; label: string }[];
-    });
+  | PluginStaticSelectField
+  | PluginDynamicSelectField;
 
 /** One field of a command's form. A required one must be filled in. */
 export type PluginCommandField = { required?: boolean } & (
@@ -116,6 +169,13 @@ export type PluginCommandField = { required?: boolean } & (
         | { fileExtensions: string[]; multiline?: never }
       ))
 );
+
+/** Display options for a named settings group. */
+export interface PluginSettingsGroupOptions {
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  summaryLabel?: string;
+}
 
 /** A command the plugin runs on request, as its manifest declares it. */
 export interface PluginCommandDescriptor {
@@ -130,6 +190,138 @@ export interface PluginCommandDescriptor {
   advanced?: boolean;
   /** Acts on a chat the plugin is on for: always, or as the form stands. */
   requiresChatOn?: true | PluginRule;
+  /** Hidden from the standalone Tools tab when surfaced elsewhere or internal. */
+  hidden?: boolean;
+  /** Zero-argument command that displays its output inline on the row. */
+  inlineResult?: boolean;
+}
+
+/** Confirmation copy for a destructive or irreversible collection action. */
+export interface PluginConfirmDescriptor {
+  title: string;
+  description: string;
+  confirmLabel?: string;
+}
+
+/** An action attached to each item of a plugin collection. */
+export interface PluginCollectionActionDescriptor {
+  id: string;
+  label: string;
+  command: string;
+  argKey?: string;
+  fixedArgs?: Record<string, PluginSettingValue>;
+  placement?: "inline" | "menu";
+  mode?: "dialog" | "instant";
+  destructive?: boolean;
+  confirm?: PluginConfirmDescriptor;
+  requiresChat?: boolean;
+  whenFlag?: string;
+  seedTitleArg?: string;
+}
+
+/** Nested child items displayed when a collection row is expanded. */
+export interface PluginCollectionChildrenDescriptor {
+  label: string;
+  singularLabel: string;
+  emptyText?: string;
+  listCommand: string;
+  parentArg: string;
+  cursorArg?: string;
+  createCommand?: string;
+  createLabel?: string;
+  deleteCommand?: string;
+  deleteArg?: string;
+  deleteConfirm?: PluginConfirmDescriptor;
+  previewCommand?: string;
+  previewArg?: string;
+}
+
+/** A plugin-neutral browsable resource collection declared by a plugin. */
+export interface PluginCollectionDescriptor {
+  id: string;
+  label: string;
+  singularLabel: string;
+  description?: string;
+  emptyTitle?: string;
+  emptyDescription?: string;
+  itemArg: string;
+  listCommand: string;
+  createCommand?: string;
+  createLabel?: string;
+  createPromptChild?: boolean;
+  deleteCommand?: string;
+  deleteConfirm?: PluginConfirmDescriptor;
+  actions?: PluginCollectionActionDescriptor[];
+  children?: PluginCollectionChildrenDescriptor;
+}
+
+/** One option returned at runtime by an `optionsCommand`. */
+export interface PluginDynamicOption {
+  value: string;
+  label: string;
+  description?: string;
+  badge?: { label: string; tone?: PluginBadgeTone };
+  disabled?: boolean;
+}
+
+/** Parsed runtime payload returned by an `optionsCommand`. */
+export interface PluginOptionsPayload {
+  options: PluginDynamicOption[];
+  selected?: string | null;
+}
+
+/** One parent item returned at runtime by a collection's `listCommand`. */
+export interface PluginCollectionItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  meta?: string;
+  count?: number;
+  badges?: { label: string; tone?: PluginBadgeTone }[];
+  flags?: Record<string, boolean>;
+  warning?: string;
+}
+
+/** One nested child item returned at runtime by `children.listCommand`. */
+export interface PluginCollectionChild {
+  id: string;
+  title?: string;
+  tag?: { label: string; tone?: PluginBadgeTone };
+  text?: string;
+  meta?: string;
+  playable?: boolean;
+  deleteWarning?: string;
+}
+
+/** Live option binding rendered by a Host API 1.7 `sidebar.itemSection`. */
+export interface PluginItemSectionBinding {
+  label: string;
+  description?: string;
+  optionsCommand: string;
+  valueKey: string;
+  saveCommand: string;
+  saveArgKey: string;
+  fixedArgs?: Record<string, PluginSettingValue>;
+  allowEmpty?: boolean;
+  emptyLabel?: string;
+  requiresChatOn?: boolean;
+}
+
+/** Focused modal action rendered below an item-section binding. */
+export interface PluginItemSectionQuickAction {
+  command: string;
+  label: string;
+  variant?: "outline" | "ghost";
+  requiresSelection?: boolean;
+  bindArgKey?: string;
+  selectCreated?: boolean;
+  createdIdKey?: string;
+}
+
+/** Link from a sidebar item section into the plugin's Settings / Collection tab. */
+export interface PluginItemSectionManageLink {
+  label: string;
+  collectionId?: string;
 }
 
 /** One tab on a sidebar item page. */
@@ -176,6 +368,9 @@ export interface PluginSidebarItemSectionDescriptor
   extends PluginSidebarViewSection {
   id: string;
   detailCommand?: string;
+  binding?: PluginItemSectionBinding;
+  quickActions?: PluginItemSectionQuickAction[];
+  manageLink?: PluginItemSectionManageLink;
 }
 
 export interface PluginContributions {
@@ -186,6 +381,8 @@ export interface PluginContributions {
   commands: PluginCommandDescriptor[];
   sidebarViews: PluginSidebarViewDescriptor[];
   sidebarItemSections?: PluginSidebarItemSectionDescriptor[];
+  collections?: PluginCollectionDescriptor[];
+  settingsGroups?: Record<string, PluginSettingsGroupOptions>;
 }
 
 /** An installed plugin as the host reports it. */

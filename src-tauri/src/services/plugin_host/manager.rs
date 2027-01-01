@@ -30,8 +30,8 @@ use super::broker;
 use super::chat_feed::{self, ChatFeed};
 use super::context::{ContextPacks, TurnAccount};
 use super::descriptors::{
-    self, COMMAND, ITEM_COMMANDS, MAX_GROUP_CHARS, MESSAGE_ACTION, SETTINGS, SIDEBAR_ITEM_SECTION,
-    SIDEBAR_VIEW,
+    self, COLLECTION, COMMAND, ITEM_COMMANDS, MAX_GROUP_CHARS, MESSAGE_ACTION, SETTINGS,
+    SIDEBAR_ITEM_SECTION, SIDEBAR_VIEW,
 };
 use super::drafts::Drafts;
 use super::manifest::{
@@ -50,7 +50,7 @@ use crate::services::agent_host::protocol;
 pub(crate) mod decoration;
 
 /// The host API this app serves.
-const API: [ApiVersion; 7] = [
+const API: [ApiVersion; 8] = [
     ApiVersion(1, 0),
     ApiVersion(1, 1),
     ApiVersion(1, 2),
@@ -58,12 +58,13 @@ const API: [ApiVersion; 7] = [
     ApiVersion(1, 4),
     ApiVersion(1, 5),
     ApiVersion(1, 6),
+    ApiVersion(1, 7),
 ];
 /// The switch of a plugin in a chat's toolbar.
 const TOGGLE: &str = "chat.toggle";
 const STATUS_PILL: &str = "chat.status";
 /// The contribution types this app has.
-const CONTRIBUTIONS: [&str; 8] = [
+const CONTRIBUTIONS: [&str; 9] = [
     descriptors::DECORATION,
     TOGGLE,
     MESSAGE_ACTION,
@@ -72,6 +73,7 @@ const CONTRIBUTIONS: [&str; 8] = [
     COMMAND,
     SIDEBAR_VIEW,
     SIDEBAR_ITEM_SECTION,
+    COLLECTION,
 ];
 /// The contribution types whose id `command.invoke` can name.
 const INVOKED: [&str; 3] = [TOGGLE, MESSAGE_ACTION, COMMAND];
@@ -115,6 +117,7 @@ const NOT_RUNNING: &str = "It is not running, so it cannot check this setting. \
 const NO_ANSWER: &str = "It did not say within 5 seconds whether this works. Nothing was changed.";
 const NO_REASON: &str = "It refused this setting without saying why. Nothing was changed.";
 const STOPPED: &str = "It stopped while it checked this setting. Nothing was changed.";
+const COMMAND_BACKED: &str = "This setting is managed by its command";
 const ANOTHER_CHANGE: &str =
     "Another plugin change is still open. Nothing was changed. Finish it and try again.";
 const ANOTHER_SETTING: &str =
@@ -360,6 +363,10 @@ pub struct PluginContributions {
     pub sidebar_views: Vec<Value>,
     /// Tabs this plugin contributes to sidebar items.
     pub sidebar_item_sections: Vec<Value>,
+    /// The lists it lets people browse, as it declared them.
+    pub collections: Vec<Value>,
+    /// How the groups of its settings are shown, by the name of the group.
+    pub settings_groups: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -613,8 +620,10 @@ impl Plugin {
 
     /// Its commands as the app shows them: `id`, `label`, `description`, the
     /// `group` it is listed under, whether it is `advanced`, when it needs a
-    /// chat (`requiresChatOn`), and the `fields` of its form. Whatever else a
-    /// descriptor holds, and a field this app cannot show, is left out.
+    /// chat (`requiresChatOn`), whether another surface runs it (`hidden`) or
+    /// its answer is shown in place (`inlineResult`), and the `fields` of its
+    /// form. Whatever else a descriptor holds, and a field this app cannot
+    /// show, is left out.
     fn commands(&self) -> Vec<Value> {
         self.contributed(COMMAND)
             .into_iter()
@@ -631,8 +640,10 @@ impl Plugin {
                 {
                     command.insert("group".into(), group.into());
                 }
-                if written["advanced"] == true {
-                    command.insert("advanced".into(), true.into());
+                for member in ["advanced", "hidden", "inlineResult"] {
+                    if written[member] == true {
+                        command.insert(member.into(), true.into());
+                    }
                 }
                 if let Some(rule) = written.get("requiresChatOn") {
                     command.insert("requiresChatOn".into(), rule.clone());
@@ -739,6 +750,7 @@ impl Plugin {
     }
 
     /// The manifest has checked the limits and resolved each command locally.
+    /// One with a `binding` may have written no `commands`.
     fn sidebar_item_sections(&self) -> Vec<Value> {
         self.contributed(SIDEBAR_ITEM_SECTION)
             .into_iter()
@@ -746,10 +758,12 @@ impl Plugin {
                 let mut section = json!({
                     "id": written["id"],
                     "title": written["title"],
-                    "commands": written["commands"],
+                    "commands": written.get("commands").cloned().unwrap_or_else(|| json!([])),
                 });
-                if let Some(detail) = written.get("detailCommand") {
-                    section["detailCommand"] = detail.clone();
+                for member in ["detailCommand", "binding", "quickActions", "manageLink"] {
+                    if let Some(value) = written.get(member) {
+                        section[member] = value.clone();
+                    }
                 }
                 section
             })
@@ -792,13 +806,13 @@ impl Plugin {
         Some(toggles.first()?["id"].as_str()?.to_string())
     }
 
-    /// The fields of its settings.
+    /// The fields of its settings this app can show.
     fn fields(&self) -> Vec<Value> {
         self.contributed(SETTINGS)
             .into_iter()
             .filter_map(|page| page.get("fields").and_then(Value::as_array).cloned())
             .flatten()
-            .filter(|field| field["key"].is_string())
+            .filter(|field| field["key"].is_string() && shown_field(field))
             .map(|mut field| {
                 if field.get("label").is_none() {
                     field["label"] = field["key"].clone();
@@ -808,10 +822,23 @@ impl Plugin {
             .collect()
     }
 
-    /// Every setting with its value: the operator's, or else the default.
+    /// How the groups of its settings are shown.
+    fn settings_groups(&self) -> Map<String, Value> {
+        self.contributed(SETTINGS)
+            .iter()
+            .filter_map(|page| page["groupOptions"].as_object().cloned())
+            .flatten()
+            .collect()
+    }
+
+    /// Every setting with its value: the operator's, or else the default. One
+    /// a command keeps is not among them: the plugin has its value.
     fn settings_values(&self) -> Map<String, Value> {
         let mut values = Map::new();
         for field in self.fields() {
+            if descriptors::is_command_backed(&field) {
+                continue;
+            }
             let Some(key) = field["key"].as_str() else {
                 continue;
             };
@@ -854,6 +881,8 @@ impl Plugin {
                 commands: self.commands(),
                 sidebar_views: self.sidebar_views(),
                 sidebar_item_sections: self.sidebar_item_sections(),
+                collections: self.contributed(COLLECTION),
+                settings_groups: self.settings_groups(),
             },
             settings_values: self.settings_values(),
         }
@@ -977,14 +1006,29 @@ fn text_of<'a>(params: &'a Map<String, Value>, name: &str, limit: usize) -> Resu
     }
 }
 
-/// Whether a command's form can show `field`.
+/// Whether a form can show `field`.
 fn shown_field(field: &Value) -> bool {
     match field["type"].as_str() {
         Some("boolean" | "string" | "number") => true,
-        Some("select") => field["options"].as_array().is_some_and(|options| {
-            !options.is_empty() && options.iter().all(|option| option["value"].is_string())
-        }),
+        Some("select") => {
+            descriptors::has_dynamic_options(field)
+                || field["options"].as_array().is_some_and(|options| {
+                    !options.is_empty() && options.iter().all(|option| option["value"].is_string())
+                })
+        }
         _ => false,
+    }
+}
+
+/// The host API a backend is told. A decoration pack that also takes 1.6 may
+/// know that version alone: 1.7 brought such a pack nothing it is called
+/// with, so it hears what it was built for.
+fn launch_api(manifest: &Manifest) -> ApiVersion {
+    let known = ApiVersion(1, 6);
+    if decoration::contributes(manifest) && manifest.oldest_api == known {
+        known
+    } else {
+        manifest.api
     }
 }
 
@@ -1356,7 +1400,7 @@ impl PluginManager {
                         cache: None,
                         settings: None,
                         node: node.as_deref(),
-                        api: manifest.api,
+                        api: launch_api(&manifest),
                         ready: READY,
                         step,
                     };
@@ -2727,6 +2771,9 @@ impl Inner {
             .iter()
             .find(|field| field["key"] == key)
             .ok_or_else(|| PluginError::Refused(format!("{id} has no setting {key:?}")))?;
+        if descriptors::is_command_backed(field) {
+            return Err(PluginError::Refused(COMMAND_BACKED.into()));
+        }
         check_setting(field, value).map_err(PluginError::Refused)?;
         let decoration = plugin
             .manifest
@@ -3068,7 +3115,7 @@ impl Inner {
             cache: Some(&cache),
             settings: Some(settings),
             node: node.as_deref(),
-            api: manifest.api,
+            api: launch_api(manifest),
             ready: READY,
             step: self.config.step,
         };
@@ -3824,8 +3871,20 @@ lines.on('line', async (line) => {
 "#;
 
     fn paper(folder: &Path, id: &str) -> PathBuf {
+        paper_for(folder, id, ("1.0.0", 1), "^1.6", "1.6")
+    }
+
+    /// A decoration pack for the versions `host_api` of the host API. Its
+    /// backend ends when it is told another one than `told`.
+    fn paper_for(
+        folder: &Path,
+        id: &str,
+        (version, schema): (&str, u32),
+        host_api: &str,
+        told: &str,
+    ) -> PathBuf {
         let manifest = json!({
-            "id":id,"version":"1.0.0","hostApi":"^1.6","minApp":"0.6.2","dataSchema":1,
+            "id":id,"version":version,"hostApi":host_api,"minApp":"0.6.2","dataSchema":schema,
             "backend":{"kind":"node","entry":"backend/index.mjs"},
             "permissions":["decoration.render","decoration.completion"],
             "contributes":{
@@ -3872,7 +3931,8 @@ for await (const line of createInterface({input:process.stdin})) {
   console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
   if(method==='deactivate') process.exit(0);
 }
-"#;
+"#
+        .replace("'1.6'", &format!("'{told}'"));
         let card = json!({"tint":[0.93,0.07,78,0.75],"line":[0.78,0.13,70,0.9]});
         let pack=json!({"format":"DecorationPack/1","id":"blue","images":[],"curves":[],"scenes":[],
             "slots":[{"slot":"toast-card","light":card,"dark":card}],"completion":{"id":"pair","cues":["first","second"]}}).to_string();
@@ -3884,7 +3944,76 @@ for await (const line of createInterface({input:process.stdin})) {
             ("decorations/paper/cues/first.wav", &wav),
             ("decorations/paper/cues/second.wav", &wav),
         ]);
-        fixture::write(folder, &format!("{id}.flockplugin"), &bytes).0
+        let name = format!("{id}-{version}-{}.flockplugin", unique());
+        fixture::write(folder, &name, &bytes).0
+    }
+
+    #[test]
+    fn a_decoration_pack_that_takes_1_6_is_told_1_6() {
+        let app = Version::new(1, 0, 0);
+        let host = super::super::manifest::Host {
+            app: &app,
+            api: &API,
+            contributions: &CONTRIBUTIONS,
+        };
+        for (decorates, wanted, agreed, told) in [
+            (true, "^1.6", ApiVersion(1, 7), ApiVersion(1, 6)),
+            (true, "~1.6", ApiVersion(1, 6), ApiVersion(1, 6)),
+            (true, "^1.7", ApiVersion(1, 7), ApiVersion(1, 7)),
+            (false, "^1.6", ApiVersion(1, 7), ApiVersion(1, 7)),
+            (false, "^1.0", ApiVersion(1, 7), ApiVersion(1, 7)),
+            (false, "~1.5", ApiVersion(1, 5), ApiVersion(1, 5)),
+        ] {
+            let mut manifest = json!({
+                "id": "echo", "version": "1.0.0", "hostApi": wanted, "minApp": "1.0.0",
+                "dataSchema": 1, "backend": { "kind": "node", "entry": "backend/main.js" },
+            });
+            if decorates {
+                manifest["permissions"] = json!(["decoration.render"]);
+                manifest["contributes"] = json!({
+                    "decoration.pack": [{ "id": "paper", "format": "DecorationPack/1" }] });
+            }
+            let read = Manifest::read(manifest.to_string().as_bytes(), None, host).unwrap();
+            assert_eq!(
+                (read.api, launch_api(&read)),
+                (agreed, told),
+                "{decorates} {wanted}"
+            );
+        }
+    }
+
+    /// The start and the migration of an upgrade tell a pack the same version.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_decoration_pack_starts_and_migrates_on_the_version_it_was_built_for() {
+        let id = "paper-demo";
+        for (wanted, told, other) in [("^1.6", "1.6", "1.7"), ("^1.7", "1.7", "1.6")] {
+            let host = host();
+            let manager = &host.manager;
+            let pack = |release, told| paper_for(host.root.path(), id, release, wanted, told);
+            let first = pack(("1.0.0", 1), told);
+            let info = manager.install(&first, answer(true)).await.unwrap();
+            assert_eq!(info.status, PluginStatus::Enabled, "{wanted}");
+            decoration_status(manager, "active").await;
+
+            // One that waits for the other version ends in its migration.
+            let wrong = pack(("2.0.0", 2), other);
+            manager.install(&wrong, answer(true)).await.unwrap_err();
+            let info = manager.get(id).unwrap();
+            assert_eq!(info.status, PluginStatus::MigrationFailed, "{wanted}");
+            assert_eq!(info.version, "1.0.0", "{wanted}");
+
+            let next = pack(("2.0.1", 2), told);
+            let info = manager.install(&next, answer(true)).await.unwrap();
+            assert_eq!(info.status, PluginStatus::Enabled, "{wanted}");
+            assert_eq!(info.version, "2.0.1", "{wanted}");
+            decoration_status(manager, "active").await;
+
+            // And without one to migrate, in its start.
+            let wrong = pack(("2.0.2", 2), other);
+            let info = manager.install(&wrong, answer(true)).await.unwrap();
+            assert_eq!(info.status, PluginStatus::Crashed, "{wanted}");
+            manager.shutdown().await;
+        }
     }
 
     async fn decoration_status(manager: &PluginManager, status: &str) -> Value {
@@ -6647,13 +6776,15 @@ for await (const line of createInterface({input:process.stdin})) {
             contributions: &CONTRIBUTIONS,
         };
         for (wanted, agreed) in [
-            ("^1.0", ApiVersion(1, 6)),
-            ("^1.1", ApiVersion(1, 6)),
-            ("^1.2", ApiVersion(1, 6)),
-            ("^1.3", ApiVersion(1, 6)),
-            ("^1.4", ApiVersion(1, 6)),
-            ("^1.5", ApiVersion(1, 6)),
-            ("^1.6", ApiVersion(1, 6)),
+            ("^1.0", ApiVersion(1, 7)),
+            ("^1.1", ApiVersion(1, 7)),
+            ("^1.2", ApiVersion(1, 7)),
+            ("^1.3", ApiVersion(1, 7)),
+            ("^1.4", ApiVersion(1, 7)),
+            ("^1.5", ApiVersion(1, 7)),
+            ("^1.6", ApiVersion(1, 7)),
+            ("^1.7", ApiVersion(1, 7)),
+            ("~1.6", ApiVersion(1, 6)),
             ("~1.5", ApiVersion(1, 5)),
             ("~1.4", ApiVersion(1, 4)),
             ("~1.3", ApiVersion(1, 3)),
@@ -6692,7 +6823,10 @@ for await (const line of createInterface({input:process.stdin})) {
             let asked = read.oldest_api.includes(CHECKS_SINCE);
             assert_eq!(
                 asked,
-                matches!(wanted, "^1.4" | "^1.5" | "^1.6" | "~1.5" | "~1.4"),
+                matches!(
+                    wanted,
+                    "^1.4" | "^1.5" | "^1.6" | "^1.7" | "~1.6" | "~1.5" | "~1.4"
+                ),
                 "{wanted}"
             );
         }
@@ -6752,6 +6886,177 @@ for await (const line of createInterface({input:process.stdin})) {
             assert!(host.manager.inner.plugins()["echo"].checks_settings());
             host.manager.shutdown().await;
         }
+    }
+
+    /// Adds to a package what host API 1.7 brought.
+    fn workbench(manifest: &mut Value) {
+        manifest["hostApi"] = json!("^1.7");
+        let contributes = &mut manifest["contributes"];
+        for command in [
+            json!({ "id": "keep", "label": "Keep", "hidden": true, "fields": [
+                { "key": "item", "type": "string", "required": true }] }),
+            json!({ "id": "look", "label": "Look", "inlineResult": true }),
+            json!({ "id": "pick", "label": "Pick", "hidden": false, "fields": [
+                { "key": "item", "type": "select", "optionsCommand": "args" }] }),
+        ] {
+            contributes[COMMAND].as_array_mut().unwrap().push(command);
+        }
+        contributes[COLLECTION] = json!([{ "id": "items", "optional": true, "label": "Items",
+            "singularLabel": "item", "itemArg": "item", "listCommand": "args",
+            "deleteCommand": "keep" }]);
+        let page = &mut contributes[SETTINGS][0];
+        page["groupOptions"] = json!({ "Pace": { "collapsible": true } });
+        page["fields"][0]["group"] = json!("Pace");
+        page["fields"][0]["control"] = json!("slider");
+        page["fields"].as_array_mut().unwrap().push(json!({
+            "key": "kept", "type": "select", "optionsCommand": "args", "allowEmpty": true,
+            "saveCommand": "keep", "saveArgKey": "item", "manageCollectionId": "items" }));
+        contributes[SIDEBAR_ITEM_SECTION] = json!([
+            { "id": "bound", "title": "Bound", "optional": true,
+              "binding": { "label": "Item", "optionsCommand": "args", "valueKey": "item",
+                "saveCommand": "keep", "saveArgKey": "item" },
+              "quickActions": [{ "command": "keep", "label": "New" }],
+              "manageLink": { "label": "All", "collectionId": "items" } },
+            { "id": "both", "title": "Both", "commands": ["pill"], "optional": true,
+              "manageLink": { "label": "All" } },
+        ]);
+    }
+
+    fn contributions_of(host: &Host) -> Value {
+        let mut wire = serde_json::to_value(host.manager.snapshot()).unwrap();
+        wire["plugins"][0]["contributions"].take()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_1_7_brought_is_shown_as_it_was_declared() {
+        let host = hosted(workbench, &[]).await;
+        let shown = contributions_of(&host);
+        assert_eq!(
+            shown["collections"],
+            json!([{ "id": "items", "label": "Items", "singularLabel": "item",
+                "itemArg": "item", "listCommand": "args", "deleteCommand": "keep" }])
+        );
+        assert_eq!(
+            shown["settingsGroups"],
+            json!({ "Pace": { "collapsible": true } })
+        );
+        assert_eq!(shown["settings"][0]["control"], "slider");
+        assert_eq!(
+            shown["settings"][2],
+            json!({ "key": "kept", "label": "kept", "type": "select", "optionsCommand": "args",
+                "allowEmpty": true, "saveCommand": "keep", "saveArgKey": "item",
+                "manageCollectionId": "items" })
+        );
+        assert_eq!(
+            shown["sidebarItemSections"],
+            json!([
+                { "id": "bound", "title": "Bound", "commands": [],
+                  "binding": { "label": "Item", "optionsCommand": "args", "valueKey": "item",
+                    "saveCommand": "keep", "saveArgKey": "item" },
+                  "quickActions": [{ "command": "keep", "label": "New" }],
+                  "manageLink": { "label": "All", "collectionId": "items" } },
+                { "id": "both", "title": "Both", "commands": ["pill"],
+                  "manageLink": { "label": "All" } },
+            ])
+        );
+        let command = |id: &str| {
+            let commands = shown["commands"].as_array().unwrap();
+            commands.iter().find(|known| known["id"] == id).unwrap()
+        };
+        assert_eq!(command("keep")["hidden"], true);
+        assert_eq!(command("look")["inlineResult"], true);
+        for id in ["look", "pick"] {
+            assert!(command(id).get("hidden").is_none(), "{id}");
+        }
+        assert_eq!(command("pick")["fields"][0]["optionsCommand"], "args");
+        // A collection is a page of the app, and no command runs it.
+        assert!(host.manager.inner.plugins()["echo"]
+            .invoked("items")
+            .is_none());
+
+        // The value is one the command answered, so its text is not checked.
+        let pick = |item: Value| {
+            let args = json!({ "item": item }).as_object().cloned();
+            host.manager
+                .invoke_with("echo", "pick", "", None, args, None, None)
+        };
+        pick(json!("any-id")).await.unwrap();
+        for wrong in [json!("v".repeat(201)), json!(7), json!("")] {
+            let refused = pick(wrong).await.unwrap_err();
+            assert!(refused.to_string().contains("does not fit"), "{refused}");
+        }
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_older_agreement_shows_nothing_1_7_brought() {
+        let host = hosted(
+            |manifest| {
+                workbench(manifest);
+                manifest["hostApi"] = json!("~1.6");
+                let contributes = &mut manifest["contributes"];
+                // Without a command 1.6 has nothing to show in a section.
+                contributes[SIDEBAR_ITEM_SECTION]
+                    .as_array_mut()
+                    .unwrap()
+                    .remove(0);
+            },
+            &[],
+        )
+        .await;
+        let shown = contributions_of(&host);
+        assert_eq!(shown["collections"], json!([]));
+        assert_eq!(shown["settingsGroups"], json!({}));
+        // A select nobody can give options to is left out, not shown broken.
+        let keys: Vec<_> = shown["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|field| field["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["speed", "voice"]);
+        assert!(shown["settings"][0].get("control").is_none());
+        assert_eq!(
+            shown["sidebarItemSections"],
+            json!([{ "id": "both", "title": "Both", "commands": ["pill"] }])
+        );
+        for command in shown["commands"].as_array().unwrap() {
+            assert!(command.get("hidden").is_none(), "{command}");
+            assert!(command.get("inlineResult").is_none(), "{command}");
+        }
+        host.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setting_its_command_keeps_is_in_no_settings_file() {
+        let host = hosted(workbench, &[]).await;
+        let manager = &host.manager;
+        let refused = manager.set_setting("echo", "kept", json!("a")).await;
+        assert_eq!(refused, refusal(COMMAND_BACKED));
+        // Neither is it stored when the plugin does not run.
+        manager.set_enabled("echo", false).await.unwrap();
+        let refused = manager.set_setting("echo", "kept", json!("")).await;
+        assert_eq!(refused, refusal(COMMAND_BACKED));
+        manager.set_enabled("echo", true).await.unwrap();
+
+        // One beside it is stored as ever, and alone.
+        let info = manager
+            .set_setting("echo", "voice", json!("sol"))
+            .await
+            .unwrap();
+        let expected = json!({ "speed": 1, "voice": "sol" });
+        assert_eq!(Value::Object(info.settings_values), expected);
+        let file = data_of(&host).await.join(SETTINGS_FILE);
+        let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(stored, json!({ "voice": "sol" }));
+
+        // A value an older package left there reaches neither side.
+        std::fs::write(&file, r#"{"voice":"sol","kept":"old"}"#).unwrap();
+        let info = manager.restart("echo").await.unwrap();
+        assert_eq!(Value::Object(info.settings_values), expected);
+        manager.set_chat_enabled("echo", "c1", true).await.unwrap();
+        assert_eq!(seen(&host).await["hello"]["settings"], expected);
+        manager.shutdown().await;
     }
 
     /// Adds to a package what host API 1.3 brought: `run` starts and stops,

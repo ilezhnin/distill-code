@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/button";
 import { Textarea } from "@/shared/ui/textarea";
@@ -11,10 +11,12 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import { SettingsRow } from "@/shared/ui/settings-row";
+import { Slider, SliderField } from "@/shared/ui/slider";
 import { Switch } from "@/shared/ui/switch";
 import type {
   PluginCommandDescriptor,
   PluginCommandField,
+  PluginDynamicSelectField,
   PluginInfo,
   PluginSettingValue,
 } from "../api/plugins";
@@ -26,10 +28,138 @@ import {
   pluginErrorText,
   usePluginStore,
 } from "../stores/pluginStore";
+import { PluginCommandResult } from "./PluginCommandResult";
+import {
+  PluginDynamicSelect,
+  PluginDynamicSelectNotice,
+} from "./PluginDynamicSelect";
 import { usePluginCommandRun } from "./usePluginCommandRun";
+import { usePluginOptions } from "./usePluginOptions";
+
+type PluginNumberField = Extract<PluginCommandField, { type: "number" }>;
+
+/** The field when it is drawn as a slider, which needs both its ends. */
+export function sliderBounds(
+  field: PluginNumberField,
+): { min: number; max: number } | null {
+  const { control, min, max } = field;
+  return control === "slider" && min !== undefined && max !== undefined
+    ? { min, max }
+    : null;
+}
+
+/** A slider with its value beside it, or "Not set" while it has none. */
+export function PluginNumberSlider({
+  field,
+  bounds,
+  value,
+  ...props
+}: {
+  field: PluginNumberField;
+  bounds: { min: number; max: number };
+  value: PluginSettingValue | undefined;
+  disabled: boolean;
+  className?: string;
+  "aria-labelledby": string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: true;
+  onValueChange: (value: number) => void;
+  onValueCommit?: (value: number) => void;
+}) {
+  const { t, i18n } = useTranslation("plugins");
+  const number = Number(value);
+  if (value === undefined || value === "" || !Number.isFinite(number)) {
+    const { className, ...slider } = props;
+    return (
+      <div className={className ?? "flex w-52 items-center gap-3"}>
+        <Slider
+          {...slider}
+          {...bounds}
+          step={field.step}
+          value={bounds.min}
+          aria-valuetext={t("settingsForm.notSet")}
+        />
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-xs text-muted-foreground"
+        >
+          {t("settingsForm.notSet")}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <SliderField
+      {...props}
+      {...bounds}
+      step={field.step}
+      value={number}
+      displayFormat={field.displayFormat}
+      unit={field.unit}
+      locale={i18n.resolvedLanguage}
+      valueClassName="w-16 whitespace-nowrap"
+    />
+  );
+}
+
+function DynamicCommandField({
+  plugin,
+  field,
+  sessionId,
+  value,
+  disabled,
+  invalid,
+  stacked,
+  labelId,
+  onChange,
+}: {
+  plugin: PluginInfo;
+  field: PluginDynamicSelectField & { required?: boolean };
+  sessionId: string;
+  value: PluginSettingValue | undefined;
+  disabled: boolean;
+  invalid: boolean;
+  stacked: boolean;
+  labelId: string;
+  onChange: (value: PluginSettingValue) => void;
+}) {
+  const noticeId = useId();
+  const choices = usePluginOptions({
+    plugin,
+    optionsCommand: field.optionsCommand,
+    sessionId,
+  });
+  // A field that may be left out can also be emptied again.
+  const allowEmpty = field.allowEmpty === true || !field.required;
+  const chosen = typeof value === "string" ? value : undefined;
+  const picker = {
+    choices,
+    value: chosen ?? (field.required ? undefined : ""),
+    allowEmpty,
+    emptyStateText: field.emptyStateText,
+  };
+  return (
+    <div className="space-y-2">
+      <PluginDynamicSelect
+        {...picker}
+        emptyLabel={field.emptyLabel}
+        disabled={disabled}
+        invalid={invalid}
+        size={stacked ? "default" : "sm"}
+        className={stacked ? "w-full" : undefined}
+        labelId={labelId}
+        describedBy={noticeId}
+        onChange={onChange}
+      />
+      <PluginDynamicSelectNotice {...picker} id={noticeId} plugin={plugin} />
+    </div>
+  );
+}
 
 /** One field of a command's form: beside its label, or `stacked` under it. */
 export function PluginCommandFieldRow({
+  plugin,
+  sessionId = "",
   field,
   value,
   disabled,
@@ -37,6 +167,9 @@ export function PluginCommandFieldRow({
   stacked = false,
   onChange,
 }: {
+  plugin: PluginInfo;
+  /** A chat the plugin is on for, when the command runs in one. */
+  sessionId?: string;
   field: PluginCommandField;
   value: PluginSettingValue | undefined;
   disabled: boolean;
@@ -89,6 +222,21 @@ export function PluginCommandFieldRow({
             />
           );
         }
+        if (field.type === "select" && field.optionsCommand !== undefined) {
+          return (
+            <DynamicCommandField
+              plugin={plugin}
+              field={field}
+              sessionId={sessionId}
+              value={value}
+              disabled={disabled}
+              invalid={invalid}
+              stacked={stacked}
+              labelId={labelId}
+              onChange={onChange}
+            />
+          );
+        }
         if (field.type === "select") {
           return (
             <Select
@@ -105,7 +253,7 @@ export function PluginCommandFieldRow({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {field.options.map((option) => (
+                {(field.options ?? []).map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>
@@ -124,6 +272,21 @@ export function PluginCommandFieldRow({
               disabled={disabled}
               placeholder={field.placeholder}
               onChange={(event) => onChange(event.target.value)}
+            />
+          );
+        }
+        const bounds = field.type === "number" ? sliderBounds(field) : null;
+        if (field.type === "number" && bounds) {
+          return (
+            <PluginNumberSlider
+              field={field}
+              bounds={bounds}
+              value={value}
+              disabled={disabled}
+              className={stacked ? "flex w-full items-center gap-3" : undefined}
+              aria-labelledby={labelId}
+              aria-invalid={invalid ? true : undefined}
+              onValueChange={onChange}
             />
           );
         }
@@ -170,30 +333,6 @@ export function PluginCommandFieldRow({
   );
 }
 
-/** What a command answered, or that it answered nothing. */
-export function PluginCommandAnswer({
-  label,
-  text,
-}: {
-  label: string;
-  text: string | null;
-}) {
-  const { t } = useTranslation("plugins");
-  return text === null ? (
-    <p role="status" className="text-xs text-muted-foreground">
-      {t("commands.emptyResult")}
-    </p>
-  ) : (
-    <p
-      role="status"
-      aria-label={t("commands.result", { label })}
-      className="max-h-48 overflow-auto rounded-sm border bg-muted/40 p-2 text-xs whitespace-pre-wrap"
-    >
-      {text}
-    </p>
-  );
-}
-
 export function PluginCommandRow({
   plugin,
   command,
@@ -212,8 +351,13 @@ export function PluginCommandRow({
   onSucceeded?: (result: unknown) => void;
 }) {
   const { t } = useTranslation("plugins");
-  const { fields, values, change, run, problem, answer, start } =
-    usePluginCommandRun({ plugin, command, fixedArgs, seed, onSucceeded });
+  const { fields, values, change, run, problem, start } = usePluginCommandRun({
+    plugin,
+    command,
+    fixedArgs,
+    seed,
+    onSucceeded,
+  });
   const granted = usePluginStore(
     (state) =>
       Boolean(sessionId) && isPluginActiveInChat(state, plugin, sessionId),
@@ -260,6 +404,8 @@ export function PluginCommandRow({
             <PluginCommandFieldRow
               key={field.key}
               stacked
+              plugin={plugin}
+              sessionId={granted ? sessionId : ""}
               field={field}
               value={values[field.key]}
               disabled={running}
@@ -280,7 +426,9 @@ export function PluginCommandRow({
           {problem}
         </p>
       ) : null}
-      {answer ? <PluginCommandAnswer label={label} text={answer.text} /> : null}
+      {run?.state === "done" && run.outcome.ok ? (
+        <PluginCommandResult label={label} result={run.outcome.result} />
+      ) : null}
     </li>
   );
 }

@@ -179,6 +179,7 @@ import {
   SheetTrigger,
 } from "@/shared/ui/sheet";
 import { Skeleton } from "@/shared/ui/skeleton";
+import { SliderField, type SliderDisplayFormat } from "@/shared/ui/slider";
 import { Spinner } from "@/shared/ui/spinner";
 import { SplitButton } from "@/shared/ui/split-button";
 import { Switch } from "@/shared/ui/switch";
@@ -338,6 +339,8 @@ const componentPageDescriptions: Partial<Record<string, string>> = {
     "Side-panel modal surfaces for secondary workflows and mobile-friendly overlays.",
   Skeleton:
     "Loading placeholders that preserve layout while async content resolves.",
+  Slider:
+    "Tokenized native range control with live mono readout, exact keyboard stepping, and single-commit gesture semantics.",
   Toaster:
     "Toast notification host that applies shared color and surface tokens.",
   Spinner: "Inline progress indicator for loading states where space is tight.",
@@ -4897,6 +4900,133 @@ function SkeletonPage() {
   return <GenericComponentPage name="Skeleton" />;
 }
 
+const sliderFormatPresets: Record<
+  SliderDisplayFormat,
+  { min: number; max: number; step: number; initial: number; unit?: string }
+> = {
+  percent: { min: 0, max: 1, step: 0.01, initial: 0.5 },
+  multiplier: { min: 0.5, max: 2, step: 0.1, initial: 1.0 },
+  signed: { min: -12, max: 12, step: 0.5, initial: 2.5, unit: "dB" },
+  number: { min: 0, max: 100, step: 5, initial: 40, unit: "ms" },
+};
+
+const sliderFormatOptions = [
+  { label: "Percent", value: "percent" },
+  { label: "Multiplier", value: "multiplier" },
+  { label: "Signed with unit", value: "signed" },
+  { label: "Number with unit", value: "number" },
+];
+
+function SliderPage() {
+  const [displayFormat, setDisplayFormat] =
+    useState<SliderDisplayFormat>("percent");
+  const [value, setValue] = useState(sliderFormatPresets.percent.initial);
+  const [disabled, setDisabled] = useState(false);
+  const [invalid, setInvalid] = useState(false);
+
+  const preset = sliderFormatPresets[displayFormat];
+  const opacitySuffix = disabled ? " / 50%" : "";
+
+  const handleFormatChange = (next: string) => {
+    const nextFormat = next as SliderDisplayFormat;
+    setDisplayFormat(nextFormat);
+    setValue(sliderFormatPresets[nextFormat].initial);
+  };
+
+  return (
+    <>
+      <PageIntro
+        title="Slider"
+        description="Tokenized native range control for bounded perceptual values, paired with a mono tabular readout."
+      />
+      <ComponentSpec name="Slider" />
+
+      <ComponentPlayground
+        description="Drag or step with arrows, Shift+Arrow, PageUp/PageDown, Home, and End across readout formats and states."
+        preview={
+          <div className="flex min-w-64 items-center justify-center">
+            <SliderField
+              aria-label="Sample level"
+              min={preset.min}
+              max={preset.max}
+              step={preset.step}
+              value={value}
+              displayFormat={displayFormat}
+              unit={preset.unit}
+              disabled={disabled}
+              aria-invalid={invalid || undefined}
+              onValueChange={setValue}
+            />
+          </div>
+        }
+        controls={[
+          {
+            id: "slider-display-format",
+            label: "Display format",
+            type: "select",
+            value: displayFormat,
+            options: sliderFormatOptions,
+            onChange: handleFormatChange,
+          },
+          {
+            id: "slider-disabled",
+            label: "Disabled",
+            type: "switch",
+            checked: disabled,
+            onChange: setDisabled,
+          },
+          {
+            id: "slider-invalid",
+            label: "Invalid",
+            type: "switch",
+            checked: invalid,
+            onChange: setInvalid,
+          },
+        ]}
+        details={
+          <ComponentTokenDetails
+            colorRows={[
+              {
+                anatomy: "Track fill",
+                state: disabled ? "Disabled" : "Default",
+                background: `--primary${opacitySuffix}`,
+              },
+              {
+                anatomy: "Track rail",
+                state: disabled ? "Disabled" : "Default",
+                background: `--muted${opacitySuffix}`,
+              },
+              {
+                anatomy: "Thumb",
+                state: disabled ? "Disabled" : "Default",
+                background: `--background${opacitySuffix}`,
+                border: `--input${opacitySuffix}`,
+              },
+              {
+                anatomy: "Focus ring",
+                state: invalid ? "Invalid" : "Focus visible",
+                border: invalid ? "--destructive / 40%" : "--ring",
+              },
+              {
+                anatomy: "Readout",
+                state: disabled ? "Disabled" : "Default",
+                textIcon: `--foreground${opacitySuffix}`,
+              },
+            ]}
+            textRows={[
+              {
+                anatomy: "Readout",
+                size: "text-xs",
+                weight: "font-normal",
+              },
+            ]}
+          />
+        }
+      />
+    </>
+  );
+}
+
 function ToasterPage() {
   return <GenericComponentPage name="Toaster" />;
 }
@@ -5786,6 +5916,8 @@ function renderSection(section: DesignSystemSection) {
       return <SheetPage />;
     case "component-skeleton":
       return <SkeletonPage />;
+    case "component-slider":
+      return <SliderPage />;
     case "component-toaster":
       return <ToasterPage />;
     case "component-spinner":

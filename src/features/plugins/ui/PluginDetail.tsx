@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import {
@@ -12,9 +13,10 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { PageHeader } from "@/shared/ui/page-shell";
+import { Spinner } from "@/shared/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import type { PluginInfo } from "../api/plugins";
-import { pluginActions } from "../lib/pluginRules";
+import { visibleStandaloneCommands } from "../lib/pluginRules";
 import { isSwitchedOn, PLUGIN_TROUBLES } from "../lib/pluginStatus";
 import {
   needsRuntime,
@@ -23,28 +25,63 @@ import {
   type PluginOperation,
 } from "../stores/pluginStore";
 import { PluginActionsTab } from "./PluginActionsTab";
+import { PluginCollectionView } from "./PluginCollectionView";
 import { PluginFailureAlert, PluginSwitch } from "./PluginControls";
 import { PluginIconTile } from "./PluginIconTile";
 import { PluginInfoTab } from "./PluginInfoTab";
 import { PluginSettingsForm } from "./PluginSettingsForm";
 
-/** What is said while an operation chosen from the menu goes on. */
+/** What is said while an operation on the whole plugin goes on. */
 const PROGRESS_KEYS: Partial<Record<PluginOperation, string>> = {
+  enable: "card.enabling",
+  disable: "card.disabling",
   runtime: "setup.runtimeProgress",
   restart: "card.restarting",
   rollback: "card.rollingBack",
   uninstall: "card.uninstalling",
 };
 
+/** A collection's id is the plugin's to choose. It may be "settings" as well. */
+const collectionTab = (id: string) => `collection:${id}`;
+
+/** Whether the plugin runs, in words beside its name and not by color alone. */
+function PluginStatusBadge({ plugin }: { plugin: PluginInfo }) {
+  const { t } = useTranslation("plugins");
+  const trouble = PLUGIN_TROUBLES[plugin.status];
+  if (trouble) {
+    return <Badge variant="destructive">{t(trouble.labelKey)}</Badge>;
+  }
+  return plugin.status === "enabled" ? (
+    <Badge variant="secondary">
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+      {t("status.enabled")}
+    </Badge>
+  ) : (
+    <Badge variant="outline" className="text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className="size-1.5 rounded-full border border-current"
+      />
+      {t("status.disabled")}
+    </Badge>
+  );
+}
+
 /** One installed plugin: its switch, its rare actions, and all it offers. */
 export function PluginDetail({
   plugin,
   sessionId,
+  initialTab,
+  tabRequest = 0,
   onBack,
 }: {
   plugin: PluginInfo;
   /** The chat that is open, which a command run from here is run in. */
   sessionId: string | null;
+  /** The tab a link asked for: a collection's id, or the name of a tab. */
+  initialTab?: string;
+  /** Counts such links, so that the same one can be followed again. */
+  tabRequest?: number;
   onBack: () => void;
 }) {
   const { t } = useTranslation("plugins");
@@ -52,7 +89,13 @@ export function PluginDetail({
   const [confirming, setConfirming] = useState<"rollback" | "uninstall" | null>(
     null,
   );
-  const [chosenTab, setChosenTab] = useState<string | null>(null);
+  const collections = plugin.contributions.collections ?? [];
+  const tabNamed = (name: string | undefined) =>
+    name && collections.some(({ id }) => id === name)
+      ? collectionTab(name)
+      : (name ?? null);
+  const wantedTab = tabNamed(initialTab);
+  const [chosenTab, setChosenTab] = useState(wantedTab);
   const operation = usePluginStore((state) => state.pending[plugin.id]);
   const rollback = usePluginStore((state) => state.rollback);
   const restart = usePluginStore((state) => state.restart);
@@ -74,13 +117,31 @@ export function PluginDetail({
     tabs.push({
       id: "settings",
       label: t("detail.settings"),
-      content: <PluginSettingsForm plugin={plugin} />,
+      content: (
+        <PluginSettingsForm
+          plugin={plugin}
+          onOpenTab={(id) => setChosenTab(tabNamed(id))}
+        />
+      ),
     });
   }
-  if (pluginActions(plugin.contributions).length > 0) {
+  for (const collection of collections) {
+    tabs.push({
+      id: collectionTab(collection.id),
+      label: collection.label,
+      content: (
+        <PluginCollectionView
+          plugin={plugin}
+          collection={collection}
+          sessionId={sessionId}
+        />
+      ),
+    });
+  }
+  if (visibleStandaloneCommands(plugin.contributions).length > 0) {
     tabs.push({
       id: "actions",
-      label: t("detail.actions"),
+      label: t("detail.tools"),
       content: <PluginActionsTab plugin={plugin} sessionId={sessionId} />,
     });
   }
@@ -93,6 +154,12 @@ export function PluginDetail({
 
   // The row that opened this is gone, and the focus with it.
   useEffect(() => back.current?.focus(), []);
+
+  // A link can arrive while this page is open on another tab.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a repeated link counts as a new one
+  useEffect(() => {
+    if (wantedTab) setChosenTab(wantedTab);
+  }, [wantedTab, tabRequest]);
 
   return (
     <div data-slot="plugin-detail" className="space-y-6">
@@ -111,17 +178,28 @@ export function PluginDetail({
       </div>
       <PageHeader
         variant="detail"
+        titleElement="div"
         title={
-          <span className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <PluginIconTile plugin={plugin} />
-            <span className="truncate">{name}</span>
-          </span>
+            <h1 className="min-w-0 truncate font-display text-lg font-semibold tracking-tight">
+              {name}
+            </h1>
+            <PluginStatusBadge plugin={plugin} />
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              {t("detail.version", { version: plugin.version })}
+            </span>
+          </div>
         }
         description={plugin.description}
         actions={
           <div className="flex items-center gap-3">
             {progressKey ? (
-              <span role="status" className="text-xs text-muted-foreground">
+              <span
+                role="status"
+                className="flex items-center gap-2 text-xs text-muted-foreground"
+              >
+                <Spinner decorative className="size-3.5" />
                 {t(progressKey)}
               </span>
             ) : null}
@@ -204,9 +282,12 @@ export function PluginDetail({
         tab.content
       ) : (
         <Tabs value={tab.id} onValueChange={setChosenTab} className="gap-6">
-          <TabsList>
+          <TabsList
+            variant="weight"
+            className="max-w-full flex-wrap justify-start gap-y-2"
+          >
             {tabs.map(({ id, label }) => (
-              <TabsTrigger key={id} value={id}>
+              <TabsTrigger key={id} variant="weight" value={id}>
                 {label}
               </TabsTrigger>
             ))}
