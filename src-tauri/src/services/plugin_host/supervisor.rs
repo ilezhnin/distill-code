@@ -76,8 +76,18 @@ const ENVIRONMENT: [&str; 21] = [
     "COMPUTERNAME",
 ];
 
+/// Privacy opt-outs always exported to every plugin backend (and its child
+/// processes, such as Python or Node workers) so third-party libraries cannot
+/// phone home after a clean install or plugin reinstall.
+const PRIVACY_ENVIRONMENT: [(&str, &str); 3] = [
+    ("DO_NOT_TRACK", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("HF_HUB_DISABLE_TELEMETRY", "1"),
+];
+
 /// The environment of a backend, picked from `inherited`. `PATH` is not
-/// inherited: it names the Windows folders only.
+/// inherited: it names the Windows folders only. Fixed telemetry opt-outs are
+/// always appended so plugins never inherit opt-in tracking settings.
 pub fn environment(
     inherited: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
@@ -100,6 +110,9 @@ pub fn environment(
         path.push(";");
         path.push(&root);
         environment.push(("PATH".into(), path));
+    }
+    for (name, value) in PRIVACY_ENVIRONMENT {
+        environment.push((name.into(), value.into()));
     }
     environment
 }
@@ -959,6 +972,7 @@ mod tests {
             ("OPENAI_API_KEY", "secret"),
             ("GITHUB_TOKEN", "secret"),
             ("NODE_OPTIONS", "--require evil.js"),
+            ("DO_NOT_TRACK", "0"),
         ]
         .map(|(name, value)| (OsString::from(name), OsString::from(value)));
         let passed: Vec<(String, String)> = environment(inherited)
@@ -970,6 +984,9 @@ mod tests {
             ("systemdrive", "C:"),
             ("TEMP", "C:\\Temp"),
             ("PATH", "C:\\Windows\\System32;C:\\Windows"),
+            ("DO_NOT_TRACK", "1"),
+            ("OTEL_SDK_DISABLED", "true"),
+            ("HF_HUB_DISABLE_TELEMETRY", "1"),
         ]
         .map(|(name, value)| (name.to_string(), value.to_string()));
         assert_eq!(passed, expected);
@@ -1284,10 +1301,21 @@ lines.on('line', (line) => {
             .map(|name| name.as_str().unwrap())
             .collect();
         assert!(!names.is_empty());
+        for (privacy_name, _) in PRIVACY_ENVIRONMENT {
+            assert!(
+                names
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(privacy_name)),
+                "{privacy_name} was not passed"
+            );
+        }
         for name in names {
             let allowed = ENVIRONMENT
                 .iter()
-                .any(|allowed| allowed.eq_ignore_ascii_case(name));
+                .any(|allowed| allowed.eq_ignore_ascii_case(name))
+                || PRIVACY_ENVIRONMENT
+                    .iter()
+                    .any(|(allowed, _)| allowed.eq_ignore_ascii_case(name));
             assert!(
                 allowed || name.eq_ignore_ascii_case("PATH"),
                 "{name} was passed"

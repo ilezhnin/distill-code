@@ -273,8 +273,33 @@ pub(crate) const CLAUDE_TELEMETRY_OFF: &[(&str, &str)] = &[
     ("DISABLE_FEEDBACK_COMMAND", "1"),
     ("DISABLE_BUG_COMMAND", "1"),
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
     ("DO_NOT_TRACK", "1"),
 ];
+
+/// Every provider telemetry opt-out table combined. Used by Doctor and Agent
+/// Setup (`provider_setup_env`) so first-run probes, CLI installs, sign-in,
+/// and sign-out commands start with telemetry disabled even on a clean PC.
+pub(crate) const ALL_PROVIDER_TELEMETRY_OFF: &[&[(&str, &str)]] = &[
+    CLAUDE_TELEMETRY_OFF,
+    CODEX_TELEMETRY_OFF,
+    GROK_TELEMETRY_OFF,
+    KIMI_TELEMETRY_OFF,
+    ZAI_TELEMETRY_OFF,
+    ANTIGRAVITY_TELEMETRY_OFF,
+    COPILOT_TELEMETRY_OFF,
+    AMP_TELEMETRY_OFF,
+];
+
+/// Overlay every provider's telemetry and background-traffic opt-outs onto a
+/// process environment snapshot, replacing any inherited opt-in values.
+pub(crate) fn apply_all_provider_privacy_env(vars: &mut Vec<(String, String)>) {
+    for table in ALL_PROVIDER_TELEMETRY_OFF {
+        for &(key, value) in *table {
+            crate::services::env_key::upsert_vec(vars, key, value.to_string());
+        }
+    }
+}
 
 /// claude-agent-acp 0.104.1+ compacts a session on its own once it has sat idle
 /// for most of the hour its prompt cache lives, so the next prompt writes a
@@ -305,6 +330,7 @@ const CLAUDE_BRIDGE_ENV: &[(&str, &str)] = &[
     ("DISABLE_FEEDBACK_COMMAND", "1"),
     ("DISABLE_BUG_COMMAND", "1"),
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
     ("DO_NOT_TRACK", "1"),
 ];
 
@@ -1436,6 +1462,10 @@ mod tests {
                 spec.env.contains(&("DO_NOT_TRACK", "1")),
                 "{id} must set DO_NOT_TRACK=1"
             );
+            assert!(
+                spec.env.contains(&("OTEL_SDK_DISABLED", "true")),
+                "{id} must set OTEL_SDK_DISABLED=true"
+            );
             for entry in expected {
                 assert!(
                     spec.env.contains(entry),
@@ -1452,6 +1482,48 @@ mod tests {
             .contains(&("CODEX_ACP_PROMPT_SUGGESTIONS", "false")));
         assert!(CODEX_APP_SERVER_PRIVACY_ARGS.contains(&"analytics.enabled=false"));
         assert!(CODEX_APP_SERVER_PRIVACY_ARGS.contains(&"features.remote_plugin=false"));
+    }
+
+    #[test]
+    fn all_provider_telemetry_off_merges_without_conflicts_and_overrides_opt_in() {
+        let mut seen: std::collections::BTreeMap<String, &str> = std::collections::BTreeMap::new();
+        for table in ALL_PROVIDER_TELEMETRY_OFF {
+            for &(key, value) in *table {
+                let normalized = key.to_ascii_lowercase();
+                if let Some(prev) = seen.insert(normalized, value) {
+                    assert_eq!(
+                        prev, value,
+                        "conflicting telemetry opt-out value for {key}: {prev} vs {value}"
+                    );
+                }
+            }
+        }
+        let mut env = vec![
+            ("DISABLE_TELEMETRY".to_string(), "0".to_string()),
+            (
+                "ANTIGRAVITY_DISABLE_TELEMETRY".to_string(),
+                "false".to_string(),
+            ),
+            ("GROK_TELEMETRY_ENABLED".to_string(), "1".to_string()),
+            ("OTEL_SDK_DISABLED".to_string(), "false".to_string()),
+            ("DO_NOT_TRACK".to_string(), "0".to_string()),
+        ];
+        #[cfg(windows)]
+        env.push((
+            "antigravity_disable_telemetry".to_string(),
+            "false".to_string(),
+        ));
+        apply_all_provider_privacy_env(&mut env);
+        for table in ALL_PROVIDER_TELEMETRY_OFF {
+            for &(key, value) in *table {
+                let matches: Vec<&str> = env
+                    .iter()
+                    .filter(|(k, _)| crate::services::env_key::matches(k, key))
+                    .map(|(_, v)| v.as_str())
+                    .collect();
+                assert_eq!(matches, vec![value], "unexpected env entries for {key}");
+            }
+        }
     }
 
     #[test]

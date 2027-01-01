@@ -190,13 +190,20 @@ pub async fn provider_env<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> HashM
 }
 
 /// Provider checks and installation share the execution environment, with
-/// npm directed at Flock's private prefix for both discovery and repair.
+/// npm directed at Flock's private prefix and every provider's telemetry
+/// opt-outs active so clean installs, doctor probes, CLI installs, and login
+/// commands never phone home before the first chat.
 pub async fn provider_setup_env<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Vec<(String, String)> {
     let mut vars = provider_env(app).await.into_iter().collect();
-    apply_managed_npm_env(&mut vars, &managed_npm_env(app));
+    apply_provider_setup_env(&mut vars, &managed_npm_env(app));
     vars
+}
+
+fn apply_provider_setup_env(vars: &mut Vec<(String, String)>, npm_overrides: &[(String, String)]) {
+    apply_managed_npm_env(vars, npm_overrides);
+    crate::services::agent_host::harness::apply_all_provider_privacy_env(vars);
 }
 
 fn managed_prepend_dirs_from_parts(
@@ -233,17 +240,34 @@ pub fn managed_npm_env<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<(Str
         .unwrap_or_default()
 }
 
+/// npm configuration flags that suppress background update-notifier lookups,
+/// funding prompts, audit uploads, and tracking across both pinned `npm ci`
+/// bridge installs and private-prefix `npm install -g` flows.
+const NPM_PRIVACY_ENV: &[(&str, &str)] = &[
+    ("NPM_CONFIG_UPDATE_NOTIFIER", "false"),
+    ("npm_config_update_notifier", "false"),
+    ("NPM_CONFIG_FUND", "false"),
+    ("npm_config_fund", "false"),
+    ("NPM_CONFIG_AUDIT", "false"),
+    ("npm_config_audit", "false"),
+    ("DO_NOT_TRACK", "1"),
+];
+
 pub fn managed_npm_env_at(prefix: &Path) -> Vec<(String, String)> {
     let prefix_value = prefix.to_string_lossy().into_owned();
     let cache_value = prefix.join("cache").to_string_lossy().into_owned();
     let corepack_value = prefix.join("corepack").to_string_lossy().into_owned();
-    vec![
+    let mut vars = vec![
         ("NPM_CONFIG_PREFIX".to_string(), prefix_value.clone()),
         ("npm_config_prefix".to_string(), prefix_value),
         ("NPM_CONFIG_CACHE".to_string(), cache_value.clone()),
         ("npm_config_cache".to_string(), cache_value),
         ("COREPACK_HOME".to_string(), corepack_value),
-    ]
+    ];
+    for &(key, value) in NPM_PRIVACY_ENV {
+        vars.push((key.to_string(), value.to_string()));
+    }
+    vars
 }
 
 /// Overlay the managed npm env onto an environment snapshot, replacing any
@@ -1693,6 +1717,9 @@ async fn run_pinned_npm_install(
     let cache = packages_root.join("npm-prefix").join("cache");
     command.env("NPM_CONFIG_CACHE", &cache);
     command.env("npm_config_cache", &cache);
+    for &(key, value) in NPM_PRIVACY_ENV {
+        command.env(key, value);
+    }
     // Clear any inherited npm target selectors so a stray `npm_config_os` /
     // `_cpu` / `_libc` (both spellings) cannot steer npm to materialize a
     // different platform's native package than this host runs — the verifier
@@ -2111,6 +2138,45 @@ mod tests {
                 .map(|(_, value)| value.as_str()),
             Some("C:\\Flock Data\\npm-prefix")
         );
+    }
+
+    #[test]
+    fn provider_setup_env_disables_npm_chatter_and_all_provider_telemetry() {
+        let mut vars = vec![
+            ("NPM_CONFIG_UPDATE_NOTIFIER".to_string(), "true".to_string()),
+            ("DISABLE_TELEMETRY".to_string(), "0".to_string()),
+            (
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".to_string(),
+                "0".to_string(),
+            ),
+            (
+                "ANTIGRAVITY_DISABLE_TELEMETRY".to_string(),
+                "false".to_string(),
+            ),
+        ];
+
+        apply_provider_setup_env(&mut vars, &managed_npm_env_at(Path::new("/flock/npm")));
+
+        for &(key, value) in NPM_PRIVACY_ENV {
+            assert_eq!(
+                vars.iter()
+                    .find(|(k, _)| env_key::matches(k, key))
+                    .map(|(_, v)| v.as_str()),
+                Some(value),
+                "missing npm privacy var {key}"
+            );
+        }
+        for table in crate::services::agent_host::harness::ALL_PROVIDER_TELEMETRY_OFF {
+            for &(key, value) in *table {
+                assert_eq!(
+                    vars.iter()
+                        .find(|(k, _)| env_key::matches(k, key))
+                        .map(|(_, v)| v.as_str()),
+                    Some(value),
+                    "missing provider privacy var {key}"
+                );
+            }
+        }
     }
 
     #[test]
