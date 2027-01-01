@@ -23,9 +23,10 @@ pub fn scoped_env(
         env_key::upsert_vec(&mut env, name, home.join(folder).to_string_lossy().into());
     }
     env_key::upsert_vec(&mut env, "DISTILL_ZAI_API_KEY", key);
-    env_key::upsert_vec(&mut env, "OPENCODE_DISABLE_AUTOUPDATE", "true".into());
+    for &(name, value) in super::agent_host::harness::ZAI_TELEMETRY_OFF {
+        env_key::upsert_vec(&mut env, name, value.into());
+    }
     env_key::upsert_vec(&mut env, "OPENCODE_DISABLE_PROJECT_CONFIG", "true".into());
-    env_key::upsert_vec(&mut env, "OPENCODE_DISABLE_CLAUDE_CODE", "true".into());
     env_key::upsert_vec(
         &mut env,
         "OPENCODE_CONFIG_CONTENT",
@@ -36,6 +37,9 @@ pub fn scoped_env(
             "small_model": "zai-coding-plan/glm-5.3-flash",
             "share": "disabled",
             "autoupdate": false,
+            "experimental": {
+                "openTelemetry": false
+            },
             "provider": {
                 "zai-coding-plan": {
                     "options": {
@@ -99,5 +103,13 @@ mod tests {
         );
         assert_eq!(env["XDG_DATA_HOME"], home.join("data").to_string_lossy());
         assert_eq!(env["OPENCODE_DISABLE_PROJECT_CONFIG"], "true");
+        assert_eq!(config["experimental"]["openTelemetry"], false);
+        for &(name, value) in crate::services::agent_host::harness::ZAI_TELEMETRY_OFF {
+            assert_eq!(
+                env.get(name).map(String::as_str),
+                Some(value),
+                "missing Z.ai privacy env {name}"
+            );
+        }
     }
 }

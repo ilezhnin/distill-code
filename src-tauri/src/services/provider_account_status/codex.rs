@@ -97,13 +97,16 @@ async fn with_client(
 }
 
 /// The native Codex CLI of `account`, in its own home with its own
-/// environment and nothing else.
+/// environment and privacy opt-outs, and nothing else.
 async fn account_command(app: &AppHandle, account: &ProviderAccount) -> Result<Command, String> {
     let base = managed_acp_tools::provider_env(app).await;
-    let env: HashMap<String, String> =
+    let mut env: HashMap<String, String> =
         provider_accounts::scoped_env(app, account, base.into_iter().collect())?
             .into_iter()
             .collect();
+    for &(key, value) in crate::services::agent_host::harness::CODEX_TELEMETRY_OFF {
+        env.insert(key.into(), value.into());
+    }
     let binary = managed_acp_tools::native_cli_path(app, "codex-acp")
         .ok_or_else(|| "Install the Codex provider to read account status".to_string())?;
     let mut command = Command::new(binary);
@@ -121,6 +124,7 @@ pub(super) async fn read_usage_command(
 ) -> Result<(Value, Value), String> {
     command
         .arg("app-server")
+        .args(crate::services::agent_host::harness::CODEX_APP_SERVER_PRIVACY_ARGS)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -483,6 +487,7 @@ pub(crate) async fn refresh_grant(
     let mut command = account_command(app, account).await?;
     command
         .arg("app-server")
+        .args(crate::services::agent_host::harness::CODEX_APP_SERVER_PRIVACY_ARGS)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -515,7 +515,7 @@ pub(crate) async fn managed_usage(
             .env("KIMI_CODE_HOME", root)
             .env("NO_COLOR", "1")
             .env("FORCE_COLOR", "0")
-            .env("KIMI_DISABLE_TELEMETRY", "1")
+            .envs(harness::KIMI_TELEMETRY_OFF.iter().copied())
             .env("KIMI_DISABLE_CRON", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

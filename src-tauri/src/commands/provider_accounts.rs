@@ -296,6 +296,17 @@ fn command(cli: &CliCommand, args: &[&str], env: &[(String, String)]) -> tokio::
     command
 }
 
+fn apply_provider_privacy_env(provider_id: &str, env: &mut Vec<(String, String)>) {
+    let flags = match provider_id {
+        "claude-acp" => crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF,
+        "codex-acp" => crate::services::agent_host::harness::CODEX_TELEMETRY_OFF,
+        _ => return,
+    };
+    for &(key, value) in flags {
+        env_key::upsert_vec(env, key, value.into());
+    }
+}
+
 fn status_args(provider: &str) -> &'static [&'static str] {
     if provider == "codex-acp" {
         &["login", "status"]
@@ -306,7 +317,27 @@ fn status_args(provider: &str) -> &'static [&'static str] {
 
 fn login_args(provider: &str) -> &'static [&'static str] {
     if provider == "codex-acp" {
-        &["app-server"]
+        &[
+            "app-server",
+            "-c",
+            "check_for_update_on_startup=false",
+            "-c",
+            "analytics.enabled=false",
+            "-c",
+            "feedback.enabled=false",
+            "-c",
+            "otel.exporter=\"none\"",
+            "-c",
+            "otel.trace_exporter=\"none\"",
+            "-c",
+            "otel.metrics_exporter=\"none\"",
+            "-c",
+            "features.plugins=false",
+            "-c",
+            "features.remote_plugin=false",
+            "-c",
+            "features.apps=false",
+        ]
     } else {
         &["auth", "login", "--claudeai"]
     }
@@ -401,7 +432,7 @@ pub async fn sign_out_provider_account(app: AppHandle, account_id: String) -> Re
     let cli_env = if account.auth_method == AuthMethod::ApiKey {
         None
     } else {
-        let env = provider_accounts::scoped_env(
+        let mut env = provider_accounts::scoped_env(
             &app,
             &account,
             managed_acp_tools::provider_env(&app)
@@ -409,6 +440,7 @@ pub async fn sign_out_provider_account(app: AppHandle, account_id: String) -> Re
                 .into_iter()
                 .collect(),
         )?;
+        apply_provider_privacy_env(&account.provider_id, &mut env);
         Some((resolve_cli(&app, &account)?, env))
     };
     let _guard = provider_accounts::begin_account_change(&account_id)?;
@@ -484,11 +516,7 @@ pub async fn probe_account_auth(
             .into_iter()
             .collect(),
     )?;
-    if account.provider_id == "claude-acp" {
-        for &(key, value) in crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF {
-            env_key::upsert_vec(&mut env, key, value.into());
-        }
-    }
+    apply_provider_privacy_env(&account.provider_id, &mut env);
     let cli = resolve_cli(app, account)?;
     probe(&cli, account, &env).await
 }
@@ -533,7 +561,7 @@ pub async fn authenticate_provider_account(
     };
     let _ = app.emit("provider-account-auth-state", &running);
     let prepare = async {
-        let env = provider_accounts::scoped_env(
+        let mut env = provider_accounts::scoped_env(
             &app,
             &account,
             managed_acp_tools::provider_env(&app)
@@ -541,6 +569,7 @@ pub async fn authenticate_provider_account(
                 .into_iter()
                 .collect(),
         )?;
+        apply_provider_privacy_env(&account.provider_id, &mut env);
         let cli = resolve_cli(&app, &account)?;
         if !force.unwrap_or(false) && probe(&cli, &account, &env).await.unwrap_or(false) {
             return Ok(None);
@@ -660,6 +689,31 @@ mod tests {
         for provider in ["codex-acp", "claude-acp"] {
             assert!(!login_args(provider).contains(&"logout"));
             assert!(!login_args(provider).contains(&"--with-api-key"));
+        }
+        let codex_args = login_args("codex-acp");
+        assert_eq!(codex_args[0], "app-server");
+        assert_eq!(
+            &codex_args[1..],
+            crate::services::agent_host::harness::CODEX_APP_SERVER_PRIVACY_ARGS
+        );
+        for (provider, expected) in [
+            (
+                "claude-acp",
+                crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF,
+            ),
+            (
+                "codex-acp",
+                crate::services::agent_host::harness::CODEX_TELEMETRY_OFF,
+            ),
+        ] {
+            let mut env = Vec::new();
+            apply_provider_privacy_env(provider, &mut env);
+            for &(key, value) in expected {
+                assert!(
+                    env.iter().any(|(k, v)| k == key && v == value),
+                    "{provider} missing privacy env {key}={value}"
+                );
+            }
         }
     }
 

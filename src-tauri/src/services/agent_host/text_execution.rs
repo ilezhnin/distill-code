@@ -242,14 +242,27 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
             let mut config = policies["codex"]["config"].clone();
             config["model_instructions_file"] = json!("/tmp/repository-instructions.md");
             config["cli_auth_credentials_store"] = json!("file");
+            config["analytics"] = json!({"enabled": false});
+            config["feedback"] = json!({"enabled": false});
+            config["otel"] = json!({
+                "exporter": "none",
+                "trace_exporter": "none",
+                "metrics_exporter": "none"
+            });
             env.push(("CODEX_CONFIG".into(), config.to_string()));
             env.push(("CODEX_HOME".into(), "/tmp/provider".into()));
+            for &(key, value) in super::harness::CODEX_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
             env.push((
                 "DISTILL_BENCH_MODEL_CATALOG_POLICY".into(),
                 policies["codex"]["modelCatalog"].to_string(),
             ));
         }
         NativeProvider::Grok => {
+            for &(key, value) in super::harness::GROK_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
             env.push(("GROK_HOME".into(), "/home/candidate/.grok".into()));
             env.push(("GROK_AUTH_PATH".into(), "/tmp/provider/auth.json".into()));
             env.push((
@@ -261,20 +274,30 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
             ));
         }
         NativeProvider::Kimi => {
+            for &(key, value) in super::harness::KIMI_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
             env.push(("KIMI_CODE_HOME".into(), "/home/candidate/.kimi-code".into()));
         }
         NativeProvider::Antigravity => {
             env.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()));
-            env.push(("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "1".into()));
+            for &(key, value) in super::harness::ANTIGRAVITY_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
             env.push((
                 "DISTILL_BENCH_ANTIGRAVITY_ADAPTER".into(),
                 execution::ANTIGRAVITY_ADAPTER.into(),
             ));
         }
-        NativeProvider::Zai => env.extend(super::zai::sandbox_env(
-            &provider.policy_config().expect("Z.ai configuration"),
-            adapter(provider).expect("Z.ai policy plugin"),
-        )),
+        NativeProvider::Zai => {
+            for &(key, value) in super::harness::ZAI_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
+            env.extend(super::zai::sandbox_env(
+                &provider.policy_config().expect("Z.ai configuration"),
+                adapter(provider).expect("Z.ai policy plugin"),
+            ));
+        }
     }
     env
 }

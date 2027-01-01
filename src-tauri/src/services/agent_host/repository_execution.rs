@@ -103,12 +103,22 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
             config["cli_auth_credentials_store"] = json!("file");
             config["approval_policy"] = json!("never");
             config["sandbox_mode"] = json!("danger-full-access");
+            config["analytics"] = json!({"enabled": false});
+            config["feedback"] = json!({"enabled": false});
+            config["otel"] = json!({
+                "exporter": "none",
+                "trace_exporter": "none",
+                "metrics_exporter": "none"
+            });
             env.push(("CODEX_CONFIG".into(), config.to_string()));
             env.push(("CODEX_HOME".into(), "/tmp/provider".into()));
             env.push(("INITIAL_AGENT_MODE".into(), "agent-full-access".into()));
             // codex-acp 2.5.0 otherwise asks the model for the next prompt
             // after the turn, outside its usage.
             env.push(("CODEX_ACP_PROMPT_SUGGESTIONS".into(), "false".into()));
+            for &(key, value) in super::harness::CODEX_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
         }
         NativeProvider::Grok => {
             for (key, value) in native_policies()["grok"]["env"]
@@ -116,6 +126,9 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
                 .expect("Grok env")
             {
                 env.push((key.clone(), value.as_str().expect("env string").into()));
+            }
+            for &(key, value) in super::harness::GROK_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
             }
             env.push(("GROK_HOME".into(), "/home/candidate/.grok".into()));
             env.push(("GROK_AUTH_PATH".into(), "/tmp/provider/auth.json".into()));
@@ -129,20 +142,25 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
         }
         NativeProvider::Kimi => {
             env.push(("KIMI_CODE_HOME".into(), "/home/candidate/.kimi-code".into()));
-            env.push(("KIMI_CODE_NO_AUTO_UPDATE".into(), "1".into()));
+            for &(key, value) in super::harness::KIMI_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
         }
         NativeProvider::Antigravity => {
-            env.extend([
-                ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()),
-                ("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "1".into()),
-                (
-                    "DISTILL_BENCH_ANTIGRAVITY_ADAPTER".into(),
-                    ANTIGRAVITY.into(),
-                ),
-            ]);
+            env.push(("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()));
+            for &(key, value) in super::harness::ANTIGRAVITY_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
+            env.push((
+                "DISTILL_BENCH_ANTIGRAVITY_ADAPTER".into(),
+                ANTIGRAVITY.into(),
+            ));
         }
         NativeProvider::Zai => {
             env.extend(provider.policy_env());
+            for &(key, value) in super::harness::ZAI_TELEMETRY_OFF {
+                crate::services::env_key::upsert_vec(&mut env, key, value.into());
+            }
             let config = super::zai::repository_config(
                 &provider.policy_config().expect("Z.ai configuration"),
                 PROMPT,

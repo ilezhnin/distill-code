@@ -88,9 +88,30 @@ pub struct HarnessSpec {
     pub prompt_quirks: PromptQuirks,
 }
 
-/// The Grok CLI's switches for what it imports from Claude Code's, Codex's
-/// and Cursor's folders, all off: a Flock session takes its context from the app.
-const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
+/// Environment variables that disable Grok CLI telemetry, Mixpanel analytics,
+/// Sentry crash reporting, trace uploads, experiments, auto-updates, feedback,
+/// and extra prompt-suggestion model calls (verified against `grok.exe` 1.0.122).
+pub(crate) const GROK_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("GROK_TELEMETRY_ENABLED", "0"),
+    ("DISABLE_TELEMETRY", "1"),
+    ("DISABLE_ERROR_REPORTING", "1"),
+    ("GROK_ERROR_REPORTING", "0"),
+    ("GROK_CRASH_HANDLER", "0"),
+    ("GROK_TELEMETRY_MIXPANEL_ENABLED", "0"),
+    ("GROK_TELEMETRY_TRACE_UPLOAD", "0"),
+    ("GROK_DISABLE_AUTOUPDATER", "1"),
+    ("GROK_DISABLE_EXPERIMENTS", "1"),
+    ("GROK_FEEDBACK_ENABLED", "0"),
+    ("DISABLE_FEEDBACK_COMMAND", "1"),
+    ("GROK_SEND_FEEDBACK_TOOL", "0"),
+    ("GROK_PROMPT_SUGGESTIONS", "0"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Combined environment for `grok-acp`: blocks cross-tool config imports and
+/// disables all Grok telemetry, crash reporting, experiments, and auto-updates.
+const GROK_BRIDGE_ENV: &[(&str, &str)] = &[
     ("GROK_CLAUDE_SKILLS_ENABLED", "0"),
     ("GROK_CLAUDE_AGENTS_ENABLED", "0"),
     ("GROK_CLAUDE_RULES_ENABLED", "0"),
@@ -109,6 +130,131 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
     ("GROK_CURSOR_HOOKS_ENABLED", "0"),
     ("GROK_CURSOR_MCPS_ENABLED", "0"),
     ("GROK_CURSOR_SESSIONS_ENABLED", "0"),
+    ("GROK_TELEMETRY_ENABLED", "0"),
+    ("DISABLE_TELEMETRY", "1"),
+    ("DISABLE_ERROR_REPORTING", "1"),
+    ("GROK_ERROR_REPORTING", "0"),
+    ("GROK_CRASH_HANDLER", "0"),
+    ("GROK_TELEMETRY_MIXPANEL_ENABLED", "0"),
+    ("GROK_TELEMETRY_TRACE_UPLOAD", "0"),
+    ("GROK_DISABLE_AUTOUPDATER", "1"),
+    ("GROK_DISABLE_EXPERIMENTS", "1"),
+    ("GROK_FEEDBACK_ENABLED", "0"),
+    ("DISABLE_FEEDBACK_COMMAND", "1"),
+    ("GROK_SEND_FEEDBACK_TOOL", "0"),
+    ("GROK_PROMPT_SUGGESTIONS", "0"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Environment variables that disable Codex remote-control, OpenTelemetry,
+/// and standard tracking signals across chat bridges and account probes.
+pub(crate) const CODEX_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// `codex app-server` config overrides for account status, renewal, and sign-in
+/// processes that do not run user turns. Dynamically verified against
+/// `codex.exe` 0.179.0: disables startup update checks, analytics, Sentry
+/// feedback, OTEL exporters, and remote curated plugin catalog fetches (which
+/// otherwise contact `github.com`, `api.github.com`, and `chatgpt.com`).
+pub(crate) const CODEX_APP_SERVER_PRIVACY_ARGS: &[&str] = &[
+    "-c",
+    "check_for_update_on_startup=false",
+    "-c",
+    "analytics.enabled=false",
+    "-c",
+    "feedback.enabled=false",
+    "-c",
+    "otel.exporter=\"none\"",
+    "-c",
+    "otel.trace_exporter=\"none\"",
+    "-c",
+    "otel.metrics_exporter=\"none\"",
+    "-c",
+    "features.plugins=false",
+    "-c",
+    "features.remote_plugin=false",
+    "-c",
+    "features.apps=false",
+];
+
+/// Environment variables that disable Kimi Code telemetry
+/// (`telemetry-logs.kimi.com/v1/event`), `SystemMetricsCollector`, crash
+/// reporting, and background auto-update preflight (verified against
+/// `@moonshot-ai/kimi-code` 2.1.0).
+pub(crate) const KIMI_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("KIMI_DISABLE_TELEMETRY", "1"),
+    ("KIMI_CODE_NO_AUTO_UPDATE", "1"),
+    ("KIMI_CLI_NO_AUTO_UPDATE", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Combined environment for `kimi-acp`: disables Kimi local cron, telemetry,
+/// crash reporting, and auto-updates.
+const KIMI_BRIDGE_ENV: &[(&str, &str)] = &[
+    ("KIMI_DISABLE_CRON", "1"),
+    ("KIMI_DISABLE_TELEMETRY", "1"),
+    ("KIMI_CODE_NO_AUTO_UPDATE", "1"),
+    ("KIMI_CLI_NO_AUTO_UPDATE", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Environment variables that harden OpenCode (`zai-acp`) against auto-updates,
+/// cross-tool Claude Code imports, default plugin fetches, external skills,
+/// background LSP downloads, embedded web UI, conversation sharing, Bun crash
+/// reporting, and OpenTelemetry (verified against `opencode.exe` 1.19.6).
+pub(crate) const ZAI_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("OPENCODE_DISABLE_AUTOUPDATE", "true"),
+    ("OPENCODE_DISABLE_CLAUDE_CODE", "true"),
+    ("OPENCODE_DISABLE_DEFAULT_PLUGINS", "true"),
+    ("OPENCODE_DISABLE_EXTERNAL_SKILLS", "true"),
+    ("OPENCODE_DISABLE_LSP_DOWNLOAD", "true"),
+    ("OPENCODE_DISABLE_EMBEDDED_WEB_UI", "true"),
+    ("OPENCODE_DISABLE_SHARE", "true"),
+    ("OPENCODE_AUTO_SHARE", "false"),
+    ("BUN_ENABLE_CRASH_REPORTING", "0"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Environment variables that disable Antigravity CLI auto-updates and Clearcut
+/// telemetry (`play.googleapis.com/log`). Dynamically verified against `agy.exe`
+/// 1.6.2: `ANTIGRAVITY_DISABLE_TELEMETRY` must be `"true"` (not `"1"`), and
+/// `agy acp` also receives `--disable-telemetry`.
+pub(crate) const ANTIGRAVITY_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("AGY_CLI_DISABLE_AUTO_UPDATE", "1"),
+    ("ANTIGRAVITY_DISABLE_TELEMETRY", "true"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Combined environment for `antigravity-acp`.
+const ANTIGRAVITY_BRIDGE_ENV: &[(&str, &str)] = &[
+    ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1"),
+    ("AGY_CLI_DISABLE_AUTO_UPDATE", "1"),
+    ("ANTIGRAVITY_DISABLE_TELEMETRY", "true"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Privacy opt-out environment for GitHub Copilot CLI (`copilot --acp`).
+const COPILOT_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("GH_TELEMETRY", "false"),
+    ("COPILOT_OTEL_ENABLED", "false"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
+
+/// Privacy opt-out environment for Sourcegraph Amp (`amp-acp`).
+const AMP_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("AMP_DO_NOT_TRACK", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
 ];
 
 /// Environment variables that disable Claude Code telemetry, 1st-party event
@@ -164,8 +310,14 @@ const CLAUDE_BRIDGE_ENV: &[(&str, &str)] = &[
 
 /// codex-acp 2.5.0 asks the model to predict the operator's next prompt after
 /// every turn, for a client that declares the AIR extensions as Flock does.
-/// Flock shows no such suggestion, so the request is not made.
-const CODEX_PROMPT_SUGGESTIONS_OFF: &[(&str, &str)] = &[("CODEX_ACP_PROMPT_SUGGESTIONS", "false")];
+/// Flock shows no such suggestion, so the request is not made. Also disables
+/// remote control, OpenTelemetry, and tracking.
+const CODEX_BRIDGE_ENV: &[(&str, &str)] = &[
+    ("CODEX_ACP_PROMPT_SUGGESTIONS", "false"),
+    ("CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED", "1"),
+    ("OTEL_SDK_DISABLED", "true"),
+    ("DO_NOT_TRACK", "1"),
+];
 
 /// claude-agent-acp hands `_meta.claudeCode.options` to the Claude Agent SDK.
 fn claude_session_model_meta(model_id: &str) -> Value {
@@ -563,7 +715,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "codex-acp",
         args: &[],
         env_remove: &[],
-        env: CODEX_PROMPT_SUGGESTIONS_OFF,
+        env: CODEX_BRIDGE_ENV,
         modes: &[
             ("auto", "agent-full-access"),
             ("approve", "read-only"),
@@ -587,8 +739,10 @@ pub const HARNESSES: &[HarnessSpec] = &[
         // sessions from Claude Code's, Codex's and Cursor's folders for compatibility,
         // an agent profile notwithstanding. A Flock session gets its context
         // and its MCP servers from the app and the Flock folder, so every
-        // such import is off; the CLI's own `config.toml` still applies.
-        env: GROK_COMPAT_IMPORTS_OFF,
+        // such import is off, along with telemetry, Sentry, Mixpanel, trace
+        // uploads, experiments, feedback, and auto-updates; the CLI's own
+        // `config.toml` still applies.
+        env: GROK_BRIDGE_ENV,
         modes: &[],
         // codex-acp, grok-acp, copilot-acp and amp-acp describe their own
         // models well enough: every row the bridge lists is probed.
@@ -603,8 +757,9 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "kimi",
         args: &["acp"],
         env_remove: &[],
-        // Recurring tasks belong to Flock's built-in cron scheduler, not Kimi's local cron.
-        env: &[("KIMI_DISABLE_CRON", "1")],
+        // Recurring tasks belong to Flock's built-in cron scheduler, not Kimi's
+        // local cron; telemetry and auto-updates are also disabled.
+        env: KIMI_BRIDGE_ENV,
         // Kimi's engine uses auto for unattended operation and yolo for
         // routine approvals while retaining questions and sensitive-action gates.
         modes: &[
@@ -624,7 +779,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "opencode",
         args: &["acp"],
         env_remove: &[],
-        env: &[],
+        env: ZAI_TELEMETRY_OFF,
         modes: &[
             ("auto", "flock-auto"),
             ("approve", "build"),
@@ -642,7 +797,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "copilot",
         args: &["--acp"],
         env_remove: &[],
-        env: &[],
+        env: COPILOT_TELEMETRY_OFF,
         modes: &[
             ("auto", "agent"),
             ("approve", "agent"),
@@ -664,6 +819,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
             "acp",
             "--process-per-session",
             "--include-default-customizations=false",
+            "--disable-telemetry",
         ],
         env_remove: &[
             "GEMINI_API_KEY",
@@ -688,10 +844,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
             "AGY_CDE_SEAMLESS_AUTH",
             "JETSKI_OAUTH_TOKEN",
         ],
-        env: &[
-            ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1"),
-            ("AGY_CLI_DISABLE_AUTO_UPDATE", "1"),
-        ],
+        env: ANTIGRAVITY_BRIDGE_ENV,
         modes: &[
             ("auto", "default"),
             ("approve", "default"),
@@ -709,7 +862,7 @@ pub const HARNESSES: &[HarnessSpec] = &[
         command: "amp-acp",
         args: &[],
         env_remove: &[],
-        env: &[],
+        env: AMP_TELEMETRY_OFF,
         modes: &[
             ("auto", "bypass"),
             ("approve", "default"),
@@ -1201,9 +1354,10 @@ mod tests {
             probe_session_meta("codex-acp"),
             Some(json!({"codex":{"ephemeral": true}}))
         );
-        // The CLI's imports from Claude Code's, Codex's and Cursor's folders are off.
+        // The CLI's imports from Claude Code's, Codex's and Cursor's folders are off,
+        // and all telemetry, error reporting, and auto-update switches are disabled.
         let grok = harness("grok-acp").unwrap();
-        assert_eq!(grok.env.len(), 18);
+        assert_eq!(grok.env.len(), 18 + GROK_TELEMETRY_OFF.len());
         for tool in ["CLAUDE", "CODEX", "CURSOR"] {
             for part in ["SKILLS", "AGENTS", "RULES", "HOOKS", "MCPS", "SESSIONS"] {
                 let switch = format!("GROK_{tool}_{part}_ENABLED");
@@ -1212,6 +1366,12 @@ mod tests {
                     "{switch}"
                 );
             }
+        }
+        for entry in GROK_TELEMETRY_OFF {
+            assert!(
+                grok.env.contains(entry),
+                "missing Grok privacy flag {entry:?}"
+            );
         }
         let merged = merge_session_meta(Some(base.clone()), Some(&json!({ "model": "grok-4.7" })));
         assert_eq!(
@@ -1257,6 +1417,41 @@ mod tests {
             assert!(claude_agent("codex-acp", &snapshot).is_none());
         }
         assert!(restore_agent(None, None).is_none());
+    }
+
+    #[test]
+    fn every_harness_disables_telemetry_and_nonessential_background_traffic() {
+        for (id, expected) in [
+            ("claude-acp", CLAUDE_TELEMETRY_OFF),
+            ("codex-acp", CODEX_TELEMETRY_OFF),
+            ("grok-acp", GROK_TELEMETRY_OFF),
+            ("kimi-acp", KIMI_TELEMETRY_OFF),
+            ("zai-acp", ZAI_TELEMETRY_OFF),
+            ("copilot-acp", COPILOT_TELEMETRY_OFF),
+            ("antigravity-acp", ANTIGRAVITY_TELEMETRY_OFF),
+            ("amp-acp", AMP_TELEMETRY_OFF),
+        ] {
+            let spec = harness(id).unwrap();
+            assert!(
+                spec.env.contains(&("DO_NOT_TRACK", "1")),
+                "{id} must set DO_NOT_TRACK=1"
+            );
+            for entry in expected {
+                assert!(
+                    spec.env.contains(entry),
+                    "{id} missing privacy flag {entry:?}"
+                );
+            }
+        }
+        let agy = harness("antigravity-acp").unwrap();
+        assert!(agy.args.contains(&"--disable-telemetry"));
+        assert!(agy.env.contains(&("ANTIGRAVITY_DISABLE_TELEMETRY", "true")));
+        let codex = harness("codex-acp").unwrap();
+        assert!(codex
+            .env
+            .contains(&("CODEX_ACP_PROMPT_SUGGESTIONS", "false")));
+        assert!(CODEX_APP_SERVER_PRIVACY_ARGS.contains(&"analytics.enabled=false"));
+        assert!(CODEX_APP_SERVER_PRIVACY_ARGS.contains(&"features.remote_plugin=false"));
     }
 
     #[test]

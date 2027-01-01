@@ -716,6 +716,32 @@ pub fn resolve_account(
     Ok(account)
 }
 
+/// Legacy single-line Codex config written by older Flock builds. Upgraded
+/// in place to [`CODEX_DEFAULT_CONFIG_TOML`] when untouched by the operator.
+const CODEX_LEGACY_CONFIG_TOML: &str = "cli_auth_credentials_store = \"file\"";
+
+/// Default `config.toml` for Flock-isolated Codex homes: keeps credentials in
+/// the account's own file store and disables startup update checks, analytics,
+/// Sentry feedback, OpenTelemetry exporters, and remote curated plugin sync.
+const CODEX_DEFAULT_CONFIG_TOML: &str = concat!(
+    "cli_auth_credentials_store = \"file\"\n",
+    "check_for_update_on_startup = false\n",
+    "\n",
+    "[analytics]\n",
+    "enabled = false\n",
+    "\n",
+    "[feedback]\n",
+    "enabled = false\n",
+    "\n",
+    "[otel]\n",
+    "exporter = \"none\"\n",
+    "trace_exporter = \"none\"\n",
+    "metrics_exporter = \"none\"\n",
+    "\n",
+    "[features]\n",
+    "remote_plugin = false\n",
+);
+
 fn prepare_home(root: &Path, account: &ProviderAccount) -> Result<PathBuf, String> {
     let dir = account_dir(root, account)?;
     fs::create_dir_all(&dir)
@@ -731,7 +757,12 @@ fn prepare_home(root: &Path, account: &ProviderAccount) -> Result<PathBuf, Strin
         // by a user's system Codex config. CLI token refresh stays in this home.
         let config = home.join("config.toml");
         flock_root::reject_document_links(root, &config)?;
-        flock_root::create_missing_file(&config, "cli_auth_credentials_store = \"file\"\n")?;
+        flock_root::create_missing_file(&config, CODEX_DEFAULT_CONFIG_TOML)?;
+        if fs::read_to_string(&config)
+            .is_ok_and(|existing| existing.trim() == CODEX_LEGACY_CONFIG_TOML)
+        {
+            atomic_write(&config, CODEX_DEFAULT_CONFIG_TOML.as_bytes())?;
+        }
     }
     Ok(home)
 }
@@ -2342,5 +2373,43 @@ mod tests {
         assert_eq!(json["providers"][2]["connection"], "cli");
         assert_eq!(json["providers"][0]["connection"], "browser_or_api_key");
         assert_eq!(json["providers"][4]["connection"], "api_key");
+    }
+
+    #[test]
+    fn codex_account_home_writes_privacy_defaults_and_preserves_custom_configs() {
+        let root = tempfile::tempdir().unwrap();
+        let account = add_account_at(
+            root.path(),
+            "codex-acp".into(),
+            "Personal".into(),
+            AuthMethod::OAuth,
+            None,
+        )
+        .unwrap();
+        let home = prepare_home(root.path(), &account).unwrap();
+        let config_path = home.join("config.toml");
+        let created = fs::read_to_string(&config_path).unwrap();
+        assert_eq!(created, CODEX_DEFAULT_CONFIG_TOML);
+        let parsed: toml::Value = toml::from_str(&created).unwrap();
+        assert_eq!(parsed["cli_auth_credentials_store"].as_str(), Some("file"));
+        assert_eq!(parsed["check_for_update_on_startup"].as_bool(), Some(false));
+        assert_eq!(parsed["analytics"]["enabled"].as_bool(), Some(false));
+        assert_eq!(parsed["feedback"]["enabled"].as_bool(), Some(false));
+        assert_eq!(parsed["otel"]["exporter"].as_str(), Some("none"));
+        assert_eq!(parsed["features"]["remote_plugin"].as_bool(), Some(false));
+
+        // Legacy untouched single-line configs upgrade automatically.
+        fs::write(&config_path, "cli_auth_credentials_store = \"file\"\n").unwrap();
+        prepare_home(root.path(), &account).unwrap();
+        assert_eq!(
+            fs::read_to_string(&config_path).unwrap(),
+            CODEX_DEFAULT_CONFIG_TOML
+        );
+
+        // Operator-customized configs are never overwritten.
+        let custom = "cli_auth_credentials_store = \"file\"\nmodel = \"gpt-6-astra\"\n";
+        fs::write(&config_path, custom).unwrap();
+        prepare_home(root.path(), &account).unwrap();
+        assert_eq!(fs::read_to_string(&config_path).unwrap(), custom);
     }
 }
