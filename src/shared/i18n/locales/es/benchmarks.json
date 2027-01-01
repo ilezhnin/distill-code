@@ -42,7 +42,8 @@
     "add": "Añadir",
     "openTranscript": "Abrir transcripción",
     "reveal": "Mostrar carpeta",
-    "rowMenu": "Acciones para {{name}}"
+    "rowMenu": "Acciones para {{name}}",
+    "settings": "Configuración de benchmarks"
   },
   "toolbar": {
     "runs": "Ejecuciones e historial",

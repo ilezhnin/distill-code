@@ -327,6 +327,14 @@ export function NavigationPanesView({
 
   const handleSidebarNavKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+
       if (
         event.key !== "ArrowDown" &&
         event.key !== "ArrowUp" &&

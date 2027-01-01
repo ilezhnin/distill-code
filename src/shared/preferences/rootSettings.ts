@@ -286,8 +286,8 @@ function disclosures(): Record<string, boolean> {
     throw new Error("Invalid sidebar disclosures");
   return map as Record<string, boolean>;
 }
-export function sidebarExpanded(key: string) {
-  return disclosures()[key] ?? true;
+export function sidebarExpanded(key: string, defaultExpanded = true) {
+  return disclosures()[key] ?? defaultExpanded;
 }
 export function saveSidebarDisclosure(
   key: string,

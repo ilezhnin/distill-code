@@ -1,4 +1,4 @@
-import type { ElementType, ReactNode } from "react";
+import type { ElementType, KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { SIDEBAR_NAV_ICON_CLASS } from "./sidebarNavIcons";
 import {
@@ -29,6 +29,7 @@ interface SidebarNavItemProps {
   // Route lists follow navigation. In-place disclosures control a list by id.
   listExpanded?: boolean;
   listId?: string;
+  onListExpandedChange?: (expanded: boolean) => void;
   title?: string;
   // Optional trailing affordance (e.g. an "update available" indicator).
   // Rendered inline at the right edge when expanded, and as a small overlay
@@ -52,6 +53,7 @@ export function SidebarNavItem({
   labelTransitionDelay,
   listExpanded,
   listId,
+  onListExpandedChange,
   title,
   trailingIcon,
   trailingLabel,
@@ -77,6 +79,26 @@ export function SidebarNavItem({
 
   const ariaLabel = trailingLabel ? `${label} — ${trailingLabel}` : label;
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (
+      !onListExpandedChange ||
+      listExpanded == null ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    if (event.key === "ArrowRight" && !listExpanded) {
+      event.preventDefault();
+      onListExpandedChange(true);
+    } else if (event.key === "ArrowLeft" && listExpanded) {
+      event.preventDefault();
+      onListExpandedChange(false);
+    }
+  };
+
   const button = (
     <button
       {...getDesignSystemMetadata({
@@ -93,6 +115,7 @@ export function SidebarNavItem({
       data-testid={testId}
       data-sidebar-nav-id={navId}
       onClick={onClick}
+      onKeyDown={onListExpandedChange ? handleKeyDown : undefined}
       aria-label={ariaLabel}
       aria-current={isActive ? "page" : undefined}
       title={title}

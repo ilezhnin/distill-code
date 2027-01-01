@@ -1565,6 +1565,50 @@ impl PluginManager {
         Ok((view, item))
     }
 
+    pub(crate) async fn can_skip_chat_enable_confirmation(
+        &self,
+        plugin: &str,
+        chat: &str,
+        ticket: Option<&str>,
+        activation: &str,
+    ) -> bool {
+        let inner = &self.inner;
+        let _registry = inner.registry.lock().await;
+        if inner.hold.load(Ordering::Acquire) {
+            return false;
+        }
+        let Ok(turn) = inner.activation(plugin) else {
+            return false;
+        };
+        if turn.to_string() != activation {
+            return false;
+        }
+        let Some(pool) = inner.pool.get() else {
+            return false;
+        };
+        let found = match ticket {
+            None => sidebar_chats::verified_link(pool, plugin, chat)
+                .await
+                .ok()
+                .flatten(),
+            Some(ticket) => {
+                sidebar_chats::pending_created_link(pool, plugin, ticket, chat, activation)
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|(view, item)| {
+                        inner.owned().claim(plugin, view, item).is_ok()
+                            && inner.owned().check(plugin, view, item, ticket).is_ok()
+                    })
+            }
+        };
+        found.is_some_and(|(view, item)| {
+            inner
+                .visibility()
+                .visible(&format!("{plugin}/{view}"), &item)
+        })
+    }
+
     pub(crate) async fn enable_pending(
         &self,
         plugin: &str,
@@ -5384,6 +5428,443 @@ for await (const line of createInterface({input:process.stdin})) {
             json!({"state":"bound","sessionId":"fresh"})
         );
         assert_eq!(sidebar_chats::links(&db).await.unwrap().len(), 1);
+        manager.shutdown().await;
+    }
+
+    impl PluginManager {
+        pub(crate) async fn test_sidebar_manager_fixture(
+            extra_plugins: &[(&str, bool)],
+        ) -> (tempfile::TempDir, PluginManager, sqlx::SqlitePool) {
+            let host = hosted(|_| {}, &[]).await;
+            let db = sidebar_chats::tests::fixture().await;
+            host.manager.attach_store(db.clone(), vec![]).unwrap();
+            for &(id, with_history) in extra_plugins {
+                let file = package_with(host.root.path(), "1.0.0", 1, |manifest| {
+                    manifest["id"] = json!(id);
+                    if !with_history {
+                        manifest["permissions"] = json!(["ui", "chat.events:text"]);
+                    }
+                });
+                host.manager.install(&file, answer(true)).await.unwrap();
+            }
+            (host.root, host.manager, db)
+        }
+
+        pub(crate) async fn test_reopen_sidebar_manager(
+            root: &Path,
+            db: &sqlx::SqlitePool,
+        ) -> PluginManager {
+            let node = node();
+            let config = Config {
+                root: root.to_path_buf(),
+                app: Version::new(1, 0, 0),
+                node: Box::new(move || Some(node.clone())),
+                step: STEP,
+                grace: STEP,
+            };
+            let links = PluginManager::prepare_store(root, db).await.unwrap();
+            let manager = PluginManager::open(
+                config,
+                Arc::new(TestChats::default()),
+                Arc::new(ChatFeed::default()),
+                Arc::new(ContextPacks::default()),
+                Arc::new(Drafts::default()),
+                Box::new(|_| {}),
+            )
+            .unwrap();
+            manager.attach_store(db.clone(), links).unwrap();
+            manager.start_all().await;
+            manager
+        }
+
+        pub(crate) fn test_record_sidebar_list(
+            &self,
+            plugin: &str,
+            action: &str,
+            list: &mut Value,
+        ) -> Result<(), String> {
+            let turn = self.inner.activation(plugin)?;
+            self.inner.record_sidebar(plugin, turn, action, list)
+        }
+    }
+
+    #[tokio::test]
+    async fn sidebar_verified_and_created_links_skip_enable_confirmation_only_when_host_verified() {
+        use sidebar_chats::Request;
+        let host = hosted(|_| {}, &[]).await;
+        let manager = &host.manager;
+        let db = sidebar_chats::tests::fixture().await;
+        manager.attach_store(db.clone(), vec![]).unwrap();
+        let other_file = package_with(host.root.path(), "1.0.0", 1, |manifest| {
+            manifest["id"] = json!("other");
+        });
+        manager.install(&other_file, answer(true)).await.unwrap();
+
+        let activation = manager.get("echo").unwrap().activation_id;
+        let other_activation = manager.get("other").unwrap().activation_id;
+        let list_items = |items: Value| {
+            let mut list = items;
+            manager
+                .inner
+                .record_sidebar("echo", process(&host).turn, "seen", &mut list)
+                .unwrap();
+            list
+        };
+        list_items(json!([{"id":"item"},{"id":"reconnect","chatId":"ordinary"}]));
+
+        // Ordinary chat never skips confirmation.
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "ordinary", None, &activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "echo",
+                    "ordinary",
+                    Some("missing-ticket"),
+                    &activation
+                )
+                .await
+        );
+
+        // Brand-new dedicated chat (created_here = 1, verified = 0).
+        let begin_item = || Request::Begin {
+            plugin_id: "echo".into(),
+            view_id: "shelf".into(),
+            item_id: "item".into(),
+        };
+        let receipt = manager.sidebar_start(begin_item(), None).await.unwrap();
+        assert_eq!(receipt["state"], "create");
+        let ticket = receipt["ticket"].as_str().unwrap().to_owned();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        sqlx::query("INSERT INTO sessions(id) VALUES('fresh')")
+            .execute(&db)
+            .await
+            .unwrap();
+        manager
+            .sidebar_start(
+                Request::Created {
+                    ticket: ticket.clone(),
+                    session_id: "fresh".into(),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+
+        // Valid pending created_here = 1 link skips ONLY for matching (plugin, ticket, session, activation).
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some("wrong"), &activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), "wrong-turn")
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "other",
+                    "fresh",
+                    Some(&ticket),
+                    &other_activation
+                )
+                .await
+        );
+
+        // Changed selection, expiration, hidden/owned session all refuse skip.
+        sqlx::query("UPDATE sessions SET account_id='changed' WHERE id='fresh'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        sqlx::query("UPDATE sessions SET account_id=NULL WHERE id='fresh'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+
+        sqlx::query("UPDATE plugin_links SET expires=0 WHERE ticket=?")
+            .bind(&ticket)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        sqlx::query("UPDATE plugin_links SET expires=unixepoch()+600 WHERE ticket=?")
+            .bind(&ticket)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+
+        sqlx::query("UPDATE sessions SET hidden=1 WHERE id='fresh'")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        sqlx::query("UPDATE sessions SET hidden=0 WHERE id='fresh'")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Locking the item with a PIN blocks skip and invalidates the pending ticket.
+        manager
+            .change_visibility(
+                "echo",
+                "shelf",
+                Change::Update {
+                    hidden_ids: vec!["item".into()],
+                    pin_action: super::super::sidebar_visibility::PinAction::Set("123456".into()),
+                    current_pin: None,
+                    reveal: false,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        manager
+            .change_visibility("echo", "shelf", Change::Unlock("123456".into()))
+            .await
+            .unwrap();
+        // Old ticket stays invalidated after visibility change; resuming issues a valid created_here = 1 ticket.
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", Some(&ticket), &activation)
+                .await
+        );
+        let resumed = manager.sidebar_start(begin_item(), None).await.unwrap();
+        assert_eq!(resumed["state"], "pending");
+        let resumed_ticket = resumed["ticket"].as_str().unwrap().to_owned();
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation(
+                    "echo",
+                    "fresh",
+                    Some(&resumed_ticket),
+                    &activation
+                )
+                .await
+        );
+
+        // Enable and bind the dedicated chat so verified = 1.
+        manager
+            .enable_pending("echo", "fresh", &resumed_ticket, &activation)
+            .await
+            .unwrap();
+        let args = json!({"name":"item","bindChat":true})
+            .as_object()
+            .unwrap()
+            .clone();
+        manager
+            .bind_item("echo", "args", "fresh", args.clone(), &resumed_ticket)
+            .await
+            .unwrap();
+
+        // Verified link skips with ticket = None (not with Some(old_ticket)).
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "echo",
+                    "fresh",
+                    Some(&resumed_ticket),
+                    &activation
+                )
+                .await
+        );
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("other", "fresh", None, &other_activation)
+                .await
+        );
+
+        // Lock and unlock PIN visibility for a verified link.
+        manager
+            .change_visibility("echo", "shelf", Change::Lock)
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &activation)
+                .await
+        );
+        manager
+            .change_visibility("echo", "shelf", Change::Unlock("123456".into()))
+            .await
+            .unwrap();
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &activation)
+                .await
+        );
+
+        // Simulate real app restart: fresh PluginManager starts with empty plugin.chats
+        // and re-locked PIN visibility, then skips confirmation once unlocked.
+        manager.shutdown().await;
+        let manager = PluginManager::test_reopen_sidebar_manager(host.root.path(), &db).await;
+        let restarted_activation = manager.get("echo").unwrap().activation_id;
+        let restarted_other_activation = manager.get("other").unwrap().activation_id;
+        assert!(manager.snapshot().chat_enabled.is_empty());
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &restarted_activation)
+                .await
+        );
+        manager
+            .change_visibility("echo", "shelf", Change::Unlock("123456".into()))
+            .await
+            .unwrap();
+        assert!(
+            manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &restarted_activation)
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, "999")
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "other",
+                    "fresh",
+                    None,
+                    &restarted_other_activation
+                )
+                .await
+        );
+
+        // Execution-owned chat refuses verified skip.
+        sqlx::query("INSERT INTO session_execution_owners VALUES('fresh')")
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "fresh", None, &restarted_activation)
+                .await
+        );
+        sqlx::query("DELETE FROM session_execution_owners WHERE session_id='fresh'")
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Unverified created_here = 0 reconnection of a pre-existing chat MUST NOT skip.
+        let mut list =
+            json!([{"id":"item","chatId":"fresh"},{"id":"reconnect","chatId":"ordinary"}]);
+        manager
+            .test_record_sidebar_list("echo", "seen", &mut list)
+            .unwrap();
+        let begin_reconnect = || Request::Begin {
+            plugin_id: "echo".into(),
+            view_id: "shelf".into(),
+            item_id: "reconnect".into(),
+        };
+        let review = manager
+            .sidebar_start(begin_reconnect(), None)
+            .await
+            .unwrap();
+        assert_eq!(review["state"], "review");
+        let pending_reconnect = manager
+            .sidebar_start(begin_reconnect(), Some(&review))
+            .await
+            .unwrap();
+        let reconnect_ticket = pending_reconnect["ticket"].as_str().unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "echo",
+                    "ordinary",
+                    Some(reconnect_ticket),
+                    &restarted_activation
+                )
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "ordinary", None, &restarted_activation)
+                .await
+        );
+
+        // plugin_switches reconnection to another pre-existing chat MUST NOT skip.
+        sqlx::query("INSERT INTO sessions(id) VALUES('next')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut list = json!([{"id":"item","chatId":"next"}]);
+        manager
+            .test_record_sidebar_list("echo", "seen", &mut list)
+            .unwrap();
+        let switch_review = manager.sidebar_start(begin_item(), None).await.unwrap();
+        assert_eq!(switch_review["state"], "review");
+        let pending_switch = manager
+            .sidebar_start(begin_item(), Some(&switch_review))
+            .await
+            .unwrap();
+        let switch_ticket = pending_switch["ticket"].as_str().unwrap();
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation(
+                    "echo",
+                    "next",
+                    Some(switch_ticket),
+                    &restarted_activation
+                )
+                .await
+        );
+        assert!(
+            !manager
+                .can_skip_chat_enable_confirmation("echo", "next", None, &restarted_activation)
+                .await
+        );
+
         manager.shutdown().await;
     }
 

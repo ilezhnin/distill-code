@@ -821,8 +821,38 @@ pub async fn plugin_restart(
         .map_err(|error| error.to_string())
 }
 
+fn is_main_webview(webview_label: &str, window_label: &str) -> bool {
+    webview_label == "main" && window_label == "main"
+}
+
+async fn needs_chat_enable_confirmation(
+    manager: &PluginManager,
+    plugin: &PluginInfo,
+    session_id: &str,
+    enabled: bool,
+    sidebar_ticket: Option<&str>,
+    webview_label: &str,
+    window_label: &str,
+) -> bool {
+    if !enabled || !plugin.permissions.iter().any(|p| p == "chat.history:read") {
+        return false;
+    }
+    if !is_main_webview(webview_label, window_label) {
+        return true;
+    }
+    !manager
+        .can_skip_chat_enable_confirmation(
+            &plugin.id,
+            session_id,
+            sidebar_ticket,
+            &plugin.activation_id,
+        )
+        .await
+}
+
 #[tauri::command]
 pub async fn plugin_set_chat_enabled(
+    webview: tauri::Webview,
     host: State<'_, PluginHost>,
     plugin_id: String,
     session_id: String,
@@ -832,7 +862,17 @@ pub async fn plugin_set_chat_enabled(
 ) -> Result<(), String> {
     let manager = host.manager().await?;
     let plugin = manager.get(&plugin_id).map_err(|e| e.to_string())?;
-    if enabled && plugin.permissions.iter().any(|p| p == "chat.history:read") {
+    if needs_chat_enable_confirmation(
+        manager,
+        &plugin,
+        &session_id,
+        enabled,
+        sidebar_ticket.as_deref(),
+        webview.label(),
+        webview.window().label(),
+    )
+    .await
+    {
         let prompt = enable_confirmation(&plugin_id, spanish(language.as_deref()));
         if !confirm_action(&host.app, prompt).await {
             return Err("cancelled".into());
@@ -1241,4 +1281,230 @@ async fn plugin_host_restores_the_same_sqlite_row_and_reports_missing_chats() {
     );
     assert!(restore(store.pool(), "test", "missing").await.is_err());
     dir.close().await;
+}
+
+#[cfg(all(test, windows))]
+#[tokio::test]
+async fn chat_enable_confirmation_gates_webview_labels_and_sidebar_link_states() {
+    use crate::services::plugin_host::sidebar_chats::Request;
+    let (root, manager, db) =
+        PluginManager::test_sidebar_manager_fixture(&[("other", true), ("plain", false)]).await;
+    let echo = manager.get("echo").unwrap();
+    let other = manager.get("other").unwrap();
+    let plain = manager.get("plain").unwrap();
+
+    // Disabling or plugins without chat.history:read never prompt.
+    assert!(
+        !needs_chat_enable_confirmation(&manager, &echo, "ordinary", false, None, "other", "other")
+            .await
+    );
+    assert!(
+        !needs_chat_enable_confirmation(&manager, &plain, "ordinary", true, None, "other", "other")
+            .await
+    );
+
+    // Ordinary chat always prompts, even on main/main.
+    assert!(
+        needs_chat_enable_confirmation(&manager, &echo, "ordinary", true, None, "main", "main")
+            .await
+    );
+
+    // Brand-new dedicated chat (created_here = 1, verified = 0).
+    let mut list = json!([{"id":"item"},{"id":"reconnect","chatId":"ordinary"}]);
+    manager
+        .test_record_sidebar_list("echo", "seen", &mut list)
+        .unwrap();
+    let begin_item = || Request::Begin {
+        plugin_id: "echo".into(),
+        view_id: "shelf".into(),
+        item_id: "item".into(),
+    };
+    let receipt = manager.sidebar_start(begin_item(), None).await.unwrap();
+    let ticket = receipt["ticket"].as_str().unwrap().to_owned();
+    sqlx::query("INSERT INTO sessions(id) VALUES('fresh')")
+        .execute(&db)
+        .await
+        .unwrap();
+    manager
+        .sidebar_start(
+            Request::Created {
+                ticket: ticket.clone(),
+                session_id: "fresh".into(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    // Main webview + main window skips for valid pending created_here = 1.
+    assert!(
+        !needs_chat_enable_confirmation(
+            &manager,
+            &echo,
+            "fresh",
+            true,
+            Some(&ticket),
+            "main",
+            "main"
+        )
+        .await
+    );
+    // Non-main webview or non-main window MUST still prompt.
+    assert!(
+        needs_chat_enable_confirmation(
+            &manager,
+            &echo,
+            "fresh",
+            true,
+            Some(&ticket),
+            "child",
+            "main"
+        )
+        .await
+    );
+    assert!(
+        needs_chat_enable_confirmation(
+            &manager,
+            &echo,
+            "fresh",
+            true,
+            Some(&ticket),
+            "main",
+            "secondary"
+        )
+        .await
+    );
+    // Cross-plugin attempt MUST still prompt.
+    assert!(
+        needs_chat_enable_confirmation(
+            &manager,
+            &other,
+            "fresh",
+            true,
+            Some(&ticket),
+            "main",
+            "main"
+        )
+        .await
+    );
+
+    // Complete binding so verified = 1, then simulate real app restart so plugin.chats is empty.
+    manager
+        .enable_pending("echo", "fresh", &ticket, &echo.activation_id)
+        .await
+        .unwrap();
+    let args = json!({"name":"item","bindChat":true})
+        .as_object()
+        .unwrap()
+        .clone();
+    manager
+        .bind_item("echo", "args", "fresh", args, &ticket)
+        .await
+        .unwrap();
+    manager.shutdown().await;
+    let manager = PluginManager::test_reopen_sidebar_manager(root.path(), &db).await;
+    let echo = manager.get("echo").unwrap();
+    let other = manager.get("other").unwrap();
+    assert!(manager.snapshot().chat_enabled.is_empty());
+
+    // Verified link skips ONLY on main/main when unlocked and same plugin.
+    assert!(
+        !needs_chat_enable_confirmation(&manager, &echo, "fresh", true, None, "main", "main").await
+    );
+    assert!(
+        needs_chat_enable_confirmation(&manager, &echo, "fresh", true, None, "other", "main").await
+    );
+    assert!(
+        needs_chat_enable_confirmation(&manager, &echo, "fresh", true, None, "main", "other").await
+    );
+    assert!(
+        needs_chat_enable_confirmation(&manager, &other, "fresh", true, None, "main", "main").await
+    );
+
+    // PIN-locked item MUST prompt; unlocking allows skip again.
+    manager
+        .change_visibility(
+            "echo",
+            "shelf",
+            Change::Update {
+                hidden_ids: vec!["item".into()],
+                pin_action: PinAction::Set("123456".into()),
+                current_pin: None,
+                reveal: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        needs_chat_enable_confirmation(&manager, &echo, "fresh", true, None, "main", "main").await
+    );
+    manager
+        .change_visibility("echo", "shelf", Change::Unlock("123456".into()))
+        .await
+        .unwrap();
+    assert!(
+        !needs_chat_enable_confirmation(&manager, &echo, "fresh", true, None, "main", "main").await
+    );
+
+    // Unverified created_here = 0 reconnection MUST prompt even on main/main.
+    let mut list = json!([{"id":"item","chatId":"fresh"},{"id":"reconnect","chatId":"ordinary"}]);
+    manager
+        .test_record_sidebar_list("echo", "seen", &mut list)
+        .unwrap();
+    let begin_reconnect = || Request::Begin {
+        plugin_id: "echo".into(),
+        view_id: "shelf".into(),
+        item_id: "reconnect".into(),
+    };
+    let review = manager
+        .sidebar_start(begin_reconnect(), None)
+        .await
+        .unwrap();
+    let pending_reconnect = manager
+        .sidebar_start(begin_reconnect(), Some(&review))
+        .await
+        .unwrap();
+    let reconnect_ticket = pending_reconnect["ticket"].as_str().unwrap();
+    assert!(
+        needs_chat_enable_confirmation(
+            &manager,
+            &echo,
+            "ordinary",
+            true,
+            Some(reconnect_ticket),
+            "main",
+            "main"
+        )
+        .await
+    );
+
+    // plugin_switches reconnection MUST prompt even on main/main.
+    sqlx::query("INSERT INTO sessions(id) VALUES('next')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut list = json!([{"id":"item","chatId":"next"}]);
+    manager
+        .test_record_sidebar_list("echo", "seen", &mut list)
+        .unwrap();
+    let switch_review = manager.sidebar_start(begin_item(), None).await.unwrap();
+    let pending_switch = manager
+        .sidebar_start(begin_item(), Some(&switch_review))
+        .await
+        .unwrap();
+    let switch_ticket = pending_switch["ticket"].as_str().unwrap();
+    assert!(
+        needs_chat_enable_confirmation(
+            &manager,
+            &echo,
+            "next",
+            true,
+            Some(switch_ticket),
+            "main",
+            "main"
+        )
+        .await
+    );
+
+    manager.shutdown().await;
 }

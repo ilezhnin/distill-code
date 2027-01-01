@@ -491,22 +491,65 @@ describe("AppShell plugin notices and plugin turns", () => {
     );
   }
 
-  it("toggles the preview on the parent row and opens the gallery independently", async () => {
+  it("opens the gallery and expands the preview on header click, then toggles when the gallery root is active", async () => {
     setupShelf();
+    window.localStorage.setItem(
+      "flock:sidebar-disclosures",
+      '{"sample-plugin/shelf":false}',
+    );
     await renderShell();
     const toggle = await screen.findByRole("button", {
       name: "Shelf",
     });
-    fireEvent.click(toggle);
     expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByRole("button", { name: "Open Shelf: Sol" }),
     ).toBeNull();
-    await openShelf();
-    fireEvent.click(await screen.findByRole("button", { name: "View Sol" }));
+
+    // Clicking the header from Home expands the list and opens the gallery.
+    fireEvent.click(toggle);
+    expect(
+      await screen.findByRole("button", { name: "View Sol" }),
+    ).toBeVisible();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-current", "page");
+    expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
+      '{"sample-plugin/shelf":true}',
+    );
+
+    // Clicking again while the gallery root is active collapses the preview.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "View Sol" })).toBeVisible();
+
+    // Navigating to an item detail page while collapsed: ArrowRight/ArrowLeft
+    // expand and collapse the preview in place without navigating away, while
+    // clicking the header expands and returns to the gallery root.
+    fireEvent.click(screen.getByRole("button", { name: "View Sol" }));
     expect(await screen.findByRole("heading", { name: "Sol" })).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.keyDown(toggle, { key: "ArrowRight" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("heading", { name: "Sol" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeVisible();
+    fireEvent.keyDown(toggle, { key: "ArrowLeft" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("heading", { name: "Sol" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+    ).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      await screen.findByRole("button", { name: "View Sol" }),
+    ).toBeVisible();
+
     const row = screen.getByRole("button", { name: "Open Shelf: Sol" });
     expect(row).not.toHaveAttribute("aria-current");
     fireEvent.click(row);
@@ -524,6 +567,48 @@ describe("AppShell plugin notices and plugin turns", () => {
     expect(invokePluginAction).not.toHaveBeenCalledWith(
       expect.objectContaining({ actionId: "open" }),
     );
+  });
+
+  it("opens a verified-bound preview chat directly after restart when chatEnabled is empty", async () => {
+    setupShelf();
+    usePluginStore.setState({ chatEnabled: {} });
+    await renderShell();
+    const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("chat"),
+    );
+    expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    expect(setPluginChatEnabled).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "session-1",
+      true,
+    );
+    expect(mockAcpCreateSession).not.toHaveBeenCalled();
+    expect(invokePluginAction).not.toHaveBeenCalledWith(
+      expect.objectContaining({ actionId: "open" }),
+    );
+  });
+
+  it("opens Settings on the Benchmarks section from the Benchmarks sidebar options menu", async () => {
+    await renderShell();
+    expect(screen.getByTestId("active-view")).toHaveTextContent("home");
+    fireEvent.keyDown(
+      await screen.findByRole("button", { name: "Options for Benchmarks" }),
+      { key: "Enter" },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Benchmark settings" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("active-view")).toHaveTextContent("settings"),
+    );
+    const settingsNav = within(
+      screen.getByRole("navigation", { name: "Settings navigation" }),
+    );
+    expect(
+      settingsNav.getByRole("button", { name: "Benchmarks" }),
+    ).toHaveAttribute("aria-current", "page");
   });
 
   it("locks from the sidebar in a bound chat and skips the private chat and profile on Back", async () => {

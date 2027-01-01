@@ -142,19 +142,26 @@ function renderView() {
   return { ...props, unmount };
 }
 
-function renderNav(collapsed = false, activeSessionId?: string) {
+function renderNav(
+  collapsed = false,
+  activeSessionId?: string,
+  active: PluginViewTarget | null = null,
+  activeView?: "home" | "chat" | "settings" | "plugin-view",
+) {
   const onOpen = vi.fn();
   const chat = {
     onCreateChat: vi.fn(async () => "chat-new"),
     onOpenChat: vi.fn(),
     isChatAvailable: vi.fn(() => true),
   };
+  const resolvedView =
+    activeView ?? (active ? "plugin-view" : activeSessionId ? "chat" : "home");
   const { unmount } = renderWithProviders(
     <PluginSidebarNav
       chat={chat}
-      activeView={activeSessionId ? "chat" : "home"}
+      activeView={resolvedView}
       activeSessionId={activeSessionId}
-      active={null}
+      active={active}
       collapsed={collapsed}
       labelTransition=""
       labelVisible={!collapsed}
@@ -558,7 +565,7 @@ describe("plugin sidebar views", () => {
   it("audit_fe_16_regression leaves the preview open and reports a refused write until retry", async () => {
     answerCommands(ITEMS);
     setPlugins([plugin()]);
-    renderNav();
+    renderNav(false, undefined, { pluginId: "sample-plugin", viewId: "shelf" });
     const toggle = await screen.findByRole("button", {
       name: "Shelf",
     });
@@ -578,7 +585,76 @@ describe("plugin sidebar views", () => {
     }
   });
 
-  it("remembers each disclosure without opening the gallery or a chat", async () => {
+  it("opens the gallery and ensures the preview is expanded when clicking the header outside the gallery root", async () => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    window.localStorage.setItem(
+      "flock:sidebar-disclosures",
+      '{"sample-plugin/shelf":false}',
+    );
+    for (const [active, activeView, activeSessionId] of [
+      [null, "home", undefined],
+      [null, "chat", "chat-9"],
+      [null, "settings", undefined],
+      [
+        { pluginId: "sample-plugin", viewId: "shelf", itemId: "a" },
+        "plugin-view",
+        undefined,
+      ],
+    ] as const) {
+      window.localStorage.setItem(
+        "flock:sidebar-disclosures",
+        '{"sample-plugin/shelf":false}',
+      );
+      const { onOpen, chat, unmount } = renderNav(
+        false,
+        activeSessionId,
+        active,
+        activeView,
+      );
+      const header = await screen.findByRole("button", { name: "Shelf" });
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+      ).toBeNull();
+      fireEvent.click(header);
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
+        '{"sample-plugin/shelf":true}',
+      );
+      expect(
+        screen.getByRole("button", { name: "Open Shelf: Sol" }),
+      ).toBeVisible();
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith({
+        pluginId: "sample-plugin",
+        viewId: "shelf",
+      });
+      expect(chat.onOpenChat).not.toHaveBeenCalled();
+      expect(chat.onCreateChat).not.toHaveBeenCalled();
+      unmount();
+    }
+
+    // Already expanded outside the gallery root stays expanded and opens the gallery.
+    const save = vi.spyOn(rootSettings, "saveSidebarDisclosure");
+    try {
+      const { onOpen, unmount } = renderNav(false, undefined, null, "home");
+      const header = await screen.findByRole("button", { name: "Shelf" });
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      save.mockClear();
+      fireEvent.click(header);
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(save).not.toHaveBeenCalled();
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith({
+        pluginId: "sample-plugin",
+        viewId: "shelf",
+      });
+      unmount();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it("toggles and remembers each disclosure when the gallery root is already active", async () => {
     const sample = plugin();
     sample.contributions.sidebarViews.push({
       ...VIEW,
@@ -587,11 +663,13 @@ describe("plugin sidebar views", () => {
     });
     answerCommands(ITEMS);
     setPlugins([sample]);
-    const { onOpen, chat, unmount } = renderNav();
+    const shelfRoot = { pluginId: "sample-plugin", viewId: "shelf" };
+    const { onOpen, chat, unmount } = renderNav(false, undefined, shelfRoot);
     const toggle = await screen.findByRole("button", {
       name: "Shelf",
     });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-current", "page");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
@@ -607,18 +685,147 @@ describe("plugin sidebar views", () => {
     expect(chat.onOpenChat).not.toHaveBeenCalled();
     expect(chat.onCreateChat).not.toHaveBeenCalled();
     unmount();
-    const again = renderNav();
+    const again = renderNav(false, undefined, shelfRoot);
     fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
     expect(
       screen.getByRole("button", { name: "Open Shelf: Sol" }),
     ).toBeVisible();
     expect(again.onOpen).not.toHaveBeenCalled();
     again.unmount();
-    renderNav();
+    renderNav(false, undefined, shelfRoot);
     expect(screen.getByRole("button", { name: "Shelf" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
+  });
+
+  it("collapses and expands the preview in place on ArrowLeft and ArrowRight outside the gallery root without navigating", async () => {
+    answerCommands(ITEMS);
+    setPlugins([plugin()]);
+    for (const [active, activeView, activeSessionId] of [
+      [null, "home", undefined],
+      [null, "chat", "chat-9"],
+      [null, "settings", undefined],
+      [
+        { pluginId: "sample-plugin", viewId: "shelf", itemId: "a" },
+        "plugin-view",
+        undefined,
+      ],
+    ] as const) {
+      window.localStorage.setItem(
+        "flock:sidebar-disclosures",
+        '{"sample-plugin/shelf":true}',
+      );
+      const { onOpen, chat, unmount } = renderNav(
+        false,
+        activeSessionId,
+        active,
+        activeView,
+      );
+      const header = await screen.findByRole("button", { name: "Shelf" });
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(
+        screen.getByRole("button", { name: "Open Shelf: Sol" }),
+      ).toBeVisible();
+
+      fireEvent.keyDown(header, { key: "ArrowLeft" });
+      expect(header).toHaveAttribute("aria-expanded", "false");
+      expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
+        '{"sample-plugin/shelf":false}',
+      );
+      expect(
+        screen.queryByRole("button", { name: "Open Shelf: Sol" }),
+      ).toBeNull();
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(chat.onOpenChat).not.toHaveBeenCalled();
+      expect(chat.onCreateChat).not.toHaveBeenCalled();
+
+      // ArrowLeft again while collapsed does not save or navigate.
+      const save = vi.spyOn(rootSettings, "saveSidebarDisclosure");
+      try {
+        fireEvent.keyDown(header, { key: "ArrowLeft" });
+        expect(header).toHaveAttribute("aria-expanded", "false");
+        expect(save).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+      } finally {
+        save.mockRestore();
+      }
+
+      // ArrowRight expands in place without opening the gallery.
+      fireEvent.keyDown(header, { key: "ArrowRight" });
+      expect(header).toHaveAttribute("aria-expanded", "true");
+      expect(window.localStorage.getItem("flock:sidebar-disclosures")).toBe(
+        '{"sample-plugin/shelf":true}',
+      );
+      expect(
+        screen.getByRole("button", { name: "Open Shelf: Sol" }),
+      ).toBeVisible();
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(chat.onOpenChat).not.toHaveBeenCalled();
+      expect(chat.onCreateChat).not.toHaveBeenCalled();
+
+      // ArrowRight again while expanded does not save or navigate.
+      const saveExpanded = vi.spyOn(rootSettings, "saveSidebarDisclosure");
+      try {
+        fireEvent.keyDown(header, { key: "ArrowRight" });
+        expect(header).toHaveAttribute("aria-expanded", "true");
+        expect(saveExpanded).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+      } finally {
+        saveExpanded.mockRestore();
+      }
+      unmount();
+    }
+
+    // On the gallery root itself, ArrowLeft and ArrowRight also toggle in place.
+    window.localStorage.setItem(
+      "flock:sidebar-disclosures",
+      '{"sample-plugin/shelf":true}',
+    );
+    const { onOpen, unmount } = renderNav(
+      false,
+      undefined,
+      { pluginId: "sample-plugin", viewId: "shelf" },
+      "plugin-view",
+    );
+    const header = await screen.findByRole("button", { name: "Shelf" });
+    fireEvent.keyDown(header, { key: "ArrowLeft" });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(header, { key: "ArrowRight" });
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(onOpen).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it("enables and opens a verified-bound preview chat after restart when chatEnabled is empty", async () => {
+    answerCommands(ITEMS);
+    vi.mocked(api.setPluginChatEnabled).mockResolvedValue(undefined);
+    usePluginStore.getState().applySnapshot(
+      sampleSnapshot({
+        plugins: [plugin()],
+        chatEnabled: {},
+        sidebarLinks: { "sample-plugin/shelf": { b: "chat-9" } },
+        sidebarOwnedChats: { "sample-plugin": ["chat-9"] },
+      }),
+    );
+    const { chat, onOpen } = renderNav();
+    const row = await screen.findByRole("button", { name: "Open Shelf: Sol" });
+    vi.mocked(api.invokePluginAction).mockClear();
+    fireEvent.click(row);
+    await waitFor(() => expect(chat.onOpenChat).toHaveBeenCalledWith("chat-9"));
+    expect(api.restorePluginChat).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "chat-9",
+    );
+    expect(api.setPluginChatEnabled).toHaveBeenCalledExactlyOnceWith(
+      "sample-plugin",
+      "chat-9",
+      true,
+    );
+    expect(chat.onCreateChat).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(api.invokePluginAction).not.toHaveBeenCalled();
   });
 
   it("verifies the binding before opening without invalidating the list", async () => {

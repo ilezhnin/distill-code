@@ -42,7 +42,8 @@
     "add": "Add",
     "openTranscript": "Open transcript",
     "reveal": "Show folder",
-    "rowMenu": "Actions for {{name}}"
+    "rowMenu": "Actions for {{name}}",
+    "settings": "Benchmark settings"
   },
   "toolbar": {
     "runs": "Runs and history",

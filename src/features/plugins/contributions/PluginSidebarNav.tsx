@@ -43,6 +43,7 @@ interface SidebarChatProps {
 
 function PreviewGroup({
   header,
+  isGalleryActive,
   chat,
   activeSessionId,
   activeView,
@@ -51,6 +52,7 @@ function PreviewGroup({
   onOpen,
 }: {
   header: Omit<ComponentProps<typeof SidebarNavItem>, "onClick">;
+  isGalleryActive: boolean;
   plugin: PluginInfo;
   view: PluginSidebarViewDescriptor;
   onOpen: (itemId?: string) => void;
@@ -91,10 +93,10 @@ function PreviewGroup({
       )
     : [];
   const more = items.length - shown.length;
-  const toggle = () => {
+  const setDisclosure = (next: boolean) => {
     setFailure(null);
-    setExpanded(!expanded);
-    const write = saveSidebarDisclosure(key, !expanded);
+    setExpanded(next);
+    const write = saveSidebarDisclosure(key, next);
     pendingWrite.current = write;
     void write
       .catch(() => setFailure(failed))
@@ -104,6 +106,16 @@ function PreviewGroup({
         setExpanded(sidebarExpanded(key));
       });
   };
+  const handleHeaderClick = () => {
+    if (!isGalleryActive) {
+      if (!expanded) {
+        setDisclosure(true);
+      }
+      onOpen();
+      return;
+    }
+    setDisclosure(!expanded);
+  };
   return (
     <>
       <div className="group/section-header flex items-center">
@@ -112,8 +124,13 @@ function PreviewGroup({
             {...header}
             listId={listId}
             listExpanded={expanded}
-            title={toggleLabel}
-            onClick={toggle}
+            onListExpandedChange={setDisclosure}
+            title={
+              isGalleryActive
+                ? toggleLabel
+                : t("sidebarView.viewItem", { name: view.label })
+            }
+            onClick={handleHeaderClick}
           />
         </div>
         <PluginSidebarVisibilityMenu
@@ -231,10 +248,15 @@ export function PluginSidebarNav({
                   onClick={() => onOpen?.(target)}
                 />
               );
+            const isGalleryActive =
+              active?.pluginId === plugin.id &&
+              active.viewId === view.id &&
+              !active.itemId;
             return (
               <PreviewGroup
                 key={key}
                 header={header}
+                isGalleryActive={isGalleryActive}
                 plugin={plugin}
                 view={view}
                 {...chatProps}

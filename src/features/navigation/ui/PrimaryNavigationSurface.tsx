@@ -1,6 +1,10 @@
 import {
   Fragment,
   forwardRef,
+  useEffect,
+  useId,
+  useRef,
+  useState,
   type CSSProperties,
   type ComponentProps,
   type KeyboardEventHandler,
@@ -8,7 +12,7 @@ import {
   type Ref,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpCircle, Pause } from "lucide-react";
+import { ArrowUpCircle, MoreHorizontal, Pause } from "lucide-react";
 import type { SidebarChatHandlers } from "@/features/plugins/lib/useSidebarItemChat";
 import type { AppView } from "@/app/AppShell";
 import { PaneSurface } from "@/app/layout/panes/paneChrome";
@@ -17,6 +21,8 @@ import {
   BENCHMARK_SECTIONS,
   type BenchmarkSection,
 } from "@/features/benchmarks/lib/benchmarkNavigation";
+import { SIDEBAR_SECTION_HEADER_ACTION_REVEAL_CLASS } from "@/features/sessions/ui/session-list/SidebarSectionHeader";
+import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
 import {
   DEFAULT_SETTINGS_SECTION,
   type SETTINGS_SECTIONS,
@@ -27,7 +33,18 @@ import {
   type PluginViewTarget,
 } from "@/features/plugins/contributions/PluginSidebarNav";
 import { cn } from "@/shared/lib/cn";
+import {
+  saveSidebarDisclosure,
+  sidebarExpanded,
+} from "@/shared/preferences/rootSettings";
+import { Button } from "@/shared/ui/button";
 import { CollapseReveal } from "@/shared/ui/collapse-reveal";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 import { Spinner } from "@/shared/ui/spinner";
 import {
   SIDEBAR_PANEL_ELEVATED_HOVER_SHADOW_CLASS,
@@ -45,6 +62,8 @@ import {
   SidebarNavBenchmarksIcon,
 } from "./sidebarNavIcons";
 import { SidebarPinnedSection } from "./SidebarPinnedSection";
+
+const BENCHMARKS_DISCLOSURE_KEY = "benchmarks";
 
 type SidebarNavItemIcon = NonNullable<
   ComponentProps<typeof SidebarNavItem>["icon"]
@@ -124,9 +143,43 @@ export const PrimaryNavigationSurface = forwardRef<
   ref,
 ) {
   const { t } = useTranslation(["sidebar", "settings", "benchmarks"]);
-  // Benchmarks lists its sections under itself, like a project lists its
-  // chats, for as long as a benchmark page is open.
-  const benchmarksExpanded = !navCollapsed && activeView === "benchmarks";
+  const benchmarksListId = useId();
+  const [benchmarksOpen, setBenchmarksOpen] = useState(() =>
+    sidebarExpanded(BENCHMARKS_DISCLOSURE_KEY, false),
+  );
+  const pendingBenchmarksWrite = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    const read = () => {
+      if (!pendingBenchmarksWrite.current) {
+        setBenchmarksOpen(sidebarExpanded(BENCHMARKS_DISCLOSURE_KEY, false));
+      }
+    };
+    window.addEventListener("storage", read);
+    return () => window.removeEventListener("storage", read);
+  }, []);
+  const setBenchmarksDisclosure = (next: boolean) => {
+    setBenchmarksOpen(next);
+    const write = saveSidebarDisclosure(BENCHMARKS_DISCLOSURE_KEY, next);
+    pendingBenchmarksWrite.current = write;
+    void write
+      .catch(() => {})
+      .finally(() => {
+        if (pendingBenchmarksWrite.current !== write) return;
+        pendingBenchmarksWrite.current = null;
+        setBenchmarksOpen(sidebarExpanded(BENCHMARKS_DISCLOSURE_KEY, false));
+      });
+  };
+  const benchmarksExpanded = !navCollapsed && benchmarksOpen;
+  const handleBenchmarksClick = () => {
+    if (activeView !== "benchmarks") {
+      if (!benchmarksOpen) {
+        setBenchmarksDisclosure(true);
+      }
+      onNavigate?.("benchmarks");
+      return;
+    }
+    setBenchmarksDisclosure(!benchmarksOpen);
+  };
   const mainNavItems: readonly {
     id: AppView;
     label: string;
@@ -202,56 +255,105 @@ export const PrimaryNavigationSurface = forwardRef<
               {mainNavItems.map((item) => {
                 const hasSections = item.id === "benchmarks" && !navCollapsed;
                 // While the list is open its section carries the highlight,
-                // the way a project's selected chat does, not the parent row.
-                const isActive = activeView === item.id && !hasSections;
+                // the way a project's selected chat does; when collapsed the
+                // parent row carries it.
+                const isActive =
+                  activeView === item.id &&
+                  !(hasSections && benchmarksExpanded);
+                const navButton = (
+                  <SidebarNavItem
+                    navId={item.id}
+                    icon={item.icon}
+                    label={item.label}
+                    collapsed={navCollapsed}
+                    labelTransition={labelTransition}
+                    labelVisible={navLabelVisible}
+                    isActive={isActive}
+                    listId={hasSections ? benchmarksListId : undefined}
+                    listExpanded={hasSections ? benchmarksExpanded : undefined}
+                    onListExpandedChange={
+                      hasSections ? setBenchmarksDisclosure : undefined
+                    }
+                    onClick={
+                      hasSections
+                        ? handleBenchmarksClick
+                        : () => onNavigate?.(item.id)
+                    }
+                    trailingIcon={
+                      item.id === "benchmarks" && benchmarkProgress ? (
+                        <span className="inline-flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+                          {benchmarkProgress.paused ? (
+                            <Pause aria-hidden="true" className="size-3" />
+                          ) : (
+                            <Spinner
+                              decorative
+                              className="size-3 text-chart-1"
+                            />
+                          )}
+                          {benchmarkProgress.settled}/{benchmarkProgress.total}
+                        </span>
+                      ) : undefined
+                    }
+                    trailingLabel={
+                      item.id === "benchmarks" && benchmarkProgress
+                        ? [
+                            benchmarkProgress.paused
+                              ? t("benchmarks:states.paused")
+                              : null,
+                            t("benchmarks:activity.sidebar", {
+                              settled: benchmarkProgress.settled,
+                              total: benchmarkProgress.total,
+                            }),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : undefined
+                    }
+                  />
+                );
                 return (
                   <Fragment key={item.id}>
-                    <SidebarNavItem
-                      navId={item.id}
-                      icon={item.icon}
-                      label={item.label}
-                      collapsed={navCollapsed}
-                      labelTransition={labelTransition}
-                      labelVisible={navLabelVisible}
-                      isActive={isActive}
-                      listExpanded={
-                        hasSections ? benchmarksExpanded : undefined
-                      }
-                      onClick={() => onNavigate?.(item.id)}
-                      trailingIcon={
-                        item.id === "benchmarks" && benchmarkProgress ? (
-                          <span className="inline-flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                            {benchmarkProgress.paused ? (
-                              <Pause aria-hidden="true" className="size-3" />
-                            ) : (
-                              <Spinner
-                                decorative
-                                className="size-3 text-chart-1"
-                              />
-                            )}
-                            {benchmarkProgress.settled}/
-                            {benchmarkProgress.total}
-                          </span>
-                        ) : undefined
-                      }
-                      trailingLabel={
-                        item.id === "benchmarks" && benchmarkProgress
-                          ? [
-                              benchmarkProgress.paused
-                                ? t("benchmarks:states.paused")
-                                : null,
-                              t("benchmarks:activity.sidebar", {
-                                settled: benchmarkProgress.settled,
-                                total: benchmarkProgress.total,
-                              }),
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                          : undefined
-                      }
-                    />
                     {hasSections ? (
-                      <CollapseReveal open={benchmarksExpanded}>
+                      <div className="group/section-header flex items-center">
+                        <div className="min-w-0 flex-1">{navButton}</div>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              flush
+                              className={cn(
+                                "size-5 shrink-0",
+                                SIDEBAR_SECTION_HEADER_ACTION_REVEAL_CLASS,
+                              )}
+                              aria-label={t("sidebar:menu.optionsFor", {
+                                label: item.label,
+                              })}
+                            >
+                              <MoreHorizontal
+                                aria-hidden="true"
+                                className="size-4"
+                              />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onSelect={() => requestOpenSettings("benchmarks")}
+                            >
+                              {t("benchmarks:actions.settings")}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    ) : (
+                      navButton
+                    )}
+                    {hasSections ? (
+                      <CollapseReveal
+                        id={benchmarksListId}
+                        open={benchmarksExpanded}
+                      >
                         <div data-sidebar-benchmark-sections>
                           {BENCHMARK_SECTIONS.map((section) => (
                             <SidebarNavSubItem
@@ -259,6 +361,7 @@ export const PrimaryNavigationSurface = forwardRef<
                               navId={`benchmarks-${section}`}
                               label={t(`benchmarks:sections.${section}`)}
                               isActive={
+                                activeView === "benchmarks" &&
                                 benchmarksExpanded &&
                                 activeBenchmarkSection === section
                               }

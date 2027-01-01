@@ -265,6 +265,52 @@ pub(super) async fn links(
         .fetch_all(pool).await.map_err(failure)
 }
 
+pub(super) async fn verified_link(
+    pool: &SqlitePool,
+    plugin: &str,
+    chat: &str,
+) -> Result<Option<(String, String)>, String> {
+    sqlx::query_as(
+        "SELECT l.view, l.item
+        FROM plugin_links l
+        JOIN plugin_eligible_chats s ON s.id = l.session
+        WHERE l.plugin = ? AND l.session = ? AND l.verified = 1",
+    )
+    .bind(plugin)
+    .bind(chat)
+    .fetch_optional(pool)
+    .await
+    .map_err(failure)
+}
+
+pub(super) async fn pending_created_link(
+    pool: &SqlitePool,
+    plugin: &str,
+    ticket: &str,
+    chat: &str,
+    activation: &str,
+) -> Result<Option<(String, String)>, String> {
+    sqlx::query_as(
+        "SELECT l.view, l.item
+        FROM plugin_links l
+        JOIN plugin_eligible_chats s ON s.id = l.session AND s.selection = l.selection
+        WHERE l.plugin = ?
+          AND l.ticket = ?
+          AND l.session = ?
+          AND l.activation = ?
+          AND l.verified = 0
+          AND l.created_here = 1
+          AND l.expires >= unixepoch()",
+    )
+    .bind(plugin)
+    .bind(ticket)
+    .bind(chat)
+    .bind(activation)
+    .fetch_optional(pool)
+    .await
+    .map_err(failure)
+}
+
 // Empty reservations cannot have an owner after process restart. Attached
 // pending chats, including failed starts, must survive and be reused.
 pub(super) async fn restart(pool: &SqlitePool) -> Result<(), String> {
