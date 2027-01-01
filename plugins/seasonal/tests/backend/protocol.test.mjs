@@ -173,7 +173,7 @@ test("stdio observes local boundaries, priority, inactive gaps, DST, and cancell
   auto("2026-12-15T00:00:00-08:00");
   auto("2026-12-24T00:00:00-08:00");
   auto("2026-12-27T00:00:00-08:00");
-  auto("2026-12-31T23:00:00-08:00");
+  auto("2026-12-31T00:00:00-08:00");
   auto("2027-01-01T00:00:00-08:00");
   auto("2026-12-31T23:00:00-08:00", { [`exclude-${WINTER}`]: true });
   auto("2026-11-30T23:00:00-08:00", { [`exclude-${WINTER}`]: true });
@@ -211,7 +211,16 @@ test("stdio observes local boundaries, priority, inactive gaps, DST, and cancell
     results[2].nextChangeMs,
     Date.parse("2026-03-13T00:00:00-07:00"),
   );
+  assert.equal(
+    results[6].nextChangeMs,
+    Date.parse("2026-12-31T00:00:00-08:00"),
+  );
+  assert.equal(results[6].nextLabel, results[7].currentLabel);
   assert.equal(results[7].currentLabel, "Christmas and New Year · Countdown");
+  assert.equal(
+    results[7].nextChangeMs,
+    Date.parse("2027-01-01T00:00:00-08:00"),
+  );
   assert.equal(results[7].nextLabel, results[8].currentLabel);
   assert.equal(
     results[9].nextChangeMs,

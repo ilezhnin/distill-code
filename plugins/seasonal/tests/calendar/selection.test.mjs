@@ -8,7 +8,7 @@ import {
   resolveSeasonalSelection,
 } from "../../src/selection/selection.mjs";
 
-const now = new Date(2026, 11, 31, 22, 59, 59);
+const now = new Date(2026, 11, 30, 23, 59, 59);
 const empty = { current: null, upcoming: null };
 
 describe("seasonal selection", () => {
@@ -46,16 +46,21 @@ describe("seasonal selection", () => {
     const settings = { mode: "automatic", manualEvent: "perseids" };
     const resolve = (date) => resolveSeasonalSelection(settings, date);
     const countdown = resolve(now).upcoming;
-    assert.equal(resolve(now).current.stage, "buildup");
+    assert.equal(resolve(now).current.stage, "afterglow");
     assert.equal(countdown.at, +now + 1000);
     assert.equal(
       resolve(new Date(countdown.at)).current.stage,
       "new-year-countdown",
     );
     assert.equal(
-      resolve(new Date(countdown.at + 3_600_000)).current.stage,
-      "new-year",
+      resolve(new Date(2026, 11, 31, 12)).current.stage,
+      "new-year-countdown",
     );
+    assert.equal(
+      resolve(new Date(countdown.at)).upcoming.at,
+      +new Date(2027, 0, 1),
+    );
+    assert.equal(resolve(new Date(2027, 0, 1)).current.stage, "new-year");
     assert.equal(
       resolve(new Date(2027, 0, 8, 14)).current.id,
       "winter-wonderland",

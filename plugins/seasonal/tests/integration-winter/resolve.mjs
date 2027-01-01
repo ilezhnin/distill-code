@@ -20,7 +20,7 @@ export const stages = [
   ["ambient", "w-ambient", "2026-12-05T12:00:00"],
   ["buildup", "w-buildup", "2026-12-20T12:00:00"],
   ["celebration", "w-celebration", "2026-12-25T12:00:00"],
-  ["new-year-countdown", "w-new-year-countdown", "2026-12-31T23:30:00"],
+  ["new-year-countdown", "w-new-year-countdown", "2026-12-31T12:00:00"],
   ["new-year", "w-new-year", "2027-01-01T12:00:00"],
   ["afterglow", "w-afterglow", "2027-01-03T12:00:00"],
 ];

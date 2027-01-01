@@ -1,6 +1,6 @@
 {
   "id": "seasonal",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "Seasonal themes",
   "description": "Decorate Flock for seasonal occasions and optionally play sounds when a turn finishes.",
   "hostApi": "^1.6",

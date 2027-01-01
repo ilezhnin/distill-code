@@ -305,8 +305,7 @@ function calendarWindows(year) {
     [localDate(year, 11, 15), "buildup"],
     [localDate(year, 11, 24), "celebration"],
     [localDate(year, 11, 27), "afterglow"],
-    [localDate(year, 11, 31), "buildup"],
-    [localDate(year, 11, 31, 23), "new-year-countdown"],
+    [localDate(year, 11, 31), "new-year-countdown"],
     [localDate(year + 1, 0, 1), null],
   ];
   winterStages.forEach(([start, stage], index) => {

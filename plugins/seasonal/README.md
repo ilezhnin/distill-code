@@ -39,5 +39,5 @@ node build/pack.mjs "$OUT/compiled" "$OUT/es" --locale es
 manifest and [completion sounds](decorations/paper/CREDITS.md), verifies
 the archive and prints its SHA-256. English is the default. Keep the two
 outputs in separate directories. Both reject existing files. Distribute
-`en/seasonal-0.1.1.flockplugin` as `seasonal-0.1.1.flockplugin` and
-`es/seasonal-0.1.1.flockplugin` as `seasonal-0.1.1-es.flockplugin`.
+`en/seasonal-0.1.2.flockplugin` as `seasonal-0.1.2.flockplugin` and
+`es/seasonal-0.1.2.flockplugin` as `seasonal-0.1.2-es.flockplugin`.

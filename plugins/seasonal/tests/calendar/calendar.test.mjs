@@ -86,19 +86,13 @@ describe("local seasonal calendar", () => {
     [local(2026, 12, 1), "ambient", local(2026, 12, 15), "buildup"],
     [local(2026, 12, 15), "buildup", local(2026, 12, 24), "celebration"],
     [local(2026, 12, 24), "celebration", local(2026, 12, 27), "afterglow"],
-    [local(2026, 12, 27), "afterglow", local(2026, 12, 31), "buildup"],
     [
+      local(2026, 12, 27),
+      "afterglow",
       local(2026, 12, 31),
-      "buildup",
-      local(2026, 12, 31, 23),
       "new-year-countdown",
     ],
-    [
-      local(2026, 12, 31, 23),
-      "new-year-countdown",
-      local(2027, 1, 1),
-      "new-year",
-    ],
+    [local(2026, 12, 31), "new-year-countdown", local(2027, 1, 1), "new-year"],
     [local(2027, 1, 1), "new-year", local(2027, 1, 2), "afterglow"],
     [local(2027, 1, 2), "afterglow", local(2027, 1, 8), "ambient"],
   ]) {

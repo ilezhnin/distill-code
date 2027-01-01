@@ -194,7 +194,7 @@ test("the combined catalog includes Halloween, Winter Wonderland and winter stag
   const { compiled, child } = releaseInputs(t, (id) => complete(id, id));
   assert.equal(child.status, 0, child.stderr);
   const { reports, descriptor } = build(compiled);
-  assert.equal(descriptor.version, "0.1.1");
+  assert.equal(descriptor.version, "0.1.2");
   assert.equal(reports.halloween.nodes, 30);
   assert.equal(reports["winter-wonderland"].nodes, 32);
   assert.equal(reports["w-ambient"].nodes, 26);
