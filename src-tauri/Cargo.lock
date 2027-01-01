@@ -1596,7 +1596,7 @@ dependencies = [
 
 [[package]]
 name = "flock-monitor"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "clap",
  "fs2",
@@ -1625,7 +1625,7 @@ dependencies = [
 
 [[package]]
 name = "flockctl"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "clap",
  "getrandom 0.4.3",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "levocat-flock"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5664,7 +5664,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-flockctl"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "axum",
  "getrandom 0.4.3",

@@ -1,6 +1,6 @@
 [package]
 name = "flockctl"
-version = "0.6.4"
+version = "0.6.5"
 description = "Command-line control of the Levocat Flock desktop app"
 authors = ["Ivan Lezhnin"]
 edition = "2021"

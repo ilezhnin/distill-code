@@ -1,6 +1,6 @@
 [package]
 name = "levocat-flock"
-version = "0.6.4"
+version = "0.6.5"
 description = "Levocat Flock desktop app"
 authors = ["Ivan Lezhnin"]
 edition = "2021"
