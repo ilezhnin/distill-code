@@ -65,7 +65,7 @@ async fn read_usage(
     account: &ProviderAccount,
     refresh_oauth: bool,
 ) -> Result<(Value, Value, Option<String>), String> {
-    let env: HashMap<String, String> = provider_accounts::scoped_env(
+    let mut env: HashMap<String, String> = provider_accounts::scoped_env(
         app,
         account,
         managed_acp_tools::provider_env(app)
@@ -75,6 +75,9 @@ async fn read_usage(
     )?
     .into_iter()
     .collect();
+    for &(key, value) in crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF {
+        env.insert(key.into(), value.into());
+    }
     let binary = managed_acp_tools::native_cli_path(app, "claude-acp")
         .ok_or("Install the Claude provider to read account status")?;
     let home = provider_accounts::account_home(app, account)?;
@@ -488,33 +491,65 @@ fn account_plan(app: &AppHandle, account: &ProviderAccount, identity: &Value) ->
     plan_label(identity, &profile["oauthAccount"])
 }
 
+fn normalize_plan_name(plan: &str) -> Option<String> {
+    let trimmed = plan.trim();
+    if trimmed.is_empty() || trimmed.len() > 40 || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let normalized = match trimmed.to_ascii_lowercase().as_str() {
+        "claude_ultra" | "ultra" | "claude ultra" => "Ultra",
+        "claude_max" | "max" | "claude max" => "Max",
+        "claude_pro" | "pro" | "claude pro" => "Pro",
+        "claude_team" | "team" | "claude team" => "Team",
+        "claude_enterprise" | "enterprise" | "claude enterprise" => "Enterprise",
+        "claude_free" | "free" | "claude free" => "Free",
+        "none" | "null" | "unknown" => return None,
+        _ => {
+            // Preserve future Anthropic plan display names so a tier rename
+            // never clears status.subscription and skips usage reads.
+            let stripped = trimmed
+                .strip_prefix("Claude ")
+                .or_else(|| trimmed.strip_prefix("claude "))
+                .or_else(|| trimmed.strip_prefix("claude_"))
+                .unwrap_or(trimmed)
+                .trim();
+            return (!stripped.is_empty()).then(|| stripped.to_owned());
+        }
+    };
+    Some(normalized.to_owned())
+}
+
 fn plan_label(identity: &Value, profile: &Value) -> Option<String> {
     // Never borrow profile metadata from a different signed-in identity.
     let profile = match (identity["email"].as_str(), profile["emailAddress"].as_str()) {
         (Some(email), Some(saved)) if email.eq_ignore_ascii_case(saved) => profile,
         _ => &Value::Null,
     };
-    let family = |plan: &str| match plan {
-        "claude_max" | "max" | "Claude Max" => Some("Max"),
-        "claude_pro" | "pro" | "Claude Pro" => Some("Pro"),
-        "claude_team" | "team" | "Claude Team" => Some("Team"),
-        "claude_enterprise" | "enterprise" | "Claude Enterprise" => Some("Enterprise"),
-        "claude_free" | "free" | "Claude Free" => Some("Free"),
-        _ => None,
-    };
-    let name = profile["organizationType"]
+    // Claude Code 2.1.355+ records `planDisplayName` (e.g. "Ultra") in
+    // `.claude.json` instead of `organizationType` and rate-limit tier fields,
+    // and returns `"Claude Ultra"` in `initialize`'s `subscriptionType`.
+    let name = profile["planDisplayName"]
         .as_str()
-        .and_then(family)
-        .or_else(|| identity["subscriptionType"].as_str().and_then(family))?;
+        .and_then(normalize_plan_name)
+        .or_else(|| {
+            profile["organizationType"]
+                .as_str()
+                .and_then(normalize_plan_name)
+        })
+        .or_else(|| {
+            identity["subscriptionType"]
+                .as_str()
+                .and_then(normalize_plan_name)
+        })?;
     let tier = profile["userRateLimitTier"]
         .as_str()
         .filter(|value| !value.is_empty())
         .or_else(|| profile["organizationRateLimitTier"].as_str());
-    // Anthropic renamed Max 20x to Ultra and Max 5x to plain Max; the profile
-    // still reports both as claude_max with the old tier codes.
-    Some(match (name, tier) {
+    // Older profiles still report both Max 20x (Ultra) and Max 5x (Max) as
+    // claude_max with the legacy tier codes.
+    Some(match (name.as_str(), tier) {
         ("Max", Some("default_claude_max_20x")) => "Ultra".into(),
-        _ => name.into(),
+        _ => name,
     })
 }
 
@@ -927,6 +962,9 @@ async fn run_renewal(
         .collect();
     env.insert("CLAUDE_CODE_OAUTH_REFRESH_TOKEN".into(), token.into());
     env.insert("CLAUDE_CODE_OAUTH_SCOPES".into(), scopes.into());
+    for &(key, value) in crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF {
+        env.insert(key.into(), value.into());
+    }
     let binary = managed_acp_tools::native_cli_path(app, "claude-acp")
         .ok_or("Install the Claude provider to renew its sign-in")?;
     let mut command = Command::new(binary);
@@ -1567,6 +1605,115 @@ mod tests {
             json!({"balance":{"credits":{"amount_minor":0,"exponent":2}},"currency":"USD","auto_reload_settings":{"enabled":true}}),
         );
         assert!(reloading.on_credits);
+    }
+
+    #[test]
+    fn ultra_subscription_and_plan_display_name_are_recognized_without_legacy_fields() {
+        let identity = json!({
+            "email": "a@example.test",
+            "subscriptionType": "Claude Ultra",
+            "apiProvider": "firstParty"
+        });
+        let profile = json!({
+            "emailAddress": "a@example.test",
+            "planDisplayName": "Ultra"
+        });
+        assert_eq!(plan_label(&identity, &profile).as_deref(), Some("Ultra"));
+        // Without a profile file (or with a mismatched email), initialize's
+        // subscriptionType alone still yields Ultra.
+        assert_eq!(
+            plan_label(&identity, &Value::Null).as_deref(),
+            Some("Ultra")
+        );
+        let mismatched = json!({"emailAddress": "other@example.test", "planDisplayName": "Pro"});
+        assert_eq!(plan_label(&identity, &mismatched).as_deref(), Some("Ultra"));
+        // Email-matched planDisplayName overrides a stale subscriptionType.
+        let stale_identity = json!({"email": "a@example.test", "subscriptionType": "Claude Pro"});
+        assert_eq!(
+            plan_label(&stale_identity, &profile).as_deref(),
+            Some("Ultra")
+        );
+        // Future renamed plans normalize cleanly instead of breaking usage reads.
+        assert_eq!(
+            plan_label(
+                &json!({"email": "a@example.test", "subscriptionType": "Claude Apex"}),
+                &Value::Null
+            )
+            .as_deref(),
+            Some("Apex")
+        );
+        assert_eq!(
+            plan_label(
+                &json!({"email": "a@example.test", "subscriptionType": "none"}),
+                &Value::Null
+            ),
+            None
+        );
+        assert_eq!(
+            plan_label(
+                &json!({"email": "a@example.test", "subscriptionType": "unknown"}),
+                &Value::Null
+            ),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn claude_ultra_identity_fetches_usage_instead_of_returning_unknown() {
+        struct UltraUsage {
+            inner: ScriptedUsage,
+        }
+        impl UsageIo for UltraUsage {
+            fn account(&self) -> &ProviderAccount {
+                self.inner.account()
+            }
+            fn saved_oauth(&mut self) -> Result<Value, String> {
+                self.inner.saved_oauth()
+            }
+            fn probe(
+                &mut self,
+                refresh: bool,
+            ) -> BoxFuture<'_, Result<(Value, Option<String>), String>> {
+                self.inner.probes.push(refresh);
+                Box::pin(async {
+                    Ok((
+                        json!({
+                            "email": "a@example.test",
+                            "subscriptionType": "Claude Ultra",
+                            "apiProvider": "firstParty"
+                        }),
+                        Some("2.1.355".into()),
+                    ))
+                })
+            }
+            fn plan(&mut self, identity: &Value) -> Option<String> {
+                plan_label(
+                    identity,
+                    &json!({"emailAddress": "a@example.test", "planDisplayName": "Ultra"}),
+                )
+            }
+            fn signed_in(&mut self) -> BoxFuture<'_, Option<bool>> {
+                self.inner.signed_in()
+            }
+            fn fetch_usage<'a>(
+                &'a mut self,
+                version: Option<&'a str>,
+            ) -> BoxFuture<'a, Result<Value, claude_resets::RequestError>> {
+                self.inner.fetch_usage(version)
+            }
+        }
+        let mut io = UltraUsage {
+            inner: ScriptedUsage::new(
+                "claude-ultra-plan-read",
+                live_oauth(now_ms() + 3_600_000),
+                live_oauth(now_ms() + 3_600_000),
+            ),
+        };
+        let status = fetch_with(&mut io).await.unwrap();
+        assert_eq!(status.state, AccountState::Ready);
+        assert_eq!(status.subscription.as_deref(), Some("Ultra"));
+        assert_eq!(status.limits.len(), 1);
+        assert_eq!(io.inner.sent, 1);
     }
 
     #[test]

@@ -22,7 +22,7 @@ assert(installed, "Pass the installed claude-agent-acp package directory");
 const packageInfo = JSON.parse(
   await readFile(join(installed, "package.json"), "utf8"),
 );
-assert.equal(packageInfo.version, "0.119.2");
+assert.equal(packageInfo.version, "0.120.1");
 const titleControlOnly = process.argv.includes("--title-control-only");
 const root = await mkdtemp(join(tmpdir(), "distill-policy-"));
 const workspace = join(root, "workspace");
@@ -219,7 +219,13 @@ try {
     ANTHROPIC_API_KEY: "synthetic-test-key",
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    DISABLE_TELEMETRY: "1",
+    DISABLE_ERROR_REPORTING: "1",
     DISABLE_AUTOUPDATER: "1",
+    DISABLE_FEEDBACK_COMMAND: "1",
+    DISABLE_BUG_COMMAND: "1",
+    CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: "1",
+    DO_NOT_TRACK: "1",
     CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
     CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "false",
   });

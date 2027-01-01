@@ -375,6 +375,20 @@ Chats and benchmark workers use Claude ACP **0.119.2**, Claude Agent SDK
 See the [Claude Code changelog](https://code.claude.com/docs/en/changelog)
 and [Claude ACP 0.119.2](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp/v/0.119.2).
 
+## Claude Code update, 2027-01-01
+
+Chats and benchmark workers use [Claude ACP 0.120.1](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp/v/0.120.1)
+with Claude Agent SDK **0.3.355** and Claude Code **2.1.355**.
+
+- Account status reads recognize `planDisplayName` from `.claude.json` and
+  `"Claude Ultra"` from `initialize` so subscription plans and usage limits
+  keep reporting when Anthropic updates plan labels.
+- Every Claude bridge, status probe, and benchmark launch sets
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`,
+  `DISABLE_ERROR_REPORTING=1`, `DISABLE_AUTOUPDATER=1`,
+  `DISABLE_FEEDBACK_COMMAND=1`, `DISABLE_BUG_COMMAND=1`,
+  `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`, and `DO_NOT_TRACK=1`.
+
 ## Codex update, 2026-12-22
 
 Chats and benchmark workers use [Codex ACP 2.17.0](https://github.com/agentclientprotocol/codex-acp/releases/tag/v2.17.0)

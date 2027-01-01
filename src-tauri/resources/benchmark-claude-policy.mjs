@@ -12,7 +12,7 @@ const expected = new Map([
   ],
   [
     "v1/acp-agent.js",
-    "6cfbad263b2ecc43b12f363d66af2c3142dd1dc6e530311064c54f520cb4e966",
+    "6cd20202dd6ffbd91607e09ebdc4a825c3c6307acd3826d9beefd57aa1038d85",
   ],
   [
     "session-titles.js",

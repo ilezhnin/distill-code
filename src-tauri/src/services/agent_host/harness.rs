@@ -111,6 +111,25 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
     ("GROK_CURSOR_SESSIONS_ENABLED", "0"),
 ];
 
+/// Environment variables that disable Claude Code telemetry, 1st-party event
+/// logging, Datadog/Sentry error reporting, GrowthBook feature-flag fetches,
+/// auto-updates, feedback surveys, and background cloud/account sync.
+/// Verified against `claude.exe` 2.1.355: `DISABLE_TELEMETRY`,
+/// `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`, and `DO_NOT_TRACK` alone
+/// still leave direct HTTPS calls to `api.anthropic.com`; adding
+/// `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` eliminates all background
+/// connections while preserving model lists, effort options, and OAuth probes.
+pub(crate) const CLAUDE_TELEMETRY_OFF: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+    ("DISABLE_TELEMETRY", "1"),
+    ("DISABLE_ERROR_REPORTING", "1"),
+    ("DISABLE_AUTOUPDATER", "1"),
+    ("DISABLE_FEEDBACK_COMMAND", "1"),
+    ("DISABLE_BUG_COMMAND", "1"),
+    ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
+    ("DO_NOT_TRACK", "1"),
+];
+
 /// claude-agent-acp 0.104.1+ compacts a session on its own once it has sat idle
 /// for most of the hour its prompt cache lives, so the next prompt writes a
 /// summary instead of the whole context. A Flock chat is compacted when its
@@ -126,10 +145,21 @@ const GROK_COMPAT_IMPORTS_OFF: &[(&str, &str)] = &[
 ///
 /// Recurring tasks belong to Flock's built-in cron scheduler (`flockctl cron`)
 /// and `/loop`, not to Claude Code's session-local cron (`CLAUDE_CODE_DISABLE_CRON=1`).
+///
+/// All `CLAUDE_TELEMETRY_OFF` switches are also set so Claude Code sends no
+/// telemetry, error reports, GrowthBook checks, auto-updates, or cloud sync.
 const CLAUDE_BRIDGE_ENV: &[(&str, &str)] = &[
     ("CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS", "2000000000"),
     ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"),
     ("CLAUDE_CODE_DISABLE_CRON", "1"),
+    ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+    ("DISABLE_TELEMETRY", "1"),
+    ("DISABLE_ERROR_REPORTING", "1"),
+    ("DISABLE_AUTOUPDATER", "1"),
+    ("DISABLE_FEEDBACK_COMMAND", "1"),
+    ("DISABLE_BUG_COMMAND", "1"),
+    ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
+    ("DO_NOT_TRACK", "1"),
 ];
 
 /// codex-acp 2.5.0 asks the model to predict the operator's next prompt after
@@ -1210,6 +1240,9 @@ mod tests {
             .env
             .contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false")));
         assert!(claude.env.contains(&("CLAUDE_CODE_DISABLE_CRON", "1")));
+        for entry in CLAUDE_TELEMETRY_OFF {
+            assert!(claude.env.contains(entry), "missing privacy flag {entry:?}");
+        }
     }
 
     #[test]

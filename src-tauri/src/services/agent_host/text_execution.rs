@@ -229,11 +229,9 @@ fn environment(provider: NativeProvider) -> Vec<(String, String)> {
     match provider {
         NativeProvider::Claude => {
             env.push(("CLAUDE_CONFIG_DIR".into(), "/tmp/provider".into()));
-            env.push(("DISABLE_AUTOUPDATER".into(), "1".into()));
-            env.push((
-                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".into(),
-                "1".into(),
-            ));
+            for &(key, value) in super::harness::CLAUDE_TELEMETRY_OFF {
+                env.push((key.into(), value.into()));
+            }
             env.push((
                 "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(),
                 "false".into(),

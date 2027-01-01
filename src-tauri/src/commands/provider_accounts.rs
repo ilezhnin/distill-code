@@ -476,7 +476,7 @@ pub async fn probe_account_auth(
     if account.auth_method == AuthMethod::ApiKey {
         return provider_accounts::account_has_credentials(app, account);
     }
-    let env = provider_accounts::scoped_env(
+    let mut env = provider_accounts::scoped_env(
         app,
         account,
         managed_acp_tools::provider_env(app)
@@ -484,6 +484,11 @@ pub async fn probe_account_auth(
             .into_iter()
             .collect(),
     )?;
+    if account.provider_id == "claude-acp" {
+        for &(key, value) in crate::services::agent_host::harness::CLAUDE_TELEMETRY_OFF {
+            env_key::upsert_vec(&mut env, key, value.into());
+        }
+    }
     let cli = resolve_cli(app, account)?;
     probe(&cli, account, &env).await
 }
