@@ -1,7 +1,8 @@
 // Reads what a WAV file says about itself and refuses one that cannot serve as
 // a reference recording: 16-bit PCM only, long and loud enough to hold speech.
+// It also turns a recording into what the sound player takes.
 
-import { LibraryError } from "./state.mjs";
+import { isGainDb, LibraryError } from "./state.mjs";
 
 /** Provisional: no engine that clones a voice has been chosen yet. */
 const SAMPLE_RATE = { min: 16_000, max: 48_000 };
@@ -64,11 +65,7 @@ function readFormat(fmt) {
   return { sampleRate, channels, bitsPerSample };
 }
 
-/**
- * @param {Buffer} bytes A whole WAV file.
- * @returns {{ sampleRate: number, channels: number, bitsPerSample: number, durationMs: number }}
- */
-export function describeWav(bytes) {
+function readSound(bytes) {
   const chunks = readChunks(bytes);
   const format = readFormat(chunks.get("fmt "));
   const data = chunks.get("data");
@@ -76,6 +73,15 @@ export function describeWav(bytes) {
   check(data?.length > 0 && data.length % frame === 0, "its sound is damaged");
   const frames = data.length / frame;
   const durationMs = Math.round((frames / format.sampleRate) * 1000);
+  return { format, data, frames, durationMs };
+}
+
+/**
+ * @param {Buffer} bytes A whole WAV file.
+ * @returns {{ sampleRate: number, channels: number, bitsPerSample: number, durationMs: number }}
+ */
+export function describeWav(bytes) {
+  const { format, data, frames, durationMs } = readSound(bytes);
   check(
     frames * 1000 >= DURATION_MS.min * format.sampleRate &&
       frames * 1000 <= DURATION_MS.max * format.sampleRate,
@@ -87,4 +93,26 @@ export function describeWav(bytes) {
   }
   check(peak >= MIN_PEAK, "it is silent");
   return { ...format, durationMs };
+}
+
+/**
+ * What the sound player takes to let the operator hear a recording: 16-bit mono
+ * PCM, with the loudness it is spoken with. What gets too loud is clipped.
+ *
+ * @param {Buffer} bytes A whole WAV file.
+ * @returns {{ pcm: Buffer, sampleRate: number, durationMs: number }}
+ */
+export function decodeWavForPreview(bytes, gainDb = 0) {
+  const { format, data, frames, durationMs } = readSound(bytes);
+  if (!isGainDb(gainDb)) throw new LibraryError("invalid_gain");
+  const { channels, sampleRate } = format;
+  const gain = 10 ** (gainDb / 20) / channels;
+  const pcm = Buffer.alloc(frames * 2);
+  for (let at = 0; at < pcm.length; at += 2) {
+    let sum = data.readInt16LE(at * channels);
+    if (channels === 2) sum += data.readInt16LE(at * 2 + 2);
+    const level = Math.round(sum * gain);
+    pcm.writeInt16LE(Math.max(-32768, Math.min(32767, level)), at);
+  }
+  return { pcm, sampleRate, durationMs };
 }

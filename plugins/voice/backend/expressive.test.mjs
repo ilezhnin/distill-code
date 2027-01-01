@@ -337,9 +337,13 @@ describe("the speaker of a chat", () => {
 });
 
 describe("the commands of the library", () => {
-  it("include only one library command added after 0.3.0", () => {
+  it("include only the library commands added after 0.3.0", () => {
     const offered = manifest.contributes.command.map(({ id }) => id);
-    assert.deepEqual([...offered, "item-voice-detail"].sort(), [
+    const later = [
+      "item-voice-detail", "speaker-rename", "speaker-delete",
+      "speaker-options", "speaker-collection", "clip-collection",
+    ];
+    assert.deepEqual([...offered, ...later].sort(), [
       ...Object.keys(expressive.LIBRARY_COMMANDS),
       "dictation-start",
       "dictation-stop",
@@ -361,7 +365,10 @@ describe("the commands of the library", () => {
   it("tell what an emotion would be spoken with", async () => {
     const test = await start();
     const { speaker, clips } = await test.addSpeaker("Мира", ["neutral"]);
-    assert.deepEqual(await test.run("emotion-resolve", { emotion: "sad" }), {
+    const { kind, rows, ...told } = await test.run("emotion-resolve", { emotion: "sad" });
+    assert.equal(kind, "key-value");
+    assert.ok(rows.length > 0);
+    assert.deepEqual(told, {
       requested: "sad",
       used: "neutral",
       error: null,

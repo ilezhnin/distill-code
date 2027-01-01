@@ -93,6 +93,145 @@ test("literal English and Spanish controls cover the calendar and all short pack
   }
 });
 
+test("initialize accepts Host API 1.6 and 1.7+ and rejects incompatible versions", () => {
+  for (const hostApi of ["1.6", "1.7", "1.9", "1.10"]) {
+    const call = session();
+    assert.deepEqual(
+      call(request(1, "initialize", { hostApi, dataDir: "data", settings: {} }))
+        .result,
+      {},
+      `expected initialize to accept hostApi ${hostApi}`,
+    );
+    assert.deepEqual(call(start).result, {});
+    assert.equal(call(ask()).result.packId, null);
+  }
+  for (const hostApi of [
+    "1.5",
+    "1.0",
+    "2.0",
+    "2.6",
+    "1.06",
+    "^1.7",
+    "1.7.0",
+    "1.7 ",
+    "",
+    `1.${"9".repeat(20)}`,
+    1.7,
+    null,
+  ]) {
+    const call = session();
+    assert.equal(
+      call(request(1, "initialize", { hostApi, dataDir: "data", settings: {} }))
+        .error.code,
+      -32602,
+      `expected initialize to reject hostApi ${String(hostApi)}`,
+    );
+  }
+});
+
+test("EN and ES manifests conform to Host API 1.7 decoration.rs and groupOptions rules", () => {
+  const baseKeys = [
+    "key",
+    "label",
+    "group",
+    "type",
+    "default",
+    "description",
+    "visibleWhen",
+  ];
+  const allowedKeysByType = {
+    boolean: new Set(baseKeys),
+    select: new Set([...baseKeys, "options"]),
+    number: new Set([
+      ...baseKeys,
+      "min",
+      "max",
+      "step",
+      "control",
+      "displayFormat",
+      "unit",
+    ]),
+  };
+  const validDisplayFormats = new Set([
+    "number",
+    "percent",
+    "multiplier",
+    "signed",
+  ]);
+  for (const [locale, exclusionsGroup, excludedSummary] of [
+    ["en", "Excluded occasions", "excluded"],
+    ["es", "Ocasiones excluidas", "excluidas"],
+  ]) {
+    const schema = manifest(locale);
+    assert.equal(schema.version, "0.1.3");
+    assert.equal(schema.hostApi, "^1.7");
+    assert.equal(schema.minApp, "0.6.5");
+    assert.equal(schema.dataSchema, 1);
+    assert(Buffer.byteLength(JSON.stringify(schema)) <= 65536);
+
+    const page = schema.contributes["settings.schema"][0];
+    const controls = page.fields;
+    const groups = new Set(controls.map((f) => f.group));
+    for (const f of controls) {
+      const allowed = allowedKeysByType[f.type];
+      assert(allowed, `unexpected decoration field type ${f.type}`);
+      assert(!Object.hasOwn(f, "optionsCommand"));
+      assert(!Object.hasOwn(f, "saveCommand"));
+      for (const k of Object.keys(f)) {
+        assert(allowed.has(k), `unexpected key ${k} on ${f.key}`);
+      }
+      if (f.control === "slider") {
+        assert.equal(f.type, "number");
+        assert(Number.isFinite(f.min) && Number.isFinite(f.max));
+        assert(f.min < f.max);
+        assert(f.step > 0 && f.step <= f.max - f.min);
+        assert(validDisplayFormats.has(f.displayFormat));
+      }
+    }
+
+    for (const sliderKey of ["intensity", "volume"]) {
+      const f = controls.find((item) => item.key === sliderKey);
+      assert.equal(f.control, "slider");
+      assert.equal(f.displayFormat, "percent");
+      assert.equal(f.min, 0);
+      assert.equal(f.max, 1);
+      assert.equal(f.step, 0.01);
+    }
+    for (const inputKey of ["minMinutes", "maxMinutes"]) {
+      const f = controls.find((item) => item.key === inputKey);
+      assert.equal(f.control, undefined);
+      assert.equal(f.displayFormat, undefined);
+    }
+
+    assert.deepEqual(page.groupOptions, {
+      [exclusionsGroup]: {
+        collapsible: true,
+        defaultOpen: false,
+        summaryLabel: excludedSummary,
+      },
+    });
+    const optionEntries = Object.entries(page.groupOptions);
+    assert(optionEntries.length <= 16);
+    for (const [groupName, opts] of optionEntries) {
+      assert(groups.has(groupName));
+      assert(groupName.trim() === groupName && groupName.length <= 40);
+      assert.deepEqual(Object.keys(opts).sort(), [
+        "collapsible",
+        "defaultOpen",
+        "summaryLabel",
+      ]);
+      assert.equal(typeof opts.collapsible, "boolean");
+      assert.equal(typeof opts.defaultOpen, "boolean");
+      assert(
+        opts.summaryLabel.trim() === opts.summaryLabel &&
+          opts.summaryLabel.length >= 1 &&
+          opts.summaryLabel.length <= 40 &&
+          !/[\p{Cc}\p{Cf}]/u.test(opts.summaryLabel),
+      );
+    }
+  }
+});
+
 test("off, unset, all manual events and every exclusion use only the request snapshot", () => {
   const call = live();
   let revision = 0;

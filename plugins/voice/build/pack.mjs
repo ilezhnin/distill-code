@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.6.2]
+//   node build/pack.mjs OUT_DIR [--version 0.7.0]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -199,11 +199,23 @@ export const RELEASES = {
   // operator stay in the data folder: no package ever holds one.
   "0.5.0": { dataSchema: 5, files: WITH_CASTING },
   "0.6.2": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
+  // The speakers and their recordings are managed in lists of host API 1.7. The
+  // data and the settings are those of 0.5.0, so 0.6.2 can take them back.
+  "0.7.0": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
 };
-const LAST = "0.6.2";
+const LAST = "0.7.0";
 /** Those whose plugin.json is kept beside this file. */
-const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0"];
+const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0", "0.6.2"];
 const WITH_EXPRESSIVE = "0.3.0";
+/** Those that prepare the voices themselves and bring the free Russian model. */
+const WITH_SETUP = ["0.6.2", "0.7.0"];
+/** The blocks of backend/commands.mjs a release is too old for. */
+const NEWER_COMMANDS = {
+  "0.2.0": ["1.5", "1.7"],
+  "0.3.0": ["1.5", "1.7"],
+  "0.5.0": ["1.5", "1.7"],
+  "0.6.2": ["1.7"],
+};
 
 /**
  * The files whose imports lead out of backend/ while in the repository, and how
@@ -386,7 +398,8 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
   const manifest = readManifest(files.get("plugin.json"));
   const { entry } = manifest.backend;
   check(files.has(entry), `${entry} is missing.`);
-  if (manifest.version === LAST) {
+  const hasSetup = WITH_SETUP.includes(manifest.version);
+  if (hasSetup) {
     for (const [name] of SETUP) check(files.has(name), name + " is missing.");
     const notices = files.get("backend/setup/THIRD-PARTY.md").toString("utf8");
     const russian = notices.split("## Russian voices")[1]?.split("## uv")[0].trim();
@@ -401,7 +414,7 @@ export function verifyPackage(bytes, { canaries = homePaths() } = {}) {
     }
   } else check(!model, "Only the setup package may include Silero.");
   checkRecordings(files, manifest);
-  if (manifest.version === LAST)
+  if (hasSetup)
     check(sha256(files.get(NOTICE)) === ACCEPTED.notice, "The OpenRAIL notice has changed.");
   return files;
 }
@@ -427,12 +440,17 @@ function moveImports(path, data) {
   return Buffer.from(text);
 }
 
-/** Keep the original command module in packages that predate item forms. */
-function beforeItemForms(data) {
-  const block = /^  \/\/ Begin API 1\.5\n[\s\S]*?^  \/\/ End API 1\.5\n/m;
-  const text = data.toString("utf8");
-  check(block.test(text), "backend/commands.mjs lacks the API 1.5 block.");
-  return Buffer.from(text.replace(block, ""));
+/** A package offers no command that its plugin.json does not know. */
+function withoutNewer(data, versions) {
+  let text = data.toString("utf8");
+  for (const version of versions) {
+    const [begin, end] = ["Begin", "End"].map((edge) => `  // ${edge} API ${version}\n`);
+    const [before, block, ...more] = text.split(begin);
+    const at = block?.indexOf(end) ?? -1;
+    check(at >= 0 && more.length === 0, `backend/commands.mjs lacks the API ${version} block.`);
+    text = before + block.slice(at + end.length);
+  }
+  return Buffer.from(text);
 }
 
 /** The manifest without the Russian voices and all that needs API 1.3. */
@@ -545,14 +563,14 @@ export function pack({
     .map(([path, source = path]) => {
       const data = read(root, path, source);
       if (path === "backend/index.mjs")
-        return [path, Buffer.from(version === LAST
+        return [path, Buffer.from(WITH_SETUP.includes(version)
           ? data.toString().replace("../build/setup.mjs", "./setup/setup.mjs")
           : data.toString().replace(/^    contributes\("voice-setup"\).*\n/m, ""))];
       if (path.startsWith("backend/setup/") && path.endsWith(".mjs"))
         return [path, Buffer.from(data.toString().replaceAll('"../backend/', '"../'))];
       if (path === "plugin.json") return [path, describeRelease(data, version)];
-      if (path === "backend/commands.mjs" && ["0.2.0", "0.3.0", "0.5.0"].includes(version))
-        return [path, beforeItemForms(data)];
+      if (path === "backend/commands.mjs" && Object.hasOwn(NEWER_COMMANDS, version))
+        return [path, withoutNewer(data, NEWER_COMMANDS[version])];
       return [path, MOVED.has(path) ? moveImports(path, data) : data];
     })
     .sort(([a], [b]) => (a < b ? -1 : 1));

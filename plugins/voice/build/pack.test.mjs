@@ -572,7 +572,7 @@ function describeRecordings(version) {
     assert.doesNotThrow(rebuilt(() => {}));
   });
 
-  if (version === "0.6.2") it("requires the exact MIT model, notice and binding terms even with new sums", () => {
+  if (["0.6.2", "0.7.0"].includes(version)) it("requires the exact MIT model, notice and binding terms even with new sums", () => {
     const path = "backend/setup/" + MODELS.open.file;
     assert.equal(digest(files.get(path)), MODELS.open.sha256);
     assert.deepEqual(manifest.installTerms.files, [NOTICE, LICENCE]);
@@ -758,7 +758,7 @@ function describeRecordings(version) {
   });
 }
 
-for (const version of ["0.4.0", "0.5.0", "0.6.2"])
+for (const version of ["0.4.0", "0.5.0", "0.6.2", "0.7.0"])
   describe(`the recordings in the package of ${version}`, () =>
     describeRecordings(version));
 
@@ -1572,7 +1572,7 @@ const manifest060 = {
 it("audit_v11_control: never replaces a different archive", () => {
   const outDir = join(temp, "collisions");
   mkdirSync(outDir);
-  for (const version of ["0.1.0", "0.6.2"]) {
+  for (const version of ["0.1.0", "0.7.0"]) {
     const path = join(outDir, `voice-${version}.flockplugin`);
     writeFileSync(path, "existing");
     assert.throws(() => pack({ outDir, version }), PackError);
@@ -1580,9 +1580,14 @@ it("audit_v11_control: never replaces a different archive", () => {
   }
 });
 
-it("audit_v11_regression: defaults to the patch", () => {
-  const current = pack({ outDir: join(temp, "default") });
-  const next = JSON.parse(current.files.get("plugin.json"));
+it("audit_v11_regression: defaults to the last version", () => {
+  const { path, files } = pack({ outDir: join(temp, "default") });
+  assert.match(path, /voice-0\.7\.0\.flockplugin$/);
+  assert.equal(JSON.parse(files.get("plugin.json")).version, "0.7.0");
+});
+
+it("keeps the manifest of 0.6.2, which adds setup and pages to 0.6.0", () => {
+  const next = JSON.parse(readFileSync(join(VOICE, "build/plugin-0.6.2.json"), "utf8"));
   assert.equal(next.version, "0.6.2");
   const fields = next.contributes.command.find(({ id }) => id === "speaker-list").fields;
   assert.equal(fields.pop().key, "afterClip");
@@ -1616,7 +1621,7 @@ describe("the package of 0.6.2", () => {
 
   it("is deterministic and adds setup to the manifest and library commands", () => {
     assert.match(path, /voice-0\.6\.2\.flockplugin$/);
-    assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "plugin.json")));
+    assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "build/plugin-0.6.2.json")));
     const again = pack({ outDir: join(temp, "again"), version });
     assert.equal(again.sha256, sha256);
     const common = [...files.keys()].filter((path) => !path.startsWith("backend/setup/"));
@@ -1674,6 +1679,126 @@ describe("the package of 0.6.2", () => {
       readFileSync(join(dataDir, "library/clips", `${clip.sha256}.wav`)),
       readFileSync(source),
     );
+  });
+});
+
+describe("the package of 0.7.0", () => {
+  const { path, files, sha256 } = pack({ outDir: join(temp, "out") });
+  const older = pack({ outDir: join(temp, "out"), version: "0.6.2" });
+  const unpack = (from) => {
+    const root = mkdtempSync(join(temp, "unpacked-"));
+    for (const [file, data] of from) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), data);
+    }
+    return join(root, "backend", "index.mjs");
+  };
+
+  it("holds the files of 0.6.2 and no other, on the same schema of the data", () => {
+    assert.match(path, /voice-0\.7\.0\.flockplugin$/);
+    assert.deepEqual([...files.keys()], [...older.files.keys()]);
+    assert.deepEqual(files.get("plugin.json"), readFileSync(join(VOICE, "plugin.json")));
+    assert.equal(pack({ outDir: join(temp, "again") }).sha256, sha256);
+    const [next, before] = [files, older.files].map((from) => JSON.parse(from.get("plugin.json")));
+    const { contributes, ...rest } = next;
+    const { contributes: _, ...kept } = before;
+    assert.deepEqual(rest, { ...kept, version: "0.7.0", hostApi: "^1.7", minApp: "0.6.5" });
+    assert.equal(rest.dataSchema, 5);
+    assert.match(files.get("backend/library.mjs").toString(), /decodeWavForPreview/);
+  });
+
+  it("keeps its new commands out of the packages before it", () => {
+    for (const version of ["0.2.0", "0.3.0", "0.5.0", "0.6.2"]) {
+      const text = pack({ outDir: join(temp, "out"), version }).files.get("backend/commands.mjs").toString();
+      assert.doesNotMatch(text, /"(speaker-(rename|delete|options|collection)|clip-collection)": limited/, version);
+      assert.equal(text.includes('"item-voice-detail": limited'), version === "0.6.2", version);
+    }
+    assert.match(files.get("backend/commands.mjs").toString(), /"clip-collection": limited/);
+  });
+
+  it("takes over the data of 0.6.2 without a migration, and gives it back", async (t) => {
+    const dataDir = mkdtempSync(join(temp, "shared-0.6.2-"));
+    const settingsFile = join(dataDir, "flock-settings.json");
+    const chosen = {
+      engine: "silero", qwenVoice: "custom", sileroVoice: "ru_vika",
+      voice: "sergei", speed: 1.3, speakMode: "answer",
+    };
+    writeFileSync(settingsFile, JSON.stringify(chosen));
+    const start = async (from, hostApi) => {
+      const { child, host, exited } = startBackend(unpack(from));
+      t.after(() => child.kill());
+      const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+      const { version } = await host.request("initialize", { hostApi, dataDir, settings });
+      assert.equal((await host.request("activate")).engine.code, "runtime_missing");
+      return {
+        version, host,
+        run: (command, args, chat) => host.request("command.invoke", { command, args, chat }),
+        async stop() {
+          await host.request("deactivate");
+          assert.equal(await exited, 0);
+        },
+      };
+    };
+    const source = (tone) => {
+      const file = join(temp, `sample-${tone}.wav`);
+      writeFileSync(file, wav(tone));
+      return file;
+    };
+    const old = await start(older.files, "1.5");
+    assert.equal(old.version, "0.6.2");
+    const { speaker } = await old.run("speaker-add", { name: "Reader" });
+    const add = (backend, emotion, tone, gainDb) => backend.run("clip-import", {
+      speaker, emotion, transcript: `Sample ${emotion}.`, path: source(tone), gainDb,
+    });
+    const { clip: neutral } = await add(old, "neutral", 611, "");
+    const { clip: warm } = await add(old, "warm", 612, "-4.5");
+    await old.run("speaker-bind", { speaker, to: "default" });
+    await old.run("speaker-bind", { speaker }, "c1");
+    await assert.rejects(old.run("speaker-collection"), { message: "Voice has no such command" });
+    await old.stop();
+    const state = () => readFileSync(join(dataDir, "state.json"), "utf8");
+    const before = state();
+
+    const current = await start(files, "1.7");
+    assert.equal(current.version, "0.7.0");
+    assert.equal(state(), before);
+    const { items } = await current.run("speaker-collection", undefined, "c1");
+    assert.deepEqual(items.map(({ title, count, flags }) => [title, count, flags]),
+      [["Reader", 2, { isDefault: true, ready: true }]]);
+    const { items: clips } = await current.run("clip-collection", { speaker });
+    assert.deepEqual(clips.map(({ id, meta }) => [id, meta]), [
+      [neutral.sha256, "0:01.5 · WAV 16 kHz mono · 0 dB"],
+      [warm.sha256, "0:01.5 · WAV 16 kHz mono · -4.5 dB"],
+    ]);
+    assert.equal(state(), before);
+    // Nothing is installed here, so nothing can play it. It says so.
+    await assert.rejects(current.run("clip-preview", { action: "play", clip: warm.sha256 }),
+      (error) => error.data.code === "runtime_missing");
+    for (const message of ["settings.check", "settings.changed"])
+      await assert.rejects(current.host.request(message, { key: "defaultSpeaker", value: speaker }),
+        (error) => error.data.code === "invalid_params");
+    // What only 0.7.0 can do leaves data that 0.6.2 reads.
+    await current.run("speaker-rename", { speaker, name: "Narrator" });
+    const { clip: sad } = await add(current, "sad", 613, 2.5);
+    const { speaker: other } = await current.run("speaker-add", { name: "Guest" });
+    await current.run("speaker-bind", { speaker: other }, "c2");
+    await current.run("speaker-delete", { speaker: other });
+    await current.stop();
+    const { schemaVersion, librarySchemaVersion, speakerBindings, ...rest } = JSON.parse(state());
+    assert.deepEqual([schemaVersion, librarySchemaVersion], [2, 1]);
+    assert.deepEqual(Object.keys(rest), ["settings", "speakers"]);
+    assert.deepEqual(speakerBindings, { default: speaker, "chat:c1": speaker });
+    assert.deepEqual(JSON.parse(readFileSync(settingsFile, "utf8")), chosen);
+
+    const back = await start(older.files, "1.5");
+    const { speaker: listed } = await back.run("speaker-list", { speaker });
+    assert.equal(listed.name, "Narrator");
+    assert.deepEqual(listed.clips.map(({ sha256: id, gainDb }) => [id, gainDb]),
+      [[neutral.sha256, undefined], [warm.sha256, -4.5], [sad.sha256, 2.5]]);
+    await back.stop();
+    // The control: 0.6.2 would not start with a seventh setting.
+    writeFileSync(settingsFile, JSON.stringify({ ...chosen, defaultSpeaker: speaker }));
+    await assert.rejects(start(older.files, "1.5"), { message: "settings hold an unknown key" });
   });
 });
 
@@ -1777,8 +1902,8 @@ describe("the builder refuses", () => {
     const text = readFileSync(join(VOICE, "plugin.json"), "utf8");
     for (const [from, to] of [
       ['"dataSchema": 5', '"dataSchema": 4'],
-      ['"version": "0.6.2"', '"version": "0.5.0"'],
-      ['"version": "0.6.2"', '"version": "0.6.3"'],
+      ['"version": "0.7.0"', '"version": "0.6.2"'],
+      ['"version": "0.7.0"', '"version": "0.7.1"'],
     ]) {
       assert.ok(text.includes(from), from);
       writeFileSync(join(root, "plugin.json"), text.replace(from, to));
@@ -1850,6 +1975,7 @@ describe("the manifest", () => {
   const manifest031 = readJson("build/plugin-0.3.1.json");
   const manifest040 = readJson("build/plugin-0.4.0.json");
   const manifest050 = readJson("build/plugin-0.5.0.json");
+  const manifest062 = readJson("build/plugin-0.6.2.json");
   const last = readJson("plugin.json");
   const read = (value) => readManifest(Buffer.from(JSON.stringify(value)));
   const backend = (entry, kind = "node") => ({ backend: { kind, entry } });
@@ -2297,7 +2423,7 @@ describe("the manifest", () => {
   });
 
   it("bounds item sections and resolves their commands inside the package", () => {
-    const section = last.contributes["sidebar.itemSection"][0];
+    const section = manifest062.contributes["sidebar.itemSection"][0];
     const withSections = (sections, hostApi = "^1.5") => () =>
       read({
         ...manifest050,
@@ -2323,6 +2449,123 @@ describe("the manifest", () => {
       key: `text${i}`, type: "string", label: "Text",
     }));
     assert.throws(() => read(other), ManifestError);
+  });
+
+  it("of 0.7.0 manages the speakers in lists and changes no stored setting", () => {
+    const fieldsOf = ({ contributes }) => contributes["settings.schema"][0].fields;
+    const fields = structuredClone(fieldsOf(last));
+    const at = fields.findIndex(({ key }) => key === "defaultSpeaker");
+    const [chosen] = fields.splice(at, 1);
+    assert.deepEqual(
+      [chosen.optionsCommand, chosen.saveCommand, chosen.saveArgKey, chosen.saveFixedArgs, chosen.manageCollectionId],
+      ["speaker-options", "speaker-bind", "speaker", { to: "default" }, "speakers"],
+    );
+    assert.deepEqual(chosen.visibleWhen, { key: "qwenVoice", is: "custom" });
+    assert.ok(!Object.hasOwn(chosen, "default"));
+    const speed = fields.find(({ key }) => key === "speed");
+    assert.deepEqual([speed.control, speed.displayFormat], ["slider", "multiplier"]);
+    delete speed.control;
+    delete speed.displayFormat;
+    assert.deepEqual(fields, fieldsOf(manifest062));
+
+    const commands = new Map(last.contributes.command.map((command) => [command.id, command]));
+    const field = (id, key) => commands.get(id).fields.find((entry) => entry.key === key);
+    // backend/index.mjs loads the commands of the library when it is there.
+    assert.equal(commands.get("speaker-list").hidden, true);
+    assert.equal(commands.get("voice-status").inlineResult, true);
+    const { label: _, description: __, ...gain } = field("clip-import", "gainDb");
+    assert.deepEqual(gain, {
+      key: "gainDb", type: "number", default: 0, min: -12, max: 12, step: 0.5,
+      control: "slider", displayFormat: "signed", unit: "dB",
+    });
+    const asked = field("emotion-resolve", "speaker");
+    assert.deepEqual([asked.type, asked.optionsCommand, asked.allowEmpty], ["select", "speaker-options", true]);
+
+    const [speakers] = last.contributes.collection;
+    assert.equal(speakers.createPromptChild, true);
+    assert.ok(speakers.deleteConfirm.description.includes("{count}"));
+    // {title} of a recording is "Neutral recording" already.
+    assert.equal(speakers.children.deleteConfirm.title, "Delete {title}?");
+    const actions = Object.fromEntries(speakers.actions.map(({ id, ...action }) => [id, action]));
+    assert.deepEqual([actions["set-default"].mode, actions["set-default"].fixedArgs], ["instant", { to: "default" }]);
+    assert.equal(actions["assign-chat"].requiresChat, true);
+    assert.equal(actions.rename.seedTitleArg, "name");
+    const [section] = last.contributes["sidebar.itemSection"];
+    assert.equal(section.commands, undefined);
+    assert.deepEqual(section.binding.fixedArgs, { to: "chat" });
+    const [record, create] = section.quickActions;
+    assert.deepEqual([record.requiresSelection, record.bindArgKey], [true, "speaker"]);
+    assert.deepEqual([create.selectCreated, create.createdIdKey], [true, "speaker"]);
+    assert.equal(section.manageLink.collectionId, "speakers");
+  });
+
+  it("holds the parts of API 1.7 to the rules of the host", () => {
+    const changed = (change) => () => {
+      const other = structuredClone(last);
+      const { contributes } = other;
+      change({
+        other,
+        contributes,
+        collection: contributes.collection[0],
+        section: contributes["sidebar.itemSection"][0],
+        setting: (key) => contributes["settings.schema"][0].fields.find((field) => field.key === key),
+        command: (id) => contributes.command.find((command) => command.id === id),
+      });
+      return read(other);
+    };
+    changed(() => {})();
+    const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
+    for (const change of [
+      // Everything new is refused in a package that an older host would take.
+      ({ other }) => { other.hostApi = "^1.5"; },
+      ({ other, contributes }) => { other.hostApi = "^1.5"; delete contributes.collection; },
+      ({ contributes }) => { contributes.collection = many(5, (i) => ({ ...contributes.collection[0], id: `c${i}` })); },
+      ({ collection }) => { collection.columns = []; },
+      ({ collection }) => { collection.listCommand = "missing"; },
+      ({ collection }) => { collection.listCommand = "clip-collection"; },
+      ({ collection }) => { collection.label = "x".repeat(41); },
+      ({ collection }) => { collection.itemArg = "a b"; },
+      ({ collection }) => { collection.itemArg = "id"; },
+      ({ collection }) => { delete collection.deleteConfirm; },
+      ({ collection }) => { collection.deleteConfirm.title = "x".repeat(81); },
+      ({ collection }) => { collection.deleteConfirm.html = "<b>"; },
+      ({ collection }) => { delete collection.children.deleteConfirm; },
+      ({ collection }) => { delete collection.children.previewArg; },
+      ({ collection }) => { collection.children.deleteArg = "recording"; },
+      ({ collection }) => { collection.children.actions = []; },
+      ({ collection }) => { collection.actions = many(7, (i) => ({ ...collection.actions[0], id: `a${i}` })); },
+      ({ collection }) => { collection.actions.push(collection.actions[0]); },
+      ({ collection }) => { for (const action of collection.actions) action.placement = "inline"; },
+      ({ collection }) => { collection.actions[0].destructive = true; },
+      ({ collection }) => { collection.actions[0].whenFlag = "!!isDefault"; },
+      ({ collection }) => { collection.actions[0].fixedArgs = { to: null }; },
+      ({ collection }) => { collection.actions[0].fixedArgs = { where: "default" }; },
+      // Nobody could fill in the name.
+      ({ collection }) => { collection.actions[2].mode = "instant"; },
+      ({ section }) => { section.binding.saveCommand = "missing"; },
+      ({ section }) => { delete section.binding.valueKey; },
+      ({ section }) => { delete section.binding; },
+      ({ section }) => { section.quickActions = many(5, () => section.quickActions[0]); },
+      ({ section }) => { section.quickActions[0].bindArgKey = "who"; },
+      ({ section }) => { section.manageLink.collectionId = "speaker-add"; },
+      ({ setting }) => { setting("defaultSpeaker").default = "x"; },
+      ({ setting }) => { delete setting("defaultSpeaker").saveArgKey; },
+      ({ setting }) => { setting("defaultSpeaker").saveArgKey = "who"; },
+      ({ setting }) => { setting("defaultSpeaker").options = [{ value: "a", label: "A" }]; },
+      ({ setting }) => { setting("defaultSpeaker").setupCommand = "voice-setup"; },
+      ({ setting }) => { setting("defaultSpeaker").manageCollectionId = "recordings"; },
+      ({ setting }) => { setting("sileroVoice").visibleWhen = { key: "defaultSpeaker", is: "x" }; },
+      ({ setting }) => { setting("speed").max = 0.5; },
+      ({ setting }) => { setting("speed").step = 0; },
+      ({ setting }) => { setting("speed").displayFormat = "db"; },
+      ({ setting }) => { setting("speakMode").control = "slider"; },
+      ({ setting }) => { setting("speakMode").allowEmpty = true; },
+      ({ command }) => { command("speaker-list").hidden = "yes"; },
+      ({ command }) => { command("speaker-list").inlineResult = true; },
+      ({ command }) => { command("emotion-resolve").fields[1].saveCommand = "speaker-bind"; },
+      ({ command }) => { command("emotion-resolve").fields[1].optionsCommand = "speaker"; },
+    ])
+      assert.throws(changed(change), ManifestError, String(change));
   });
 
   for (const [name, change] of Object.entries({

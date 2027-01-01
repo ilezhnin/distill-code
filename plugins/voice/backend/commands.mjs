@@ -4,7 +4,8 @@
 //
 // A command is `run({ speakers, chat }, args)`. It has saved before it answers,
 // and one that is refused has saved nothing. No message names a path or quotes
-// what is said in a recording.
+// what is said in a recording. What Flock shows calls a speaker by its name and
+// a recording by its emotion: an id is there for the next command only.
 //
 // Most commands need no chat. The two that mean "this chat" refuse without one.
 //
@@ -27,6 +28,8 @@ const NEUTRAL = "neutral";
 const MAX_CLIP_BYTES = 16 * 1024 * 1024;
 /** The host stops a backend that sends a line of 256 KiB. */
 const MAX_ANSWER_BYTES = 240 * 1024;
+/** Flock shows no more entries of a list, or of a page of it. */
+const MAX_ENTRIES = 200;
 
 const invalid = (message) => new VoiceError("invalid_params", message);
 
@@ -135,13 +138,13 @@ function eligibleClip(resolveClip, speakers, speaker, emotion) {
 }
 
 const UNREADY = {
-  none: "No speaker is chosen. Use Add speaker, Add recording with a neutral one, then Choose who speaks.",
+  none: "No speaker is chosen. Pick a Default speaker, or add one with a Neutral recording in the Speakers tab.",
   "absent-neutral":
-    "The speaker of the chats without their own has no neutral recording. Give it one with Add recording.",
+    "The Default speaker has no Neutral recording. Add one in the Speakers tab, or pick another Default speaker.",
   "corrupt-neutral":
-    "The neutral recording of the speaker of the chats without their own is damaged. Add it again.",
+    "The Neutral recording of the Default speaker is damaged. Add it again in the Speakers tab.",
   nobody:
-    "No speaker that is chosen has a neutral recording that can be used. Give one of them such a recording.",
+    "No chosen speaker has a usable Neutral recording. Add one in the Speakers tab, or pick a Default speaker.",
 };
 
 /**
@@ -283,6 +286,194 @@ function purgeClip({ speakers, onPurge }, args) {
   return { purged: clip };
 }
 
+/** One line that shows something, whatever the operator has named a speaker. */
+const nameOf = ({ name }) =>
+  name.replace(/[\p{Cc}\s]+/gu, " ").trim() || "Unnamed speaker";
+const labelOf = (emotion) => emotion[0].toUpperCase() + emotion.slice(1);
+const counted = (count, what) => `${count} ${what}${count === 1 ? "" : "s"}`;
+
+/** "0:06.4" */
+function lengthOf({ durationMs }) {
+  const tenths = Math.round(durationMs / 100);
+  const seconds = String(Math.floor((tenths % 600) / 10)).padStart(2, "0");
+  return `${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`;
+}
+
+/** "0:06.4 · WAV 24 kHz mono · +2 dB" */
+function formatOf(clip) {
+  const gain = Number((clip.gainDb ?? 0).toFixed(2));
+  return [
+    lengthOf(clip),
+    `WAV ${clip.sampleRate / 1000} kHz ${clip.channels === 1 ? "mono" : "stereo"}`,
+    `${gain > 0 ? "+" : ""}${gain || 0} dB`,
+  ].join(" · ");
+}
+
+const READINESS = {
+  ready: { badge: { label: "Ready", tone: "success" } },
+  "absent-neutral": {
+    badge: { label: "Needs neutral", tone: "warning" },
+    advice: "Add a Neutral recording so this speaker can be used.",
+  },
+  "corrupt-neutral": {
+    badge: { label: "Damaged recording", tone: "destructive" },
+    advice: "The Neutral recording is damaged. Delete it and add it again.",
+  },
+};
+
+/** Whether a speaker could be used, as its badge and what to do about it. */
+function readinessOf({ speakers, resolveClip }, speaker) {
+  const { error } = eligibleClip(resolveClip, speakers, speaker, NEUTRAL);
+  return { ready: !error, ...READINESS[error ?? "ready"] };
+}
+
+function rename({ speakers }, args) {
+  const { speaker, name } = readArgs(args, ["speaker", "name"]);
+  speakers.renameSpeaker(speaker, name);
+  return { speaker };
+}
+
+function deleteSpeaker({ speakers, onPurge }, args) {
+  const { speaker } = readArgs(args, ["speaker"]);
+  speakers.deleteSpeaker(speaker, onPurge);
+  return { deleted: speaker };
+}
+
+/**
+ * The speakers to choose from, and who is the default one. When there are more
+ * than can be shown, those in use here are not the ones that are left out.
+ */
+function options(context, args) {
+  readArgs(args, []);
+  const { speakers, chat } = context;
+  const { bindings } = speakers;
+  const selected = bindings[DEFAULT] ?? null;
+  const inUse = [selected, bindings[`chat:${chat}`]];
+  let shown = speakers.speakers;
+  if (shown.length > MAX_ENTRIES) {
+    const isInUse = ({ id }) => Number(inUse.includes(id));
+    shown = shown.sort((a, b) => isInUse(b) - isInUse(a)).slice(0, MAX_ENTRIES);
+  }
+  const answer = { options: [], selected };
+  let bytes = Buffer.byteLength(JSON.stringify(answer));
+  for (const speaker of shown) {
+    const { badge, advice } = readinessOf(context, speaker);
+    const count = counted(speaker.clips.length, "recording");
+    const option = {
+      value: speaker.id,
+      label: nameOf(speaker),
+      // Flock repeats it as the warning about a speaker that is not ready.
+      description: advice ? `${count}. ${advice}` : count,
+      badge,
+    };
+    bytes += Buffer.byteLength(JSON.stringify(option)) + 1;
+    if (bytes > MAX_ANSWER_BYTES) break;
+    answer.options.push(option);
+  }
+  return answer;
+}
+
+function collectSpeakers(context, args) {
+  readArgs(args, []);
+  const { speakers, chat } = context;
+  const { bindings } = speakers;
+  const items = speakers.speakers.map((speaker) => {
+    const { id, clips } = speaker;
+    const { ready, badge, advice } = readinessOf(context, speaker);
+    const isDefault = bindings[DEFAULT] === id;
+    const isHere = chat !== undefined && bindings[`chat:${chat}`] === id;
+    const emotions = [...new Set(clips.map(({ emotion }) => emotion))].sort(
+      (a, b) => Number(b === NEUTRAL) - Number(a === NEUTRAL),
+    );
+    const chats = Object.entries(bindings).filter(
+      ([key, bound]) => bound === id && key.startsWith("chat:"),
+    ).length;
+    return {
+      id,
+      title: nameOf(speaker),
+      ...(advice && { subtitle: advice }),
+      meta: [
+        counted(clips.length, "recording"),
+        ...(emotions.length ? [emotions.map(labelOf).join(", ")] : []),
+        ...(chats ? [`Used in ${counted(chats, "chat")}`] : []),
+      ].join(" · "),
+      count: clips.length,
+      badges: [
+        badge,
+        ...(isDefault ? [{ label: "Default", tone: "default" }] : []),
+        ...(isHere ? [{ label: "This chat", tone: "info" }] : []),
+      ],
+      flags: { isDefault, ready },
+    };
+  });
+  return { items };
+}
+
+/** One page of the recordings of a speaker, oldest first. */
+function collectClips({ speakers }, args) {
+  const { speaker: id, afterClip } = readArgs(args, ["speaker"], ["afterClip"]);
+  const speaker = findSpeaker(speakers, id);
+  const { clips } = speaker;
+  const start = afterClip === undefined ? 0 :
+    clips.findIndex(({ sha256 }) => sha256 === afterClip) + 1;
+  if (afterClip !== undefined && !start) throw invalid("Unknown recording cursor for this speaker");
+  const usable = clips.filter((clip) => clip.emotion === NEUTRAL && speakers.isIntact(clip));
+  const page = { items: [], more: false, next: null };
+  // Reserve the longest cursor before adding whole records.
+  let bytes = Buffer.byteLength(JSON.stringify({ ...page, next: "0".repeat(64) }));
+  for (const clip of clips.slice(start)) {
+    const isLast = clip.emotion === NEUTRAL && usable.every((other) => other === clip);
+    const item = {
+      id: clip.sha256,
+      tag: { label: labelOf(clip.emotion) },
+      text: clip.transcript,
+      meta: formatOf(clip),
+      playable: true,
+      ...(isLast && {
+        deleteWarning: `${nameOf(speaker)} will not be able to speak until you add another Neutral recording.`,
+      }),
+    };
+    bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (page.items.length === MAX_ENTRIES || bytes > MAX_ANSWER_BYTES) {
+      page.more = true;
+      page.next = page.items.at(-1).id;
+      break;
+    }
+    page.items.push(item);
+  }
+  return page;
+}
+
+const FALLBACK = {
+  "absent-emotion": "has no recording for it",
+  "corrupt-emotion": "has only a damaged recording for it",
+};
+
+/** What the operator reads about the recording that would be used. */
+function explain(speaker, { clip, error, cause, requested, unknownLabel }) {
+  const name = nameOf(speaker);
+  const rows = [
+    { label: "Speaker", value: name },
+    { label: "Emotion", value: unknownLabel ? "Unknown, spoken as Neutral" : labelOf(requested) },
+  ];
+  if (error) {
+    const value = `${SILENT[error]}. ${READINESS[error].advice}`;
+    return [...rows, { label: "Result", value, tone: "destructive" }];
+  }
+  const words = [...clip.transcript.replace(/[\p{Cc}\s]+/gu, " ").trim()];
+  const text = words.length > 120 ? `${words.slice(0, 120).join("")}...` : words.join("");
+  return [
+    ...rows,
+    {
+      label: "Result",
+      value: cause ? `Fell back to Neutral: ${name} ${FALLBACK[cause]}` : "Exact match",
+      tone: cause ? "warning" : "success",
+    },
+    { label: "Recording", value: `${labelOf(clip.emotion)}: "${text}"` },
+    { label: "Format", value: formatOf(clip), mono: true },
+  ];
+}
+
 /** Tells what would be used, also when that is nothing. */
 function resolve({ speakers, chat, resolveClip }, args) {
   const { emotion, speaker: id } = readArgs(args, ["emotion"], ["speaker"]);
@@ -293,8 +484,15 @@ function resolve({ speakers, chat, resolveClip }, args) {
     const text = "No speaker is chosen for this chat";
     throw new VoiceError("no_speaker", text);
   }
-  const { clip, ...resolution } = eligibleClip(resolveClip, speakers, speaker, emotion);
-  return { ...resolution, speaker: speaker.id, clip: clip?.sha256 ?? null };
+  const found = eligibleClip(resolveClip, speakers, speaker, emotion);
+  const { clip, ...resolution } = found;
+  return {
+    ...resolution,
+    speaker: speaker.id,
+    clip: clip?.sha256 ?? null,
+    kind: "key-value",
+    rows: explain(speaker, found),
+  };
 }
 
 function limited(run) {
@@ -324,4 +522,11 @@ export const LIBRARY_COMMANDS = Object.freeze({
     return { values: { speaker: bound?.id ?? "", name, to: "chat" } };
   }),
   // End API 1.5
+  // Begin API 1.7
+  "speaker-rename": limited(rename),
+  "speaker-delete": limited(deleteSpeaker),
+  "speaker-options": limited(options),
+  "speaker-collection": limited(collectSpeakers),
+  "clip-collection": limited(collectClips),
+  // End API 1.7
 });

@@ -27,13 +27,17 @@ export function builtInVoice(settings) {
 
 /**
  * The whole set of settings: `values`, and the default of whatever they leave
- * out. An unknown key or a value out of bounds is refused.
+ * out. An unknown key or a value out of bounds is refused. A field that a
+ * command saves is no setting: its choice is kept in the library, and a value
+ * for it is refused like an unknown key, so the settings file never gets one.
  */
 export function readSettings(manifest, values = {}) {
   if (values === null || typeof values !== "object" || Array.isArray(values)) {
     throw new VoiceError("invalid_params", "settings must be an object");
   }
-  const { fields } = manifest.contributes["settings.schema"][0];
+  const fields = manifest.contributes["settings.schema"][0].fields.filter(
+    ({ saveCommand }) => saveCommand === undefined,
+  );
   for (const key of Object.keys(values)) {
     if (!fields.some((field) => field.key === key)) {
       throw new VoiceError("invalid_params", "settings hold an unknown key");

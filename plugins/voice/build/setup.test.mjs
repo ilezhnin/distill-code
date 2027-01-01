@@ -98,6 +98,66 @@ it("answers initialize before loading playback and reports only safe failure sta
   }
 });
 
+it("says which speaker is missing for the voice from the library, and never that setup is unavailable", {
+  timeout: 60_000,
+}, async (t) => {
+  const { folder, unpack, cacheDir, dataDir } = fixture(t);
+  const { files } = pack({ outDir: folder() });
+  // The natural voices count as installed in the unpacked test copy. All that
+  // looks at speakers is the code of the package.
+  const change = (path, from, to) => {
+    const text = files.get(path).toString();
+    assert.equal(text.split(from).length, 2, path);
+    files.set(path, Buffer.from(text.replace(from, to)));
+  };
+  change("backend/tts-qwen-adapter.mjs", "checkReceipt(this.#baseDir, this.#dataDir, this.#required);", "");
+  change("backend/tts-qwen-adapter.mjs", "await this.#freeMemory({ signal });", "8192;");
+  change("backend/audio-sink.mjs", "return this.#open(true, this.#rate);", "return Promise.resolve();");
+  change("backend/setup/provision.mjs", '  progress("verifying");', "  return false;");
+  writeFileSync(join(dataDir, "qwen-receipt.json"), "{}");
+  const settings = { engine: "qwen", qwenVoice: "masha-lively" };
+  const { host, child, exited } = startBackend(join(unpack(files), "index.mjs"));
+  try {
+    await host.request("initialize", { hostApi: "1.7", cacheDir, dataDir, settings });
+    assert.deepEqual(await host.request("activate"), { engine: { ready: true } });
+    const run = (command, args) => host.request("command.invoke", { command, args });
+    const choice = { key: "qwenVoice", value: "custom" };
+    const prepare = async () => {
+      let result = await run("voice-setup", { ...choice, op: "status" });
+      const { token } = result;
+      while (result.state === "preparing") {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        result = await run("voice-setup", { ...choice, op: "status", token });
+      }
+      return result;
+    };
+    const save = () => host.request("settings.check", choice);
+    const { options: none } = await run("speaker-options");
+    assert.deepEqual(none, []);
+    assert.deepEqual(await prepare(), { state: "ready" });
+    await assert.rejects(save(), (error) => {
+      assert.equal(error.data.code, "no_speaker");
+      assert.match(error.message, /Default speaker/);
+      assert.match(error.message, /Speakers tab/);
+      return true;
+    });
+    const { speaker } = await run("speaker-add", { name: "Reader" });
+    await run("speaker-bind", { speaker, to: "default" });
+    await assert.rejects(save(), (error) => error.data.code === "absent-neutral");
+    const path = join(folder(), "sample.wav");
+    writeFileSync(path, wav(440));
+    await run("clip-import", { speaker, emotion: "neutral", transcript: "Hello", path, gainDb: 0 });
+    // The host asks again by itself once a speaker is chosen.
+    assert.deepEqual(await prepare(), { state: "ready" });
+    assert.equal(await save(), null);
+    await host.request("deactivate");
+    assert.equal(await exited, 0);
+  } finally {
+    child.kill();
+    await exited;
+  }
+});
+
 it("offers setup after the 0.6.0 to 0.6.1 runtime_missing upgrade", async (t) => {
   const { folder, unpack, cacheDir, dataDir } = fixture(t);
   const scripts = join(cacheDir, "silero-runtime", "Scripts");
@@ -239,7 +299,7 @@ const selected = { engine: "silero", sileroVoice: "ru_vika", qwenVoice: "custom"
 
 it("packs a fieldless host setup command and every pinned installer dependency", (t) => {
   const { files } = pack({ outDir: fixture(t).folder() });
-  assert.equal(JSON.parse(files.get("plugin.json")).minApp, "0.6.4");
+  assert.equal(JSON.parse(files.get("plugin.json")).minApp, "0.6.5");
   const fields = manifest.contributes["settings.schema"][0].fields;
   const command = manifest.contributes.command.find(({ id }) => id === "voice-setup");
   assert.equal(command.fields, undefined);

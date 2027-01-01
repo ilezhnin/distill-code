@@ -147,8 +147,8 @@ describe("the lifecycle", () => {
     const { host, logs } = open();
     assert.deepEqual(await host.request("initialize"), {
       id: "voice",
-      version: "0.6.2",
-      hostApi: "^1.5",
+      version: "0.7.0",
+      hostApi: "^1.7",
     });
     assert.equal(await host.request("ping"), null);
     await assert.rejects(host.request("command.invoke"), refusal("not_active"));
@@ -1521,7 +1521,7 @@ describe("the update to schema 5", () => {
     const settings = choicesOf(dataDir);
     const [{ fields }] = manifest.contributes["settings.schema"];
     const shown = Object.fromEntries(
-      fields.map((field) => [field.key, settings[field.key] ?? field.default]),
+      fields.filter(({ saveCommand }) => !saveCommand).map((field) => [field.key, settings[field.key] ?? field.default]),
     );
     const test = open({ ...parts, ...more });
     await test.host.request("initialize", {
@@ -2014,6 +2014,52 @@ describe("the status of the voice types", () => {
   });
 });
 
+describe("the status of the voice types as a list", () => {
+  const faults = {
+    silero: new VoiceError("model_missing", `The model is not there (${join(tmpdir(), "x.pt")})`),
+    nano: new VoiceError("gpu_missing", "No card"),
+  };
+  const ask = async (hostApi) => {
+    const { host } = open({
+      createEngine: ({ engine }) => ({
+        check() { if (faults[engine]) throw faults[engine]; },
+        probe: async () => "8.0 GB of graphics memory is free.",
+        ...(engine === "qwen" && { summary: "Since the start: 1 of 412 words." }),
+        async *synthesize() {},
+        async close() {},
+      }),
+    });
+    await host.request("initialize", { hostApi, dataDir: tmpdir() });
+    await host.request("activate");
+    return host.request("command.invoke", { command: "voice-status" });
+  };
+
+  it("is what a host of API 1.7 gets", async () => {
+    for (const hostApi of ["1.7", "1.8"])
+      assert.deepEqual(await ask(hostApi), {
+        kind: "status-list",
+        items: [
+          {
+            label: "Natural voices", status: "ready", statusLabel: "Ready",
+            detail: "8.0 GB of graphics memory is free.", meta: "Since the start: 1 of 412 words.",
+          },
+          { label: "Russian voices", status: "muted", statusLabel: "Not set up", detail: "The model is not there" },
+          { label: "Compact", status: "error", statusLabel: "Unavailable", detail: "No card" },
+        ],
+      });
+  });
+
+  it("is lines of text for an older one", async () => {
+    for (const hostApi of ["1.5", "1.6"])
+      assert.deepEqual(await ask(hostApi), [
+        "Natural voices: Ready. 8.0 GB of graphics memory is free.",
+        "Since the start: 1 of 412 words.",
+        "Russian voices: The model is not there",
+        "Compact: No card",
+      ]);
+  });
+});
+
 describe("an engine that has to load first", () => {
   const LOADING = "Preparing the voice. Wait for loading to finish or press Stop.";
   /** Its first sound waits for `load()`. */
@@ -2120,20 +2166,20 @@ describe("a speaker from the library", () => {
   const CUSTOM = { engine: "qwen", qwenVoice: "custom" };
   const FREE = "8.0 GB of graphics memory is free.";
   const NOBODY =
-    "No speaker is chosen. Use Add speaker, Add recording with a neutral one, then Choose who speaks.";
+    "No speaker is chosen. Pick a Default speaker, or add one with a Neutral recording in the Speakers tab.";
   const NO_NEUTRAL =
-    "The speaker of the chats without their own has no neutral recording. Give it one with Add recording.";
+    "The Default speaker has no Neutral recording. Add one in the Speakers tab, or pick another Default speaker.";
   const DAMAGED =
-    "The neutral recording of the speaker of the chats without their own is damaged. Add it again.";
+    "The Neutral recording of the Default speaker is damaged. Add it again in the Speakers tab.";
   const NONE_USABLE =
-    "No speaker that is chosen has a neutral recording that can be used. Give one of them such a recording.";
+    "No chosen speaker has a usable Neutral recording. Add one in the Speakers tab, or pick a Default speaker.";
   let tone = 900;
 
   /**
    * Voice with engines that keep what they are asked. The natural voices
    * clone the voice `custom` and no other, like the real ones. `faults` are
-   * thrown by `check` of an engine, and `fill` gets the library before Voice
-   * starts.
+   * thrown by `check` of an engine, `engineParts` are added to one by its name,
+   * and `fill` gets the library before Voice starts.
    */
   async function cast({
     settings = CUSTOM,
@@ -2141,6 +2187,7 @@ describe("a speaker from the library", () => {
     forget,
     probe = async () => FREE,
     fill,
+    engineParts = {},
     ...options
   } = {}) {
     const dataDir = mkdtempSync(join(root, "data-"));
@@ -2157,6 +2204,7 @@ describe("a speaker from the library", () => {
           yield request.text;
         },
         close: async () => {},
+        ...engineParts[engine],
       };
       if (engine !== "qwen") return plain;
       return {
@@ -2236,7 +2284,7 @@ describe("a speaker from the library", () => {
   it("comes through a door of its own, without dictation and the engines of 0.2.0", async () => {
     assert.deepEqual(
       manifest.contributes.command.map(({ id }) => id),
-      ["voice-status", "voice-setup", ...Object.keys(casting.LIBRARY_COMMANDS)],
+      ["voice-status", "voice-setup", ...Object.keys(casting.LIBRARY_COMMANDS), "clip-preview"],
     );
     // What is behind it serves the commands, and nothing of dictation does.
     const test = await cast();
@@ -2249,7 +2297,7 @@ describe("a speaker from the library", () => {
     // A package without the door has none of them, as 0.4.0.
     const older = open({ manifest: manifest040, library, upgrade });
     await older.host.request("activate", { dataDir: test.dataDir });
-    for (const command of Object.keys(casting.LIBRARY_COMMANDS))
+    for (const command of [...Object.keys(casting.LIBRARY_COMMANDS), "clip-preview"])
       await assert.rejects(
         older.host.request("command.invoke", { command }),
         refusal("invalid_params"),
@@ -2991,6 +3039,669 @@ describe("a speaker from the library", () => {
       assert.deepEqual([test.forgotten, test.stops], [[], []]);
       assert.equal(existsSync(test.pathOf(clips.neutral)), false);
     });
+  });
+
+  describe("that is managed in Flock's own lists", () => {
+    const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64}/;
+    /** What is shown of an answer: all but the ids and the cursor. */
+    const shownOf = (value) =>
+      JSON.stringify(value, (key, member) =>
+        ["id", "value", "selected", "next"].includes(key) ? undefined : member);
+
+    it("is offered with its state and its recordings, and the default one is named", async () => {
+      const test = await cast();
+      assert.deepEqual(await test.run("speaker-options"), { options: [], selected: null });
+      const ready = await test.addSpeaker("Мира", ["neutral", "sad"], "default");
+      const mute = await test.addSpeaker("Олег", ["warm"], null);
+      const broken = await test.addSpeaker("Анна", ["neutral"], null);
+      writeFileSync(test.pathOf(broken.clips.neutral), "damaged");
+      const answer = await test.run("speaker-options");
+      assert.deepEqual(answer, {
+        options: [
+          {
+            value: ready.speaker,
+            label: "Мира",
+            description: "2 recordings",
+            badge: { label: "Ready", tone: "success" },
+          },
+          {
+            value: mute.speaker,
+            label: "Олег",
+            description: "1 recording. Add a Neutral recording so this speaker can be used.",
+            badge: { label: "Needs neutral", tone: "warning" },
+          },
+          {
+            value: broken.speaker,
+            label: "Анна",
+            description: "1 recording. The Neutral recording is damaged. Delete it and add it again.",
+            badge: { label: "Damaged recording", tone: "destructive" },
+          },
+        ],
+        selected: ready.speaker,
+      });
+      assert.doesNotMatch(shownOf(answer), UUID);
+      await assert.rejects(test.run("speaker-options", { all: "yes" }), refusal("invalid_params"));
+    });
+
+    it("is listed with its badges, and without an id in what is shown", async () => {
+      const test = await cast();
+      assert.deepEqual(await test.run("speaker-collection"), { items: [] });
+      const mira = await test.addSpeaker("Мира\nСтудия", ["sad", "neutral", "warm"], "default");
+      await test.run("speaker-bind", { speaker: mira.speaker });
+      await test.run("speaker-bind", { speaker: mira.speaker }, "c2");
+      const oleg = await test.addSpeaker("Олег", [], null);
+      const { items } = await test.run("speaker-collection");
+      assert.deepEqual(items, [
+        {
+          id: mira.speaker,
+          title: "Мира Студия",
+          meta: "3 recordings · Neutral, Sad, Warm · Used in 2 chats",
+          count: 3,
+          badges: [
+            { label: "Ready", tone: "success" },
+            { label: "Default", tone: "default" },
+            { label: "This chat", tone: "info" },
+          ],
+          flags: { isDefault: true, ready: true },
+        },
+        {
+          id: oleg.speaker,
+          title: "Олег",
+          subtitle: "Add a Neutral recording so this speaker can be used.",
+          meta: "0 recordings",
+          count: 0,
+          badges: [{ label: "Needs neutral", tone: "warning" }],
+          flags: { isDefault: false, ready: false },
+        },
+      ]);
+      assert.doesNotMatch(shownOf(items), UUID);
+      // Without a chat, and in another one, nobody is that of this chat.
+      const command = "speaker-collection";
+      for (const place of [{}, { chat: "c3" }]) {
+        const [first] = (await test.host.request("command.invoke", { command, ...place })).items;
+        assert.deepEqual(first.badges.map(({ label }) => label), ["Ready", "Default"]);
+      }
+    });
+
+    it("shows its recordings by emotion, text and sound", async () => {
+      const test = await cast();
+      const gains = { neutral: 2, sad: "-4.5" };
+      const { speaker, clips } = await test.addSpeaker("Мира", ["neutral", "sad"], "chat", gains);
+      const page = await test.run("clip-collection", { speaker });
+      assert.deepEqual(page, {
+        items: [
+          {
+            id: clips.neutral,
+            tag: { label: "Neutral" },
+            text: "Мира: neutral.",
+            meta: "0:01.5 · WAV 16 kHz mono · +2 dB",
+            playable: true,
+            deleteWarning: "Мира will not be able to speak until you add another Neutral recording.",
+          },
+          {
+            id: clips.sad,
+            tag: { label: "Sad" },
+            text: "Мира: sad.",
+            meta: "0:01.5 · WAV 16 kHz mono · -4.5 dB",
+            playable: true,
+          },
+        ],
+        more: false,
+        next: null,
+      });
+      assert.doesNotMatch(shownOf(page), UUID);
+      assert.ok(!JSON.stringify(page).includes("durationMs"));
+      // With a second neutral one neither is the last, until one is damaged.
+      const path = join(root, "another.wav");
+      writeFileSync(path, wav(1501));
+      const { clip } = await test.run("clip-import", {
+        speaker, emotion: "neutral", transcript: "Ещё.", path, gainDb: 0,
+      });
+      const warned = async () =>
+        (await test.run("clip-collection", { speaker })).items
+          .filter(({ deleteWarning }) => deleteWarning).map(({ id }) => id);
+      assert.deepEqual(await warned(), []);
+      writeFileSync(test.pathOf(clips.neutral), "damaged");
+      assert.deepEqual(await warned(), [clip.sha256]);
+      for (const [args, code] of [
+        [{}, "invalid_params"],
+        [{ speaker: "nobody" }, "unknown_speaker"],
+        [{ speaker, afterClip: "0".repeat(64) }, "invalid_params"],
+      ])
+        await assert.rejects(test.run("clip-collection", args), refusal(code));
+    });
+
+    it("tells the length and the format of a recording in one line", () => {
+      const meta = (clip) => {
+        const clips = [{ sha256: "a".repeat(64), emotion: "sad", transcript: "Раз.", ...clip }];
+        const speakers = { speakers: [{ id: "a", name: "A", clips }] };
+        const { items } = casting.LIBRARY_COMMANDS["clip-collection"]({ speakers }, { speaker: "a" });
+        return items[0].meta;
+      };
+      for (const [durationMs, sampleRate, channels, gainDb, line] of [
+        [6400, 24_000, 1, undefined, "0:06.4 · WAV 24 kHz mono · 0 dB"],
+        [9960, 44_100, 2, 12, "0:10.0 · WAV 44.1 kHz stereo · +12 dB"],
+        [30_000, 48_000, 2, -0.001, "0:30.0 · WAV 48 kHz stereo · 0 dB"],
+        [61_250, 22_050, 1, -3, "1:01.3 · WAV 22.05 kHz mono · -3 dB"],
+      ])
+        assert.equal(meta({ durationMs, sampleRate, channels, gainDb }), line);
+    });
+
+    it("walks whole recordings within the answer and the page Flock can take", () => {
+      const clipOf = (i, transcript) => ({
+        sha256: createHash("sha256").update(String(i)).digest("hex"),
+        transcript, emotion: "warm", sampleRate: 24_000, channels: 1, durationMs: 2000,
+      });
+      for (const [count, transcript, limit] of [
+        [150, "\u0001".repeat(2000), 20],
+        [450, "Раз.", 200],
+      ]) {
+        const clips = Array.from({ length: count }, (_, i) => clipOf(i, transcript));
+        const speakers = { speakers: [{ id: "a", name: "A", clips }] };
+        const list = (args) => casting.LIBRARY_COMMANDS["clip-collection"]({ speakers }, args);
+        const ids = [];
+        let afterClip;
+        let pages = 0;
+        do {
+          const page = list({ speaker: "a", ...(afterClip && { afterClip }) });
+          assert.ok(++pages <= count);
+          assert.ok(page.items.length <= limit, String(page.items.length));
+          assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 240 * 1024);
+          ids.push(...page.items.map(({ id }) => id));
+          afterClip = page.next;
+          assert.equal(page.more, afterClip !== null);
+        } while (afterClip);
+        assert.ok(pages > 1);
+        assert.deepEqual(ids, clips.map(({ sha256 }) => sha256));
+      }
+    });
+
+    it("is among the 200 that are offered when it is in use, within 240 KiB", () => {
+      const offer = (count, name, bindings) => {
+        const list = Array.from({ length: count }, (_, i) => ({ id: `s${i}`, name, clips: [] }));
+        const { resolveClip } = casting;
+        const speakers = { get speakers() { return [...list]; }, bindings };
+        return casting.LIBRARY_COMMANDS["speaker-options"]({ speakers, chat: "c1", resolveClip });
+      };
+      const few = offer(200, "A", { default: "s199" });
+      assert.deepEqual(few.options.map(({ value }) => value), Array.from({ length: 200 }, (_, i) => `s${i}`));
+      const many = offer(300, "\u0001A".repeat(50), { default: "s299", "chat:c1": "s250", "chat:c2": "s251" });
+      const values = many.options.map(({ value }) => value);
+      assert.deepEqual([values.length, many.selected], [200, "s299"]);
+      assert.deepEqual(["s299", "s250", "s251"].map((id) => values.includes(id)), [true, true, false]);
+      // Names no library takes, so that the size is what ends the list.
+      const big = offer(200, "я".repeat(2000), { default: "s0" });
+      assert.ok(big.options.length > 0 && big.options.length < 200);
+      assert.ok(Buffer.byteLength(JSON.stringify(big)) <= 240 * 1024);
+    });
+
+    it("is refused as a whole list that is too big for an answer", () => {
+      const list = Array.from({ length: 2000 }, (_, i) => ({ id: `s${i}`, name: "я".repeat(100), clips: [] }));
+      const { resolveClip } = casting;
+      const context = { speakers: { speakers: list, bindings: {} }, resolveClip };
+      assert.throws(() => casting.LIBRARY_COMMANDS["speaker-collection"](context), { code: "too_large" });
+    });
+
+    it("gets another name, and is deleted with its recordings and its chats", async () => {
+      const test = await cast();
+      const { speaker, clips } = await test.addSpeaker("Мира", ["neutral", "sad"], "default");
+      await test.run("speaker-bind", { speaker });
+      const other = await test.addSpeaker("Олег", ["neutral"], null);
+      await test.run("speaker-bind", { speaker: other.speaker }, "c2");
+      assert.deepEqual(await test.run("speaker-rename", { speaker, name: "Мирослава" }), { speaker });
+      assert.equal((await test.run("speaker-options")).options[0].label, "Мирослава");
+      for (const [command, args, code] of [
+        ["speaker-rename", { speaker, name: " " }, "invalid_speaker"],
+        ["speaker-rename", { speaker }, "invalid_params"],
+        ["speaker-rename", { speaker: "nobody", name: "A" }, "unknown_speaker"],
+        ["speaker-delete", { speaker: "nobody" }, "unknown_speaker"],
+        ["speaker-delete", {}, "invalid_params"],
+      ])
+        await assert.rejects(test.run(command, args), refusal(code), command);
+      assert.deepEqual(test.forgotten, []);
+      assert.deepEqual(await test.run("speaker-delete", { speaker }), { deleted: speaker });
+      // The process of the natural voices holds what it made of them.
+      assert.equal(test.forgotten.length, 1);
+      for (const clip of Object.values(clips)) assert.ok(!existsSync(test.pathOf(clip)));
+      assert.ok(existsSync(test.pathOf(other.clips.neutral)));
+      const { speakers, bindings } = await test.run("speaker-list");
+      assert.deepEqual(speakers.map(({ id }) => id), [other.speaker]);
+      assert.deepEqual(bindings, { "chat:c2": other.speaker });
+    });
+
+    it("is explained in words beside the answer for programs", async () => {
+      const test = await cast();
+      const { speaker, clips } = await test.addSpeaker("Мира", ["neutral", "warm"], "chat", { warm: 3 });
+      const ask = async (emotion, args) => {
+        const { rows, ...told } = await test.run("emotion-resolve", { emotion, ...args });
+        assert.equal(told.kind, "key-value");
+        assert.equal(told.speaker, speaker);
+        assert.doesNotMatch(JSON.stringify(rows), UUID);
+        return [told.clip, Object.fromEntries(rows.map(({ label, value }) => [label, value])), rows];
+      };
+      assert.deepEqual((await ask("warm")).slice(0, 2), [clips.warm, {
+        Speaker: "Мира",
+        Emotion: "Warm",
+        Result: "Exact match",
+        Recording: 'Warm: "Мира: warm."',
+        Format: "0:01.5 · WAV 16 kHz mono · +3 dB",
+      }]);
+      const [clip, fell, rows] = await ask("sad", { speaker: "" });
+      assert.equal(clip, clips.neutral);
+      assert.equal(fell.Result, "Fell back to Neutral: Мира has no recording for it");
+      assert.equal(rows.find(({ label }) => label === "Result").tone, "warning");
+      assert.equal((await ask(speaker))[1].Emotion, "Unknown, spoken as Neutral");
+      writeFileSync(test.pathOf(clips.neutral), "damaged");
+      const [none, silent, last] = await ask("sad", { speaker });
+      assert.equal(none, null);
+      assert.match(silent.Result, /damaged/);
+      assert.equal(last.at(-1).tone, "destructive");
+    });
+  });
+
+  describe("whose recording is listened to", () => {
+    const SILENCE_MS = 1500;
+    /** Players that keep what they are told. The first one is that of speech. */
+    function players({ write, verify = {} } = {}) {
+      const made = [];
+      const createSink = ({ command, verify: whole, rate }) => {
+        const sink = {
+          command, rate, chunks: [], stops: [], drains: 0, closes: 0,
+          async write(chunk) {
+            if (sink !== made[0]) await whole?.();
+            if (sink.closes) throw new VoiceError("cancelled", "Playback cancelled");
+            sink.chunks.push(chunk);
+            await write?.(sink);
+          },
+          async drain() { sink.drains += 1; },
+          async stop({ fade }) { sink.stops.push(fade); return 0; },
+          async close() { sink.closes += 1; },
+        };
+        made.push(sink);
+        return sink;
+      };
+      const engineParts = Object.fromEntries(["qwen", "silero", "nano"].map((name) =>
+        [name, { python: name, verify: verify[name] ?? (async () => {}) }]));
+      return { made, options: { createSink, engineParts } };
+    }
+    /** Voice with a speaker, and with players whose every write but the first waits. */
+    async function listen({ settings = CUSTOM, gains, verify, ...more } = {}) {
+      const gate = Promise.withResolvers();
+      const { made, options } = players({
+        verify,
+        write: (sink) => (sink !== made[0] && sink.chunks.length > 1 ? gate.promise : undefined),
+      });
+      const test = await cast({ settings, ...options, ...more });
+      const { speaker, clips } = await test.addSpeaker("Мира", ["neutral", "sad"], "default", gains);
+      const preview = (args) => test.run("clip-preview", args);
+      const play = (clip = clips.neutral) => preview({ action: "play", clip });
+      return Object.assign(test, { made, gate, speaker, clips, preview, play });
+    }
+    const isOver = ({ closes }) => closes > 0;
+
+    it("answers with the first quarter of a second, and plays all of it after that", async () => {
+      const test = await listen({ gains: { neutral: 6 } });
+      const clip = test.clips.neutral;
+      assert.deepEqual(await test.play(), { playing: true, clip, durationMs: SILENCE_MS });
+      const [, sink] = test.made;
+      assert.deepEqual([sink.command, sink.rate], ["qwen", 16_000]);
+      // The next piece is on its way, and the answer has not waited for it.
+      await until(() => sink.chunks.length === 2, "the second piece");
+      await settled();
+      assert.equal(sink.chunks.length, 2);
+      test.gate.resolve();
+      await until(() => isOver(sink), "the end");
+      assert.equal(sink.drains, 1);
+      const limit = Math.floor(16_000 * 0.25) * 2;
+      for (const { pcm, rate } of sink.chunks) {
+        assert.equal(rate, 16_000);
+        assert.ok(pcm.length > 0 && pcm.length <= limit, String(pcm.length));
+      }
+      assert.equal(sink.chunks[0].pcm.length, limit);
+      // With the loudness that the speaker has.
+      const { pcm } = library.decodeWavForPreview(readFileSync(test.pathOf(clip)), 6);
+      assert.ok(Buffer.concat(sink.chunks.map((chunk) => chunk.pcm)).equals(pcm));
+      assert.deepEqual(test.logs, []);
+    });
+
+    it("takes nothing but the id of a recording that is there", async () => {
+      const test = await listen();
+      const { neutral } = test.clips;
+      for (const clip of [
+        undefined, "", 7, neutral.slice(1), `${neutral}0`, neutral.toUpperCase(),
+        test.pathOf(neutral), `../${neutral}`, `${neutral}\n`, "g".repeat(64),
+      ])
+        await assert.rejects(test.preview({ action: "play", clip }), refusal("invalid_params"), String(clip));
+      for (const args of [
+        undefined, [], {}, { clip: neutral }, { action: "pause", clip: neutral },
+        { action: "play", clip: neutral, path: test.pathOf(neutral) },
+      ])
+        await assert.rejects(test.preview(args), refusal("invalid_params"));
+      await assert.rejects(test.play("0".repeat(64)), refusal("unknown_clip"));
+      // A file beside the recordings is none, whatever its name.
+      const stray = "f".repeat(64);
+      writeFileSync(test.pathOf(stray), wav(77));
+      await assert.rejects(test.play(stray), refusal("unknown_clip"));
+      writeFileSync(test.pathOf(neutral), wav(78));
+      await assert.rejects(test.play(), (error) => {
+        assert.equal(error.data.code, "recording_damaged");
+        assert.doesNotMatch(error.message, /[\\/]/);
+        return true;
+      });
+      assert.equal(test.made.length, 1);
+    });
+
+    it("ends with Stop, and a Stop too many does nothing", async () => {
+      const test = await listen();
+      assert.deepEqual(await test.preview({ action: "stop" }), { playing: false });
+      await test.play();
+      const [, sink] = test.made;
+      assert.deepEqual(await test.preview({ action: "stop" }), { playing: false });
+      assert.deepEqual([sink.stops, sink.closes], [[true], 1]);
+      const heard = sink.chunks.length;
+      test.gate.resolve();
+      await settled();
+      assert.deepEqual([sink.chunks.length, sink.drains, sink.closes], [heard, 0, 1]);
+      assert.deepEqual(await test.preview({ action: "stop", clip: test.clips.sad }), { playing: false });
+      assert.deepEqual(test.logs, []);
+    });
+
+    it("asks nothing more of a player that was stopped in its last piece", async () => {
+      const last = Promise.withResolvers();
+      const { made, options } = players({
+        write: (sink) => (sink.chunks.length === 6 ? last.promise : undefined),
+      });
+      const test = await cast(options);
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      await test.run("clip-preview", { action: "play", clip: clips.neutral });
+      await until(() => made[1].chunks.length === 6, "the last piece");
+      await test.run("clip-preview", { action: "stop" });
+      last.resolve();
+      await settled();
+      assert.deepEqual([made[1].drains, made[1].closes], [0, 1]);
+    });
+
+    it("gives way to the next one, whose player outlives the first", async () => {
+      const test = await listen();
+      await test.play();
+      assert.equal((await test.play(test.clips.sad)).clip, test.clips.sad);
+      const [, first, second] = test.made;
+      assert.deepEqual([first.stops, first.closes], [[true], 1]);
+      test.gate.resolve();
+      await until(() => isOver(second), "the end of the second");
+      assert.equal(first.closes, 1);
+      assert.equal(second.drains, 1);
+    });
+
+    it("silences what is spoken first", async () => {
+      const test = await listen({ settings: {} });
+      const hold = Promise.withResolvers();
+      test.made[0].drain = () => hold.promise;
+      await test.say("Раз.");
+      await until(() => test.made[0].chunks.length === 1, "the sentence");
+      assert.deepEqual(test.made[0].stops, []);
+      await test.play();
+      assert.deepEqual(test.made[0].stops, [true]);
+      hold.resolve();
+    });
+
+    for (const engine of ["qwen", "silero", "nano"])
+      it(`ends before it is removed, also with the engine ${engine}`, async () => {
+        for (const remove of [
+          (test) => test.run("clip-purge", { clip: test.clips.neutral }),
+          (test) => test.run("speaker-delete", { speaker: test.speaker }),
+        ]) {
+          const test = await listen({ settings: { engine, qwenVoice: "custom" } });
+          await test.play();
+          const [speech, sink] = test.made;
+          const closing = Promise.withResolvers();
+          sink.close = async () => { await closing.promise; sink.closes += 1; };
+          let isAnswered = false;
+          const removed = remove(test).then(() => { isAnswered = true; });
+          await until(() => sink.stops.length === 1, "the stop");
+          await settled();
+          // The command answers when the player is gone, and not before.
+          assert.equal(isAnswered, false);
+          closing.resolve();
+          await removed;
+          assert.equal(sink.closes, 1);
+          assert.ok(!existsSync(test.pathOf(test.clips.neutral)));
+          // Only what clones has to forget it. Nobody was speaking.
+          assert.equal(test.forgotten.length, engine === "qwen" ? 1 : 0);
+          assert.deepEqual(speech.stops, []);
+        }
+      });
+
+    it("plays on when a command removes nothing", async () => {
+      const test = await listen();
+      await test.play();
+      const [, sink] = test.made;
+      await assert.rejects(test.run("clip-purge", { clip: "0".repeat(64) }), refusal("unknown_clip"));
+      await test.run("speaker-rename", { speaker: test.speaker, name: "Другое" });
+      await test.run("speaker-collection");
+      // History that is shown again is not spoken either.
+      const at = { chat: "c1", turn: "t0", message: "m0", segment: 0 };
+      await test.host.event("segment.open", { ...at, replay: true });
+      assert.deepEqual([sink.stops, sink.closes], [[], 0]);
+    });
+
+    it("ends when a reply begins, a message is read, and the voice type changes", async () => {
+      for (const begin of [
+        (test) => test.say("Раз."),
+        async (test) => {
+          test.host.serve["chat.readMessage"] = () => ({ text: "Раз." });
+          const run = { message: "m9", on: true, generation: 1 };
+          await test.host.request("command.invoke", { command: "speak", chat: "c1", ...run });
+        },
+        (test) => test.change("engine", "nano"),
+      ]) {
+        const test = await listen({ settings: {} });
+        await test.play();
+        const [, sink] = test.made;
+        await begin(test);
+        await until(() => isOver(sink), "the end");
+        assert.deepEqual(sink.stops, [true]);
+      }
+    });
+
+    it("is over when deactivate is answered", async () => {
+      const test = await listen();
+      await test.play();
+      const [, sink] = test.made;
+      sink.close = async () => { await settled(); sink.closes += 1; };
+      await test.host.request("deactivate");
+      assert.equal(sink.closes, 1);
+    });
+
+    it("never sounds when it is stopped or withdrawn while it starts", async () => {
+      for (const end of [
+        (test) => test.preview({ action: "stop" }),
+        (test) => test.say("Раз."),
+        (test, id) => test.host.notify("$/cancel", { id }),
+        (test) => test.run("clip-purge", { clip: test.clips.neutral }),
+      ]) {
+        const whole = Promise.withResolvers();
+        const test = await listen({ verify: { qwen: () => whole.promise } });
+        const started = test.host.request("command.invoke", {
+          command: "clip-preview", args: { action: "play", clip: test.clips.neutral },
+        });
+        const refused = assert.rejects(started, refusal("cancelled"));
+        await until(() => test.made.length === 2, "the player");
+        await end(test, started.id);
+        whole.resolve();
+        await refused;
+        await settled();
+        assert.deepEqual(test.made[1].chunks, []);
+        assert.ok(isOver(test.made[1]));
+        // No other runtime is tried for one that nobody waits for.
+        assert.equal(test.made.length, 2);
+      }
+    });
+
+    it("is played by another voice type that is installed when the chosen one is not", async () => {
+      const damaged = async () => { throw new VoiceError("runtime_damaged", "Voice files changed"); };
+      for (const [engine, verify, tried] of [
+        ["nano", {}, ["nano"]],
+        ["nano", { nano: damaged }, ["nano", "qwen"]],
+        ["silero", { silero: damaged, qwen: damaged }, ["silero", "qwen", "nano"]],
+      ]) {
+        const test = await listen({ settings: { engine }, verify });
+        assert.equal((await test.play()).playing, true);
+        const [, ...sinks] = test.made;
+        assert.deepEqual(sinks.map(({ command }) => command), tried);
+        assert.deepEqual(sinks.slice(0, -1).map(isOver), tried.slice(1).map(() => true));
+        assert.equal(isOver(sinks.at(-1)), false);
+      }
+      const verify = { qwen: damaged, silero: damaged, nano: damaged };
+      const none = await listen({ verify });
+      await assert.rejects(none.play(), (error) => {
+        assert.equal(error.data.code, "runtime_missing");
+        assert.match(error.message, /Open Voice settings/);
+        return true;
+      });
+      assert.ok(none.made.slice(1).every(isOver));
+    });
+
+    it("says what is wrong with the sound device, and asks no other voice type", async () => {
+      const busy = new VoiceError("player_unavailable", "The sound device failed");
+      const { made, options } = players({
+        write: (sink) => { if (sink !== made[0]) throw busy; },
+      });
+      const test = await cast(options);
+      const { clips } = await test.addSpeaker("Мира", ["neutral"]);
+      const play = { action: "play", clip: clips.neutral };
+      for (const count of [2, 3]) {
+        await assert.rejects(test.run("clip-preview", play), refused("player_unavailable", busy.message));
+        assert.equal(made.length, count);
+        assert.ok(isOver(made.at(-1)));
+      }
+    });
+
+    it("ends with its player, and the next one plays", async () => {
+      const test = await listen();
+      await test.play();
+      const [, sink] = test.made;
+      test.gate.reject(new VoiceError("device_lost", "The sound device plays nothing"));
+      await until(() => isOver(sink), "the end");
+      assert.deepEqual(test.logs, ["preview device_lost"]);
+      assert.equal((await test.play(test.clips.sad)).playing, true);
+    });
+
+    it("is ended when it takes two seconds more than it is long", async (t) => {
+      const test = await listen();
+      const timers = t.mock.method(globalThis, "setTimeout");
+      await test.play();
+      const limits = timers.mock.calls.filter(({ arguments: [, ms] }) => ms === SILENCE_MS + 2000);
+      assert.equal(limits.length, 1);
+      const [, sink] = test.made;
+      assert.equal(isOver(sink), false);
+      limits[0].arguments[0]();
+      await until(() => isOver(sink), "the limit");
+      assert.deepEqual(sink.stops, [true]);
+    });
+
+    it("leaves no error behind when the real player is closed under it", async (t) => {
+      const errors = [];
+      const note = (error) => errors.push(error);
+      process.on("unhandledRejection", note);
+      t.after(() => process.off("unhandledRejection", note));
+      const { WaveSink } = await import("./audio-sink.mjs");
+      const { Worker } = await import("./worker.mjs");
+      // It answers the first write, and every later one when it is stopped.
+      const program = `
+        let rest = Buffer.alloc(0);
+        const writes = [];
+        const answer = (header) => process.stdout.write(JSON.stringify(header) + "\\n");
+        process.stdin.on("data", (bytes) => {
+          rest = Buffer.concat([rest, bytes]);
+          for (;;) {
+            const end = rest.indexOf(10);
+            if (end < 0) return;
+            const { id, op, bytes: size } = JSON.parse(rest.toString("utf8", 0, end));
+            if (rest.length < end + 1 + size) return;
+            rest = rest.subarray(end + 1 + size);
+            if (op === "probe") answer({ id, player: true, python: process.execPath });
+            if (op === "write" && writes.push(id) === 1) answer({ id });
+            if (op === "stop") {
+              for (const late of writes.slice(1)) answer({ id: late });
+              answer({ id, ms: 0 });
+            }
+          }
+        });`;
+      const started = [];
+      const startWorker = ({ name, command }) => {
+        started.push(new Worker({ name, command, args: ["-e", program] }));
+        return started.at(-1);
+      };
+      const createSink = (options) => new WaveSink({ ...options, command: process.execPath, startWorker });
+      const test = await cast({ createSink, settings: {} });
+      const { clips } = await test.addSpeaker("Мира", ["neutral", "sad"], "default");
+      for (const clip of [clips.neutral, clips.sad])
+        assert.equal((await test.run("clip-preview", { action: "play", clip })).playing, true);
+      await test.run("clip-purge", { clip: clips.sad });
+      await settled();
+      // One looked at the device when Voice started, and each recording had one.
+      assert.equal(started.length, 3);
+      assert.ok(started.every(({ ended }) => ended));
+      assert.deepEqual([errors, test.logs], [[], []]);
+      await test.host.request("deactivate");
+    });
+  });
+
+  describe("when its files have been prepared", () => {
+    /** Voice with a setup that lets the test do what the real one does at its end. */
+    async function prepared(options) {
+      let publish;
+      const setup = {
+        location: (cacheDir, dataDir) => ({ cacheDir, dataDir }),
+        createSetup(_manifest, _cacheDir, _dataDir, done) {
+          publish = done;
+          return { invoke: () => null, takePlayerCheck: () => false, close: async () => {} };
+        },
+      };
+      const test = await cast({ setup, ...options });
+      const ready = (choices) => publish({ ...readSettings(manifest, test.settings), ...choices }, false);
+      return Object.assign(test, { ready });
+    }
+
+    it("is ready without a speaker, and the setting says who is missing", async () => {
+      const PRESET = { engine: "qwen", qwenVoice: "masha-lively" };
+      const test = await prepared({ settings: PRESET });
+      await test.ready(CUSTOM);
+      assert.equal(test.probes, 1);
+      await assert.rejects(test.ask("qwenVoice", "custom"), refused("no_speaker", NOBODY));
+      await test.addSpeaker("Мира", ["sad"], "default");
+      await assert.rejects(test.ask("qwenVoice", "custom"), refused("absent-neutral", NO_NEUTRAL));
+      await test.addSpeaker("Олег", ["neutral"], "default");
+      await test.ready(CUSTOM);
+      assert.equal(await test.ask("qwenVoice", "custom"), null);
+    });
+
+    it("is not ready without its files or the graphics memory", async () => {
+      const missing = new VoiceError("runtime_missing", "Natural voices are not installed");
+      const bare = await prepared({ settings: {}, faults: { qwen: missing } });
+      await assert.rejects(bare.ready(CUSTOM), { code: "runtime_missing" });
+      const low = new VoiceError("gpu_memory_low", "3.3 GB is free.");
+      const full = await prepared({ settings: {}, probe: () => Promise.reject(low) });
+      await assert.rejects(full.ready(CUSTOM), { code: "gpu_memory_low" });
+    });
+  });
+
+  it("is no setting: its choice is never taken for one", async () => {
+    const test = await cast({ settings: {} });
+    const { speaker } = await test.addSpeaker("Мира", ["neutral"], null);
+    await assert.rejects(test.ask("defaultSpeaker", speaker), refusal("invalid_params"));
+    await test.host.notify("settings.changed", { key: "defaultSpeaker", value: speaker });
+    assert.deepEqual(test.logs, ["settings.changed invalid_params"]);
+    assert.deepEqual(Object.keys(readSettings(manifest, {})).sort(), [
+      "engine", "qwenVoice", "sileroVoice", "speakMode", "speed", "voice",
+    ]);
+    assert.deepEqual((await test.run("speaker-list")).bindings, {});
+    // It is the command behind the field that keeps it, and that takes it back.
+    await test.run("speaker-bind", { speaker, to: "default" });
+    assert.equal((await test.run("speaker-options")).selected, speaker);
+    await test.run("speaker-bind", { speaker: "", to: "default" });
+    assert.equal((await test.run("speaker-options")).selected, null);
   });
 
   describe("with the real engine of the natural voices", () => {

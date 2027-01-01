@@ -18,6 +18,10 @@ const PERMISSIONS = new Set([
   "process.spawn",
   "background",
 ]);
+/** The ranges whose lowest version knows the editors and forms of API 1.5. */
+const ITEM_FORMS = ["^1.5", "^1.7"];
+/** The one that knows collections, options a command answers and sliders. */
+const WORKBENCH = "^1.7";
 const ENTRY = { exe: /\.exe$/, node: /\.(js|cjs|mjs)$/ };
 
 const isText = (value) => typeof value === "string";
@@ -48,7 +52,7 @@ const MEMBERS = {
     isLine(terms.en, 320) && isLine(terms.es, 320) && isTexts(terms.files) &&
     terms.files.length >= 1 && terms.files.length <= 4 && new Set(terms.files).size === terms.files.length &&
     terms.files.every((path) => path.split("/").every(isPlain))],
-  hostApi: [true, (range) => isText(range) && /^\^1\.[0345]$/.test(range)],
+  hostApi: [true, (range) => isText(range) && /^\^1\.[03457]$/.test(range)],
   minApp: [true, (version) => isText(version) && SEMVER.test(version)],
   dataSchema: [true, isSize],
   backend: [true, isObject],
@@ -69,6 +73,132 @@ function check(valid, message) {
   if (!valid) throw new ManifestError(`plugin.json: ${message}`);
 }
 
+/** One member of an object, as in `MEMBERS`. */
+const needed = (fits) => [true, fits];
+const maybe = (fits) => [false, fits];
+const isFlag = (value) => typeof value === "boolean";
+const isId = (value) => isText(value) && SLUG.test(value);
+const isKey = (value) => isText(value) && /^[a-zA-Z0-9_-]{1,40}$/.test(value);
+const isLineOf = (max) => (value) => isLine(value, max);
+const isOneOf = (...values) => (value) => values.includes(value);
+const isFixedArgs = (value) =>
+  isObject(value) &&
+  Object.keys(value).length <= 4 &&
+  Object.entries(value).every(
+    ([key, arg]) =>
+      isKey(key) &&
+      (isFlag(arg) ||
+        Number.isFinite(arg) ||
+        (isText(arg) && arg.length <= 120 && !/\p{Cc}/u.test(arg))),
+  );
+
+/** Holds an object to its members: none is unknown, missing or misspelt. */
+function checkShape(value, shape, name) {
+  check(isObject(value), `${name} is not an object`);
+  for (const member of Object.keys(value))
+    check(Object.hasOwn(shape, member), `${name} has an unknown ${member}`);
+  for (const [member, [required, fits]] of Object.entries(shape)) {
+    if (!Object.hasOwn(value, member)) check(!required, `${name} has no ${member}`);
+    else check(fits(value[member]), `${member} of ${name} is not allowed`);
+  }
+}
+
+const CONFIRM = {
+  title: needed(isLineOf(80)),
+  description: needed(isLineOf(240)),
+  confirmLabel: maybe(isLineOf(40)),
+};
+const ACTION = {
+  id: needed(isId),
+  label: needed(isLineOf(40)),
+  command: needed(isId),
+  argKey: maybe(isKey),
+  fixedArgs: maybe(isFixedArgs),
+  placement: maybe(isOneOf("inline", "menu")),
+  mode: maybe(isOneOf("dialog", "instant")),
+  destructive: maybe(isFlag),
+  confirm: maybe(isObject),
+  requiresChat: maybe(isFlag),
+  whenFlag: maybe((flag) => isText(flag) && isKey(flag.replace(/^!/, ""))),
+  seedTitleArg: maybe(isKey),
+};
+const CHILDREN = {
+  label: needed(isLineOf(40)),
+  singularLabel: needed(isLineOf(40)),
+  emptyText: maybe(isLineOf(160)),
+  listCommand: needed(isId),
+  parentArg: needed(isKey),
+  cursorArg: maybe(isKey),
+  createCommand: maybe(isId),
+  createLabel: maybe(isLineOf(40)),
+  deleteCommand: maybe(isId),
+  deleteArg: maybe(isKey),
+  deleteConfirm: maybe(isObject),
+  previewCommand: maybe(isId),
+  previewArg: maybe(isKey),
+};
+const COLLECTION = {
+  id: needed(isId),
+  optional: maybe(isFlag),
+  label: needed(isLineOf(40)),
+  singularLabel: needed(isLineOf(40)),
+  description: maybe(isLineOf(200)),
+  emptyTitle: maybe(isLineOf(60)),
+  emptyDescription: maybe(isLineOf(200)),
+  itemArg: needed(isKey),
+  listCommand: needed(isId),
+  createCommand: maybe(isId),
+  createLabel: maybe(isLineOf(40)),
+  createPromptChild: maybe(isFlag),
+  deleteCommand: maybe(isId),
+  deleteConfirm: maybe(isObject),
+  actions: maybe((list) => Array.isArray(list) && list.length <= 6),
+  children: maybe(isObject),
+};
+const BINDING = {
+  label: needed(isLineOf(60)),
+  description: maybe(isLineOf(200)),
+  optionsCommand: needed(isId),
+  valueKey: needed(isKey),
+  saveCommand: needed(isId),
+  saveArgKey: needed(isKey),
+  fixedArgs: maybe(isFixedArgs),
+  allowEmpty: maybe(isFlag),
+  emptyLabel: maybe(isLineOf(60)),
+  requiresChatOn: maybe(isFlag),
+};
+const QUICK_ACTION = {
+  command: needed(isId),
+  label: needed(isLineOf(40)),
+  variant: maybe(isOneOf("outline", "ghost")),
+  requiresSelection: maybe(isFlag),
+  bindArgKey: maybe(isKey),
+  selectCreated: maybe(isFlag),
+  createdIdKey: maybe(isKey),
+};
+const MANAGE_LINK = {
+  label: needed(isLineOf(60)),
+  collectionId: maybe(isId),
+};
+/** What a field has beside an `optionsCommand`, and what a setting adds. */
+const OPTIONS = {
+  allowEmpty: isFlag,
+  emptyLabel: isLineOf(60),
+  emptyStateText: isLineOf(120),
+};
+const SAVED = {
+  saveCommand: isId,
+  saveArgKey: isKey,
+  saveFixedArgs: isFixedArgs,
+  manageCollectionId: isId,
+};
+const NUMBER = {
+  control: isOneOf("slider", "input"),
+  displayFormat: isOneOf("number", "percent", "multiplier", "signed"),
+  unit: isLineOf(16),
+};
+const FIELD_MEMBERS = ["optionsCommand", ...[OPTIONS, SAVED, NUMBER].flatMap(Object.keys)];
+
 function checkBackend({ kind, entry, ...rest }) {
   check(Object.keys(rest).length === 0, "backend has an unknown member");
   check(Object.hasOwn(ENTRY, kind), "backend.kind must be exe or node");
@@ -84,7 +214,10 @@ function checkBackend({ kind, entry, ...rest }) {
 const FIELD_TYPES = ["boolean", "number", "string", "select"];
 
 /** Whether a field can ever have this value. */
-function canBe({ type, options = [], min, max }, value) {
+function canBe({ type, options = [], min, max, optionsCommand, allowEmpty }, value) {
+  // Only the command knows which options there are.
+  if (type === "select" && optionsCommand !== undefined)
+    return isText(value) && (value !== "" || allowEmpty === true);
   if (type === "select")
     return options.some((option) => option.value === value);
   if (type === "boolean") return typeof value === "boolean";
@@ -140,15 +273,66 @@ function checkSettings({ id, fields = [] }) {
       `group of ${key} must be a line`,
     );
     if (visibleWhen === undefined) continue;
-    checkRule(visibleWhen, fields.slice(0, index), `visibleWhen of ${key}`);
+    const earlier = fields.slice(0, index);
+    checkRule(visibleWhen, earlier, `visibleWhen of ${key}`);
+    const named = earlier.find((field) => field.key === visibleWhen.key);
+    check(
+      named.optionsCommand === undefined,
+      `visibleWhen of ${key} names a field whose options a command answers`,
+    );
   }
+}
+
+/** The members API 1.7 gave the fields of settings and of commands. */
+function checkField(field, kind, hostApi) {
+  const { key, type, options, setupCommand, optionsCommand } = field;
+  const has = (member) => field[member] !== undefined;
+  const given = FIELD_MEMBERS.filter(has);
+  if (given.length === 0) return;
+  check(hostApi === WORKBENCH, `${given[0]} on ${key} needs API 1.7`);
+  for (const [member, fits] of Object.entries({ ...OPTIONS, ...SAVED, ...NUMBER }))
+    check(!has(member) || fits(field[member]), `${member} of ${key} is not allowed`);
+  check(
+    type === "number" || !Object.keys(NUMBER).some(has),
+    `${key} is no number and cannot be shown as one`,
+  );
+  if (field.control === "slider") {
+    const { min, max, step } = field;
+    check(
+      Number.isFinite(min) && Number.isFinite(max) && min < max &&
+        (step === undefined || (step > 0 && step <= max - min)),
+      `the slider ${key} needs a min below its max and a step between them`,
+    );
+  }
+  if (optionsCommand === undefined) {
+    const stray = Object.keys({ ...OPTIONS, ...SAVED }).find(has);
+    check(stray === undefined, `${stray} of ${key} needs an optionsCommand`);
+    return;
+  }
+  check(
+    isId(optionsCommand) && type === "select" && options === undefined && setupCommand === undefined,
+    `${key} needs to be a select with an optionsCommand alone`,
+  );
+  check(
+    !has("emptyLabel") || field.allowEmpty === true || (kind === "command" && field.required !== true),
+    `emptyLabel of ${key} needs a field that can be left empty`,
+  );
+  check(
+    kind === "settings.schema" || !Object.keys(SAVED).some(has),
+    `${key} is no setting, so no command saves it`,
+  );
+  if (has("saveCommand")) {
+    check(has("saveArgKey"), `${key} needs a saveArgKey`);
+    check(!has("default"), `${key} is saved by a command and has no default`);
+  } else
+    check(!has("saveArgKey") && !has("saveFixedArgs"), `${key} needs a saveCommand`);
 }
 
 /** Host API 1.5 offers two alternative editors for command text. */
 function checkInput({ key, type, multiline, fileExtensions }, kind, hostApi) {
   if (multiline === undefined && fileExtensions === undefined) return;
   check(
-    hostApi === "^1.5" && kind === "command" && type === "string",
+    ITEM_FORMS.includes(hostApi) && kind === "command" && type === "string",
     `multiline and fileExtensions on ${key} need an API 1.5 command string`,
   );
   if (multiline !== undefined) {
@@ -174,7 +358,18 @@ function checkCommand({
   advanced = false,
   fields = [],
   requiresChatOn = true,
-}) {
+  hidden,
+  inlineResult,
+}, hostApi) {
+  for (const flag of [hidden, inlineResult])
+    check(
+      flag === undefined || (hostApi === WORKBENCH && isFlag(flag)),
+      `hidden and inlineResult of ${id} are flags of API 1.7`,
+    );
+  check(
+    inlineResult !== true || fields.length === 0,
+    `inlineResult of ${id} needs a command without fields`,
+  );
   check(isLine(label, 80), `command ${id} has no label`);
   check(
     group === undefined || isLine(group, 40),
@@ -187,7 +382,7 @@ function checkCommand({
   );
   check(fields.length <= 12, `command ${id} has more than 12 fields`);
   const keys = new Set();
-  for (const { key, label, type, required = false, options } of fields) {
+  for (const { key, label, type, required = false, options, optionsCommand } of fields) {
     const name = `field ${key} of ${id}`;
     check(isText(key) && key !== "" && !keys.has(key), `${name} has a bad key`);
     keys.add(key);
@@ -195,7 +390,8 @@ function checkCommand({
     check(FIELD_TYPES.includes(type), `${name} has an unknown type`);
     check(typeof required === "boolean", `${name} has a bad required`);
     check(
-      type !== "select" || (Array.isArray(options) && options.length > 0),
+      type !== "select" || optionsCommand !== undefined ||
+        (Array.isArray(options) && options.length > 0),
       `${name} has no options`,
     );
   }
@@ -203,27 +399,145 @@ function checkCommand({
   checkRule(requiresChatOn, fields, `requiresChatOn of ${id}`);
 }
 
+/** What the references of a manifest lead to: its own commands and lists. */
+function readLocal({ command = [], collection = [] } = {}) {
+  const commands = new Map(command.map((entry) => [entry.id, entry]));
+  const collections = new Set(collection.map(({ id }) => id));
+  return {
+    command(ref, from) {
+      const found = commands.get(ref);
+      check(found, `${from} must name a local command`);
+      check(isLine(found.label, 60), `command ${ref} needs a short label`);
+      for (const { key } of found.fields ?? [])
+        check(isKey(key), `bad key in command ${ref}`);
+      return found;
+    },
+    collection(ref, from) {
+      check(collections.has(ref), `${from} must name a local collection`);
+    },
+  };
+}
+
 /** Resolve references after all local commands have been checked. */
-function checkSections({ hostApi, contributes }) {
+function checkSections({ hostApi, contributes }, local) {
   const sections = contributes?.["sidebar.itemSection"];
   if (!sections) return;
-  check(hostApi === "^1.5", "sidebar.itemSection needs API 1.5");
+  check(ITEM_FORMS.includes(hostApi), "sidebar.itemSection needs API 1.5");
   check(sections.length <= 6, "more than 6 sidebar.itemSection entries");
-  const local = new Map(contributes.command?.map((cmd) => [cmd.id, cmd]));
-  for (const { id, title, commands, detailCommand } of sections) {
-    check(isLine(title, 60), `section ${id} needs a one-line title`);
+  for (const section of sections) {
+    const { id, title, commands, detailCommand } = section;
+    const { binding, quickActions, manageLink } = section;
+    const name = `section ${id}`;
+    check(isLine(title, 60), `${name} needs a one-line title`);
     check(
-      isTexts(commands) && commands.length >= 1 && commands.length <= 12,
-      `section ${id} needs 1 to 12 commands`,
+      hostApi === WORKBENCH || [binding, quickActions, manageLink].every((part) => part === undefined),
+      `${name} has parts that need API 1.7`,
     );
-    const refs = detailCommand === undefined ? commands : [...commands, detailCommand];
-    for (const ref of refs) {
-      const command = local.get(ref);
-      check(command, `section ${id} must name a local command`);
-      check(isLine(command.label, 60), `command ${ref} needs a short label`);
-      for (const { key } of command.fields ?? [])
-        check(/^[a-zA-Z0-9_-]{1,40}$/.test(key), `bad key in command ${ref}`);
+    check(
+      (commands === undefined && binding !== undefined) ||
+        (isTexts(commands) && commands.length >= 1 && commands.length <= 12),
+      `${name} needs 1 to 12 commands`,
+    );
+    for (const ref of commands ?? []) local.command(ref, name);
+    if (detailCommand !== undefined) local.command(detailCommand, name);
+    if (binding !== undefined) {
+      checkShape(binding, BINDING, `binding of ${name}`);
+      for (const member of ["optionsCommand", "saveCommand"])
+        local.command(binding[member], `${member} of ${name}`);
+      checkTakes(local.command(binding.saveCommand, name), binding.saveArgKey);
     }
+    if (quickActions !== undefined) {
+      check(
+        Array.isArray(quickActions) && quickActions.length <= 4,
+        `${name} has more than 4 quickActions`,
+      );
+      for (const action of quickActions) {
+        checkShape(action, QUICK_ACTION, `a quick action of ${name}`);
+        const command = local.command(action.command, name);
+        if (action.bindArgKey !== undefined) checkTakes(command, action.bindArgKey);
+      }
+    }
+    if (manageLink !== undefined) {
+      checkShape(manageLink, MANAGE_LINK, `manageLink of ${name}`);
+      if (manageLink.collectionId !== undefined)
+        local.collection(manageLink.collectionId, `manageLink of ${name}`);
+    }
+  }
+}
+
+function checkTakes({ id, fields = [] }, arg) {
+  check(fields.some(({ key }) => key === arg), `command ${id} takes no ${arg}`);
+}
+
+/** The commands and lists that the fields of a form name. */
+function checkFieldReferences({ id, fields = [] }, local) {
+  for (const { key, optionsCommand, saveCommand, saveArgKey, manageCollectionId } of fields) {
+    const name = `field ${key} of ${id}`;
+    if (optionsCommand !== undefined) local.command(optionsCommand, name);
+    if (saveCommand !== undefined) checkTakes(local.command(saveCommand, name), saveArgKey);
+    if (manageCollectionId !== undefined) local.collection(manageCollectionId, name);
+  }
+}
+
+/** A list of things and, inside each, the entries that belong to it. */
+function checkCollections({ hostApi, contributes }, local) {
+  const collections = contributes?.collection;
+  if (!collections) return;
+  check(hostApi === WORKBENCH, "collection needs API 1.7");
+  check(collections.length <= 4, "more than 4 collection entries");
+  for (const collection of collections) {
+    const { id, itemArg, children, actions = [] } = collection;
+    const name = `collection ${id}`;
+    checkShape(collection, COLLECTION, name);
+    const list = local.command(collection.listCommand, name);
+    check(!(list.fields ?? []).some(({ required }) => required), `${name} lists without arguments`);
+    if (collection.createCommand !== undefined) local.command(collection.createCommand, name);
+    if (collection.deleteCommand !== undefined) {
+      checkTakes(local.command(collection.deleteCommand, name), itemArg);
+      // The host would ask in words of its own. A package says what is lost.
+      checkShape(collection.deleteConfirm, CONFIRM, `deleteConfirm of ${name}`);
+    }
+    if (children !== undefined) {
+      checkShape(children, CHILDREN, `children of ${name}`);
+      const { parentArg, cursorArg } = children;
+      const entries = local.command(children.listCommand, name);
+      checkTakes(entries, parentArg);
+      if (cursorArg !== undefined) checkTakes(entries, cursorArg);
+      if (children.createCommand !== undefined)
+        checkTakes(local.command(children.createCommand, name), parentArg);
+      for (const what of ["delete", "preview"]) {
+        if (children[`${what}Command`] === undefined) continue;
+        checkTakes(local.command(children[`${what}Command`], name), children[`${what}Arg`]);
+      }
+      if (children.deleteCommand !== undefined)
+        checkShape(children.deleteConfirm, CONFIRM, `deleteConfirm in ${name}`);
+    }
+    for (const action of actions) {
+      checkShape(action, ACTION, `an action of ${name}`);
+      const { command, argKey = itemArg, fixedArgs = {}, confirm } = action;
+      const { fields = [] } = local.command(command, `action ${action.id}`);
+      check(
+        confirm !== undefined || action.destructive !== true,
+        `the destructive action ${action.id} needs a confirm`,
+      );
+      if (confirm !== undefined) checkShape(confirm, CONFIRM, `confirm of ${action.id}`);
+      for (const arg of [argKey, ...Object.keys(fixedArgs)]) checkTakes({ id: command, fields }, arg);
+      if (action.seedTitleArg !== undefined) checkTakes({ id: command, fields }, action.seedTitleArg);
+      check(
+        action.mode !== "instant" || fields.every(
+          ({ key, required }) => !required || key === argKey || Object.hasOwn(fixedArgs, key),
+        ),
+        `the instant action ${action.id} leaves a required field empty`,
+      );
+    }
+    check(
+      new Set(actions.map((action) => action.id)).size === actions.length,
+      `two actions of ${name} have one id`,
+    );
+    check(
+      actions.filter(({ placement }) => placement === "inline").length <= 2,
+      `${name} has more than 2 inline actions`,
+    );
   }
 }
 
@@ -266,14 +580,21 @@ export function readManifest(bytes) {
         `optional of ${id} must be a boolean`,
       );
       ids.add(id);
-      if (kind === "command") checkCommand(entry);
+      if (kind === "command") checkCommand(entry, manifest.hostApi);
       if (kind === "message.action") checkAction(entry);
       if (kind === "settings.schema") checkSettings(entry);
       if (kind === "command" || kind === "settings.schema")
-        for (const field of entry.fields ?? [])
+        for (const field of entry.fields ?? []) {
           checkInput(field, kind, manifest.hostApi);
+          checkField(field, kind, manifest.hostApi);
+        }
     }
   }
-  checkSections(manifest);
+  const local = readLocal(manifest.contributes);
+  for (const kind of ["command", "settings.schema"])
+    for (const entry of manifest.contributes?.[kind] ?? [])
+      checkFieldReferences(entry, local);
+  checkSections(manifest, local);
+  checkCollections(manifest, local);
   return manifest;
 }

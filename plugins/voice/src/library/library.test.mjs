@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
 import { resolveClip } from "../emotion/emotion.mjs";
-import { LibraryError, SpeakerLibrary } from "./library.mjs";
+import { decodeWavForPreview, LibraryError, SpeakerLibrary } from "./library.mjs";
 import { GAIN_DB, isGainDb } from "./state.mjs";
 import { describeWav } from "./wav.mjs";
 
@@ -486,4 +486,138 @@ it("never initializes over literal null", () => {
   writeFileSync(join(dir, "state.json"), "null");
   assert.throws(() => SpeakerLibrary.open(dir), refused("state_damaged"));
   assert.equal(readFileSync(join(dir, "state.json"), "utf8"), "null");
+});
+
+describe("the speaker that is renamed or deleted", () => {
+  const stateOf = (dataDir) => JSON.parse(readFileSync(join(dataDir, "state.json"), "utf8"));
+  /** Two speakers with recordings, each bound somewhere. */
+  function filled() {
+    const dataDir = folder();
+    const library = SpeakerLibrary.open(dataDir);
+    const [gone, kept] = ["Уходит", "Остаётся"].map((name) => library.addSpeaker(name));
+    const clips = [["neutral", 410], ["sad", 420]].map(([emotion, tone]) =>
+      library.addClip(gone, recording(emotion, tone)));
+    const other = library.addClip(kept, recording("neutral", 430));
+    for (const key of ["default", "chat:c1", "persona:p1"]) library.bind(key, gone);
+    library.bind("chat:c2", kept);
+    return { dataDir, library, gone, kept, clips, other };
+  }
+
+  it("has another name after a restart, and all else as it was", () => {
+    const { dataDir, library, gone } = filled();
+    const before = stateOf(dataDir);
+    library.renameSpeaker(gone, "Новое имя");
+    before.speakers[0].name = "Новое имя";
+    assert.deepEqual(stateOf(dataDir), before);
+    assert.equal(SpeakerLibrary.open(dataDir).speakerOf("default").name, "Новое имя");
+  });
+
+  it("keeps its name when the new one is none", () => {
+    const { dataDir, library, gone } = filled();
+    const before = stateOf(dataDir);
+    for (const name of ["", "  ", undefined, 7, "x".repeat(101), "\ud800"])
+      assert.throws(() => library.renameSpeaker(gone, name), refused("invalid_speaker"));
+    assert.throws(() => library.renameSpeaker("nobody", "A"), refused("unknown_speaker"));
+    assert.deepEqual(stateOf(dataDir), before);
+  });
+
+  it("leaves with its recordings and every binding, and nobody else does", () => {
+    const { dataDir, library, gone, kept, clips, other } = filled();
+    const told = [];
+    library.deleteSpeaker(gone, () => {
+      // Whoever plays or holds a recording lets go of it while it is there.
+      told.push(clips.every(({ sha256 }) => existsSync(library.pathOf(sha256))));
+    });
+    assert.deepEqual(told, [true]);
+    const { speakers, speakerBindings } = stateOf(dataDir);
+    assert.deepEqual(speakers.map(({ id }) => id), [kept]);
+    assert.deepEqual(speakerBindings, { "chat:c2": kept });
+    assert.deepEqual(readdirSync(join(dataDir, "library", "clips")), [`${other.sha256}.wav`]);
+    const again = SpeakerLibrary.open(dataDir);
+    assert.equal(again.speakerOf("default"), null);
+    assert.ok(again.isIntact(other));
+    assert.throws(() => again.deleteSpeaker(gone), refused("unknown_speaker"));
+  });
+
+  it("asks for no silence and changes nothing when there is no such speaker", () => {
+    const { dataDir, library } = filled();
+    const before = stateOf(dataDir);
+    assert.throws(() => library.deleteSpeaker("nobody", assert.fail), refused("unknown_speaker"));
+    assert.deepEqual(stateOf(dataDir), before);
+  });
+
+  it("is there with every binding when its deletion is refused before it begins", () => {
+    const { dataDir, library, gone, clips } = filled();
+    const before = stateOf(dataDir);
+    const busy = new Error("busy");
+    assert.throws(() => library.deleteSpeaker(gone, () => { throw busy; }), busy);
+    assert.deepEqual(stateOf(dataDir), before);
+    for (const clip of clips) assert.ok(library.isIntact(clip));
+  });
+
+  it("is deleted by another try after one that failed half way", () => {
+    const { dataDir, library, gone, kept, clips } = filled();
+    const before = stateOf(dataDir);
+    mkdirSync(join(dataDir, "state.json.tmp"));
+    assert.throws(() => library.deleteSpeaker(gone), refused("storage_failed"));
+    // The sounds are gone, and the state is the whole one from before.
+    assert.deepEqual(stateOf(dataDir), before);
+    assert.ok(clips.every((clip) => !library.isIntact(clip)));
+    rmSync(join(dataDir, "state.json.tmp"), { recursive: true });
+    // Also after a crash: the next start reads that state and finishes the work.
+    const again = SpeakerLibrary.open(dataDir);
+    assert.equal(again.speakerOf("chat:c1").id, gone);
+    again.deleteSpeaker(gone);
+    assert.deepEqual(stateOf(dataDir).speakers.map(({ id }) => id), [kept]);
+    assert.deepEqual(stateOf(dataDir).speakerBindings, { "chat:c2": kept });
+  });
+});
+
+describe("a recording that is listened to", () => {
+  /** A WAV file with exactly these samples. */
+  function exact(samples, channels = 1, rate = 24_000) {
+    const bytes = wav({ channels, rate, seconds: samples.length / channels / rate });
+    for (const [at, sample] of samples.entries()) bytes.writeInt16LE(sample, 44 + at * 2);
+    return bytes;
+  }
+  const heard = (bytes, gainDb) => {
+    const { pcm } = decodeWavForPreview(bytes, gainDb);
+    return Array.from({ length: pcm.length / 2 }, (_, at) => pcm.readInt16LE(at * 2));
+  };
+
+  it("is what the file holds when it is mono and as loud as it was", () => {
+    const bytes = wav({ seconds: 1.5 });
+    const { pcm, sampleRate, durationMs } = decodeWavForPreview(bytes);
+    assert.deepEqual([sampleRate, durationMs], [24_000, 1500]);
+    assert.ok(pcm.equals(bytes.subarray(44)));
+  });
+
+  it("is the middle of both sides when it is stereo", () => {
+    assert.deepEqual(heard(exact([1000, 3000, -500, -1500, 32767, 32767], 2)), [2000, -1000, 32767]);
+    const { pcm, durationMs } = decodeWavForPreview(wav({ channels: 2, rate: 48_000, seconds: 2 }));
+    assert.deepEqual([pcm.length, durationMs], [2 * 48_000 * 2, 2000]);
+  });
+
+  it("has the loudness it is spoken with, and is clipped and never wrapped", () => {
+    const samples = [1000, -1000, 30000, -30000, 32767, -32768];
+    assert.deepEqual(heard(exact(samples), 6), [1995, -1995, 32767, -32768, 32767, -32768]);
+    assert.deepEqual(heard(exact(samples), -6), [501, -501, 15036, -15036, 16422, -16423]);
+    assert.deepEqual(heard(exact(samples), 0), samples);
+    for (const gainDb of [13, -12.5, Number.NaN, "3", null])
+      assert.throws(() => decodeWavForPreview(exact(samples), gainDb), refused("invalid_gain"));
+  });
+
+  it("is no sound when the file is damaged or of another kind", () => {
+    const good = wav();
+    for (const bytes of [
+      Buffer.from("x"),
+      good.subarray(0, good.length - 1),
+      good.subarray(0, 40),
+      wav({ bits: 8 }),
+      wav({ format: 3 }),
+      wav({ channels: 3 }),
+      exact([]),
+    ])
+      assert.throws(() => decodeWavForPreview(bytes), refused("invalid_audio"));
+  });
 });

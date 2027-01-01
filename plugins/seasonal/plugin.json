@@ -1,10 +1,10 @@
 {
   "id": "seasonal",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "name": "Seasonal themes",
   "description": "Decorate Flock for seasonal occasions and optionally play sounds when a turn finishes.",
-  "hostApi": "^1.6",
-  "minApp": "0.6.2",
+  "hostApi": "^1.7",
+  "minApp": "0.6.5",
   "dataSchema": 1,
   "locales": ["en"],
   "backend": {
@@ -174,7 +174,9 @@
             "default": 0.5,
             "min": 0,
             "max": 1,
-            "step": 0.01
+            "step": 0.01,
+            "control": "slider",
+            "displayFormat": "percent"
           },
           {
             "key": "rareScenes",
@@ -218,7 +220,9 @@
             "default": 0.5,
             "min": 0,
             "max": 1,
-            "step": 0.01
+            "step": 0.01,
+            "control": "slider",
+            "displayFormat": "percent"
           },
           {
             "key": "exclude-winter-wonderland",
@@ -367,7 +371,14 @@
             "type": "boolean",
             "default": false
           }
-        ]
+        ],
+        "groupOptions": {
+          "Excluded occasions": {
+            "collapsible": true,
+            "defaultOpen": false,
+            "summaryLabel": "excluded"
+          }
+        }
       }
     ]
   }

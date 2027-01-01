@@ -22,7 +22,13 @@ export function manifest(locale = "en") {
     ...extra,
   });
   const minutes = { min: 1, max: 120, step: 1 };
-  const fraction = { min: 0, max: 1, step: 0.01 };
+  const fraction = {
+    min: 0,
+    max: 1,
+    step: 0.01,
+    control: "slider",
+    displayFormat: "percent",
+  };
   const fields = [
     field("mode", text.title, "off", {
       type: "select",
@@ -58,20 +64,27 @@ export function manifest(locale = "en") {
       }),
     ),
   ];
+  const groupOptions = {
+    [text.exclusions]: {
+      collapsible: true,
+      defaultOpen: false,
+      summaryLabel: text.excludedSummary,
+    },
+  };
   const result = {
     id: "seasonal",
-    version: "0.1.2",
+    version: "0.1.3",
     name: text.title,
     description: text.description,
-    hostApi: "^1.6",
-    minApp: "0.6.2",
+    hostApi: "^1.7",
+    minApp: "0.6.5",
     dataSchema: 1,
     locales: [locale],
     backend: { kind: "node", entry: "backend/index.mjs" },
     permissions: ["decoration.render", "decoration.completion"],
     contributes: {
       "decoration.pack": [{ id: "paper", format: "DecorationPack/1" }],
-      "settings.schema": [{ id: "settings", fields }],
+      "settings.schema": [{ id: "settings", fields, groupOptions }],
     },
   };
   for (const { key, label, group } of fields) {
@@ -79,6 +92,13 @@ export function manifest(locale = "en") {
       /^[A-Za-z0-9_-]{1,40}$/.test(key) && label && group && group.length <= 40,
     );
   }
+  assert(
+    typeof text.excludedSummary === "string" &&
+      text.excludedSummary.trim() === text.excludedSummary &&
+      text.excludedSummary.length >= 1 &&
+      text.excludedSummary.length <= 40 &&
+      !/[\p{Cc}\p{Cf}]/u.test(text.excludedSummary),
+  );
   for (const row of packs) {
     const selected = look(row, result);
     assert.equal(selected.packId, row.packId);

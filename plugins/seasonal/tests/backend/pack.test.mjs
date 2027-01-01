@@ -194,7 +194,10 @@ test("the combined catalog includes Halloween, Winter Wonderland and winter stag
   const { compiled, child } = releaseInputs(t, (id) => complete(id, id));
   assert.equal(child.status, 0, child.stderr);
   const { reports, descriptor } = build(compiled);
-  assert.equal(descriptor.version, "0.1.2");
+  assert.equal(descriptor.version, "0.1.3");
+  assert.equal(descriptor.hostApi, "^1.7");
+  assert.equal(descriptor.minApp, "0.6.5");
+  assert.equal(descriptor.dataSchema, 1);
   assert.equal(reports.halloween.nodes, 30);
   assert.equal(reports["winter-wonderland"].nodes, 32);
   assert.equal(reports["w-ambient"].nodes, 26);
@@ -308,8 +311,27 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
     writeFileSync(dest, data, { flag: "wx" });
   }
   const manifest = JSON.parse(files.get("plugin.json"));
-  const fields = manifest.contributes["settings.schema"][0].fields;
+  assert.equal(manifest.version, "0.1.3");
+  assert.equal(manifest.hostApi, "^1.7");
+  assert.equal(manifest.minApp, "0.6.5");
+  assert.equal(manifest.dataSchema, 1);
+  const page = manifest.contributes["settings.schema"][0];
+  const fields = page.fields;
   assert.equal(fields[0].label, "Modo");
+  assert.equal(fields.find((f) => f.key === "intensity").control, "slider");
+  assert.equal(
+    fields.find((f) => f.key === "intensity").displayFormat,
+    "percent",
+  );
+  assert.equal(fields.find((f) => f.key === "volume").control, "slider");
+  assert.equal(fields.find((f) => f.key === "volume").displayFormat, "percent");
+  assert.deepEqual(page.groupOptions, {
+    "Ocasiones excluidas": {
+      collapsible: true,
+      defaultOpen: false,
+      summaryLabel: "excluidas",
+    },
+  });
   const settings = Object.fromEntries(fields.map((f) => [f.key, f.default]));
   const key = {
     pluginId: manifest.id,
@@ -317,40 +339,60 @@ test("mock catalog builds reproducibly with one shared image, 22 credited cues a
     activationId: "9",
     revision: "10",
   };
-  const messages = [
-    [
-      "initialize",
-      { hostApi: "1.6", dataDir: "data", settings: { mode: "automatic" } },
-    ],
-    ["activate", {}],
-    [
-      "decoration.resolve",
-      {
-        key,
-        nowMs: Date.UTC(2027, 0, 1, 12),
-        settings: { ...settings, mode: "automatic" },
-      },
-    ],
-    ["deactivate", {}],
-  ];
-  const child = spawnSync(process.execPath, [manifest.backend.entry], {
-    cwd: unpacked,
-    encoding: "utf8",
-    timeout: 30_000,
-    env: { ...process.env, TZ: "UTC" },
-    input: messages
-      .map(
-        ([method, params], id) =>
-          `${JSON.stringify({ jsonrpc: "2.0", method, id, params })}\n`,
-      )
-      .join(""),
-  });
-  assert.ifError(child.error);
-  assert.equal(child.status, 0, child.stderr);
-  const selection = JSON.parse(child.stdout.trim().split("\n")[2]).result;
-  assert.equal(selection.currentLabel, "Navidad y Año Nuevo · Año Nuevo");
-  assert.equal(selection.packId, "w-new-year");
-  assert.deepEqual(selection.key, key);
+  for (const hostApi of ["1.6", "1.7"]) {
+    const messages = [
+      [
+        "initialize",
+        { hostApi, dataDir: "data", settings: { mode: "automatic" } },
+      ],
+      ["activate", {}],
+      [
+        "decoration.resolve",
+        {
+          key,
+          nowMs: Date.UTC(2027, 0, 1, 12),
+          settings: { ...settings, mode: "automatic" },
+        },
+      ],
+      ["deactivate", {}],
+    ];
+    const child = spawnSync(process.execPath, [manifest.backend.entry], {
+      cwd: unpacked,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { ...process.env, TZ: "UTC" },
+      input: messages
+        .map(
+          ([method, params], id) =>
+            `${JSON.stringify({ jsonrpc: "2.0", method, id, params })}\n`,
+        )
+        .join(""),
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    const selection = JSON.parse(child.stdout.trim().split("\n")[2]).result;
+    assert.equal(selection.currentLabel, "Navidad y Año Nuevo · Año Nuevo");
+    assert.equal(selection.packId, "w-new-year");
+    assert.deepEqual(selection.key, key);
+  }
+  for (const badApi of ["1.5", "2.0"]) {
+    const child = spawnSync(process.execPath, [manifest.backend.entry], {
+      cwd: unpacked,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { ...process.env, TZ: "UTC" },
+      input: `${JSON.stringify({
+        jsonrpc: "2.0",
+        method: "initialize",
+        id: 1,
+        params: { hostApi: badApi, dataDir: "data", settings: {} },
+      })}\n`,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    const reply = JSON.parse(child.stdout.trim());
+    assert.equal(reply.error.code, -32602);
+  }
 });
 
 test("audit_seasonal_10_regression", (t) => {

@@ -143,7 +143,9 @@ export function session() {
       requireValid(!saved);
       shape(params, ["hostApi", "dataDir"], ["cacheDir", "settings"]);
       requireValid(
-        params.hostApi === "1.6" &&
+        typeof params.hostApi === "string" &&
+          params.hostApi.length <= 16 &&
+          /^1\.(?:[6-9]|[1-9]\d+)$/.test(params.hostApi) &&
           typeof params.dataDir === "string" &&
           params.dataDir.length > 0 &&
           (params.cacheDir === undefined ||

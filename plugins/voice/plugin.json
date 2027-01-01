@@ -1,6 +1,6 @@
 {
   "id": "voice",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "name": "Voice",
   "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
   "installTerms": {
@@ -8,8 +8,8 @@
     "es": "Al obtener, instalar, usar o compartir Voice o sus grabaciones, aceptas la sección 2 de OpenRAIL para las grabaciones y la voz generada. Exige que los destinatarios cumplan y transmitan estas condiciones. Incluye LICENSE.md con la voz y LICENSE.md y NOTICE.md con el paquete o las grabaciones.",
     "files": ["backend/presets/NOTICE.md", "backend/presets/LICENSE.md"]
   },
-  "hostApi": "^1.5",
-  "minApp": "0.6.4",
+  "hostApi": "^1.7",
+  "minApp": "0.6.5",
   "dataSchema": 5,
   "backend": {
     "kind": "node",
@@ -115,6 +115,27 @@
             ]
           },
           {
+            "key": "defaultSpeaker",
+            "label": "Default speaker",
+            "description": "Used in chats without their own speaker. Manage speakers and recordings in the Speakers tab.",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "qwenVoice",
+              "is": "custom"
+            },
+            "optionsCommand": "speaker-options",
+            "allowEmpty": true,
+            "emptyLabel": "No default speaker",
+            "emptyStateText": "No speakers created yet.",
+            "saveCommand": "speaker-bind",
+            "saveArgKey": "speaker",
+            "saveFixedArgs": {
+              "to": "default"
+            },
+            "manageCollectionId": "speakers"
+          },
+          {
             "key": "sileroVoice",
             "setupCommand": "voice-setup",
             "label": "Voice",
@@ -202,7 +223,9 @@
             "default": 1,
             "min": 0.5,
             "max": 2,
-            "step": 0.1
+            "step": 0.1,
+            "control": "slider",
+            "displayFormat": "multiplier"
           },
           {
             "key": "speakMode",
@@ -229,7 +252,8 @@
       {
         "id": "voice-status",
         "label": "Check voice types",
-        "description": "Tells for each voice type whether it can speak now, or why not."
+        "description": "Tells for each voice type whether it can speak now, or why not.",
+        "inlineResult": true
       },
       {
         "id": "voice-setup",
@@ -258,6 +282,7 @@
         "description": "List the speakers, their recordings and where they speak.",
         "group": "Speakers",
         "advanced": false,
+        "hidden": true,
         "optional": true,
         "fields": [
           {
@@ -364,6 +389,7 @@
             "description": "The exact words of the recording.",
             "type": "string",
             "multiline": true,
+            "placeholder": "Exact words spoken in the recording",
             "required": true
           },
           {
@@ -377,9 +403,16 @@
           },
           {
             "key": "gainDb",
-            "label": "Loudness, dB",
-            "description": "From -12 to 12. Leave empty to keep the loudness of the recording.",
-            "type": "string"
+            "label": "Loudness adjustment",
+            "description": "Keep 0 dB to hear the recording as it is.",
+            "type": "number",
+            "default": 0,
+            "min": -12,
+            "max": 12,
+            "step": 0.5,
+            "control": "slider",
+            "displayFormat": "signed",
+            "unit": "dB"
           }
         ]
       },
@@ -447,9 +480,12 @@
           },
           {
             "key": "speaker",
-            "label": "Speaker ID",
-            "description": "Leave empty for the speaker of this chat.",
-            "type": "string"
+            "label": "Speaker",
+            "type": "select",
+            "optionsCommand": "speaker-options",
+            "allowEmpty": true,
+            "emptyLabel": "Current chat's speaker",
+            "emptyStateText": "No speakers created yet."
           }
         ]
       },
@@ -471,6 +507,170 @@
             "type": "string"
           }
         ]
+      },
+      {
+        "id": "speaker-rename",
+        "label": "Rename speaker",
+        "group": "Speakers",
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "name",
+            "label": "Name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-delete",
+        "label": "Delete speaker",
+        "description": "Remove a speaker with its recordings and chat assignments. This cannot be undone.",
+        "group": "Speakers",
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-options",
+        "label": "List speakers to choose from",
+        "group": "Speakers",
+        "optional": true
+      },
+      {
+        "id": "speaker-collection",
+        "label": "List speakers",
+        "group": "Speakers",
+        "optional": true
+      },
+      {
+        "id": "clip-collection",
+        "label": "List recordings",
+        "group": "Recordings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "afterClip",
+            "label": "Continue after recording",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "clip-preview",
+        "label": "Listen to recording",
+        "group": "Recordings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "action",
+            "label": "Action",
+            "type": "select",
+            "required": true,
+            "options": [
+              {
+                "value": "play",
+                "label": "Play"
+              },
+              {
+                "value": "stop",
+                "label": "Stop"
+              }
+            ]
+          },
+          {
+            "key": "clip",
+            "label": "Recording",
+            "type": "string"
+          }
+        ]
+      }
+    ],
+    "collection": [
+      {
+        "id": "speakers",
+        "label": "Speakers",
+        "singularLabel": "speaker",
+        "description": "Cloned voices built from your reference WAV recordings.",
+        "emptyTitle": "No speakers yet",
+        "emptyDescription": "Add a speaker, then give it a Neutral recording so it can speak.",
+        "itemArg": "speaker",
+        "listCommand": "speaker-collection",
+        "createCommand": "speaker-add",
+        "createLabel": "Add speaker",
+        "createPromptChild": true,
+        "deleteCommand": "speaker-delete",
+        "deleteConfirm": {
+          "title": "Delete {title}?",
+          "description": "This permanently deletes {title} with all its recordings ({count}) and removes its chat assignments. This cannot be undone.",
+          "confirmLabel": "Delete speaker"
+        },
+        "actions": [
+          {
+            "id": "set-default",
+            "label": "Set as default",
+            "command": "speaker-bind",
+            "fixedArgs": {
+              "to": "default"
+            },
+            "placement": "inline",
+            "mode": "instant",
+            "whenFlag": "!isDefault"
+          },
+          {
+            "id": "assign-chat",
+            "label": "Assign to chat",
+            "command": "speaker-bind",
+            "fixedArgs": {
+              "to": "chat"
+            },
+            "mode": "instant",
+            "requiresChat": true
+          },
+          {
+            "id": "rename",
+            "label": "Rename",
+            "command": "speaker-rename",
+            "seedTitleArg": "name"
+          }
+        ],
+        "children": {
+          "label": "Recordings",
+          "singularLabel": "recording",
+          "emptyText": "No recordings yet. Add a Neutral recording so this speaker can speak.",
+          "listCommand": "clip-collection",
+          "parentArg": "speaker",
+          "cursorArg": "afterClip",
+          "createCommand": "clip-import",
+          "createLabel": "Add recording",
+          "deleteCommand": "clip-purge",
+          "deleteArg": "clip",
+          "deleteConfirm": {
+            "title": "Delete {title}?",
+            "description": "Its audio file and transcript will be permanently deleted. This cannot be undone.",
+            "confirmLabel": "Delete recording"
+          },
+          "previewCommand": "clip-preview",
+          "previewArg": "clip"
+        }
       }
     ],
     "sidebar.itemSection": [
@@ -478,13 +678,38 @@
         "id": "item-voice",
         "title": "Voice",
         "detailCommand": "item-voice-detail",
-        "commands": [
-          "speaker-add",
-          "speaker-bind",
-          "clip-import",
-          "clip-purge",
-          "speaker-list"
-        ]
+        "binding": {
+          "label": "Speaker",
+          "description": "Used when replies in this chat are read aloud.",
+          "optionsCommand": "speaker-options",
+          "valueKey": "speaker",
+          "saveCommand": "speaker-bind",
+          "saveArgKey": "speaker",
+          "fixedArgs": {
+            "to": "chat"
+          },
+          "allowEmpty": true,
+          "emptyLabel": "Use default speaker",
+          "requiresChatOn": true
+        },
+        "quickActions": [
+          {
+            "command": "clip-import",
+            "label": "Add recording",
+            "requiresSelection": true,
+            "bindArgKey": "speaker"
+          },
+          {
+            "command": "speaker-add",
+            "label": "New speaker",
+            "selectCreated": true,
+            "createdIdKey": "speaker"
+          }
+        ],
+        "manageLink": {
+          "label": "Manage all speakers",
+          "collectionId": "speakers"
+        }
       }
     ]
   },

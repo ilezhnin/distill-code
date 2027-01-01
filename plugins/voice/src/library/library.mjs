@@ -26,9 +26,9 @@ import {
   replaceFile,
   writeState,
 } from "./state.mjs";
-import { describeWav } from "./wav.mjs";
+import { decodeWavForPreview, describeWav } from "./wav.mjs";
 
-export { LibraryError };
+export { decodeWavForPreview, LibraryError };
 
 /**
  * @typedef {object} Clip
@@ -102,6 +102,32 @@ export class SpeakerLibrary {
     return speaker.id;
   }
 
+  renameSpeaker(speakerId, name) {
+    const speaker = this.#speaker(speakerId);
+    check(isName(name), "invalid_speaker");
+    this.#saveSpeaker(speaker, { name });
+  }
+
+  /**
+   * Removes a speaker for good, with every recording and every binding to it.
+   * The sounds go first and the state is saved once: when it fails half way the
+   * speaker is still listed, and deleting it again finishes the work.
+   */
+  deleteSpeaker(speakerId, onPurge) {
+    const speaker = this.#speaker(speakerId);
+    onPurge?.();
+    for (const { sha256: digest } of speaker.clips) {
+      onDisk(() => rmSync(this.#pathOf(digest), { force: true }));
+    }
+    const { speakers, speakerBindings } = this.#state;
+    this.#save({
+      speakers: speakers.filter((entry) => entry !== speaker),
+      speakerBindings: Object.fromEntries(
+        Object.entries(speakerBindings).filter(([, id]) => id !== speakerId),
+      ),
+    });
+  }
+
   /** Lets a persona speak with this voice, instead of any other so far. */
   bind(persona, speakerId) {
     check(isPersonaId(persona), "invalid_persona");
@@ -138,7 +164,7 @@ export class SpeakerLibrary {
     onDisk(() => mkdirSync(this.#clips, { recursive: true }));
     replaceFile(this.#pathOf(digest), wav);
     try {
-      this.#saveClips(speaker, [...speaker.clips, clip]);
+      this.#saveSpeaker(speaker, { clips: [...speaker.clips, clip] });
     } catch (error) {
       onDisk(() => rmSync(this.#pathOf(digest), { force: true }));
       throw error;
@@ -156,10 +182,9 @@ export class SpeakerLibrary {
     check(speaker, "unknown_clip");
     onPurge?.();
     onDisk(() => rmSync(this.#pathOf(digest), { force: true }));
-    this.#saveClips(
-      speaker,
-      speaker.clips.filter((clip) => clip.sha256 !== digest),
-    );
+    this.#saveSpeaker(speaker, {
+      clips: speaker.clips.filter((clip) => clip.sha256 !== digest),
+    });
   }
 
   /** The file of a clip, for an engine that takes a path. */
@@ -199,9 +224,9 @@ export class SpeakerLibrary {
     );
   }
 
-  #saveClips(speaker, clips) {
+  #saveSpeaker(speaker, changes) {
     const speakers = this.#state.speakers.map((entry) =>
-      entry === speaker ? { ...speaker, clips } : entry,
+      entry === speaker ? { ...speaker, ...changes } : entry,
     );
     this.#save({ speakers });
   }

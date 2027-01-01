@@ -1,0 +1,492 @@
+{
+  "id": "voice",
+  "version": "0.6.2",
+  "name": "Voice",
+  "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
+  "installTerms": {
+    "en": "Obtaining, installing, using or sharing Voice or its recordings binds you to OpenRAIL Section 2 for the recordings and generated speech. Require recipients to comply and pass on these terms. Include LICENSE.md with speech and both LICENSE.md and NOTICE.md with the package or recordings.",
+    "es": "Al obtener, instalar, usar o compartir Voice o sus grabaciones, aceptas la sección 2 de OpenRAIL para las grabaciones y la voz generada. Exige que los destinatarios cumplan y transmitan estas condiciones. Incluye LICENSE.md con la voz y LICENSE.md y NOTICE.md con el paquete o las grabaciones.",
+    "files": ["backend/presets/NOTICE.md", "backend/presets/LICENSE.md"]
+  },
+  "hostApi": "^1.5",
+  "minApp": "0.6.4",
+  "dataSchema": 5,
+  "backend": {
+    "kind": "node",
+    "entry": "backend/index.mjs"
+  },
+  "permissions": [
+    "ui",
+    "chat.events:text",
+    "chat.message:read",
+    "device.audio",
+    "process.spawn",
+    "network"
+  ],
+  "contributes": {
+    "chat.toggle": [
+      {
+        "id": "speak-replies",
+        "label": "Speak replies",
+        "description": "Read the replies of this chat aloud.",
+        "icon": "volume"
+      }
+    ],
+    "message.action": [
+      {
+        "id": "speak",
+        "label": "Read aloud",
+        "icon": "volume",
+        "activeLabel": "Stop reading aloud",
+        "activeIcon": "stop",
+        "roles": ["assistant"],
+        "readsMessage": true
+      }
+    ],
+    "chat.status": [
+      {
+        "id": "speech",
+        "label": "Voice",
+        "icon": "volume",
+        "optional": true
+      }
+    ],
+    "settings.schema": [
+      {
+        "id": "settings",
+        "optional": true,
+        "fields": [
+          {
+            "key": "engine",
+            "setupCommand": "voice-setup",
+            "label": "Voice type",
+            "description": "Natural voices need an NVIDIA graphics card with 6.5 GB of free memory. The others run on the processor.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "silero",
+            "options": [
+              {
+                "value": "qwen",
+                "label": "Natural voices"
+              },
+              {
+                "value": "silero",
+                "label": "Russian voices"
+              },
+              {
+                "value": "nano",
+                "label": "Compact"
+              }
+            ]
+          },
+          {
+            "key": "qwenVoice",
+            "setupCommand": "voice-setup",
+            "label": "Voice",
+            "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "qwen"
+            },
+            "default": "masha-lively",
+            "options": [
+              {
+                "value": "masha-lively",
+                "label": "Masha, lively"
+              },
+              {
+                "value": "dima-warm",
+                "label": "Dima, warm"
+              },
+              {
+                "value": "sveta",
+                "label": "Sveta"
+              },
+              {
+                "value": "dima-low",
+                "label": "Dima, calm"
+              },
+              {
+                "value": "custom",
+                "label": "Speaker from library"
+              }
+            ]
+          },
+          {
+            "key": "sileroVoice",
+            "setupCommand": "voice-setup",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "silero"
+            },
+            "default": "ru_ekaterina",
+            "options": [
+              {
+                "value": "ru_ekaterina",
+                "label": "Ekaterina"
+              },
+              {
+                "value": "ru_vika",
+                "label": "Vika"
+              },
+              {
+                "value": "ru_dmitriy",
+                "label": "Dmitriy"
+              },
+              {
+                "value": "xenia",
+                "label": "Xenia (personal use only)"
+              },
+              {
+                "value": "kseniya",
+                "label": "Kseniya (personal use only)"
+              },
+              {
+                "value": "baya",
+                "label": "Baya (personal use only)"
+              },
+              {
+                "value": "aidar",
+                "label": "Aidar (personal use only)"
+              },
+              {
+                "value": "eugene",
+                "label": "Eugene (personal use only)"
+              }
+            ]
+          },
+          {
+            "key": "voice",
+            "setupCommand": "voice-setup",
+            "label": "Voice",
+            "type": "select",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": "olga",
+            "options": [
+              {
+                "value": "olga",
+                "label": "Olga"
+              },
+              {
+                "value": "tatiana",
+                "label": "Tatiana"
+              },
+              {
+                "value": "sergei",
+                "label": "Sergei"
+              },
+              {
+                "value": "alexei",
+                "label": "Alexei"
+              }
+            ]
+          },
+          {
+            "key": "speed",
+            "label": "Speed",
+            "type": "number",
+            "group": "Reading aloud",
+            "visibleWhen": {
+              "key": "engine",
+              "is": "nano"
+            },
+            "default": 1,
+            "min": 0.5,
+            "max": 2,
+            "step": 0.1
+          },
+          {
+            "key": "speakMode",
+            "label": "What to read",
+            "description": "Everything while it is written, or only the last part of a finished reply.",
+            "type": "select",
+            "group": "Reading aloud",
+            "default": "live",
+            "options": [
+              {
+                "value": "live",
+                "label": "Everything, live"
+              },
+              {
+                "value": "answer",
+                "label": "The final answer only"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "command": [
+      {
+        "id": "voice-status",
+        "label": "Check voice types",
+        "description": "Tells for each voice type whether it can speak now, or why not."
+      },
+      {
+        "id": "voice-setup",
+        "label": "Set up voices",
+        "description": "Choose a voice type in Voice settings to review and prepare its files."
+      },
+      {
+        "id": "speaker-add",
+        "label": "Add speaker",
+        "description": "Create a speaker whose recordings a cloned voice can follow.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "name",
+            "label": "Name",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "speaker-list",
+        "label": "Show speakers",
+        "description": "List the speakers, their recordings and where they speak.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for all. One speaker is shown with full transcripts.",
+            "type": "string"
+          },
+          {
+            "key": "afterClip",
+            "label": "Continue after recording",
+            "description": "With a speaker ID, paste the next recording hash from the previous page.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "speaker-bind",
+        "label": "Choose who speaks",
+        "description": "Pick the speaker for this chat or for all other chats.",
+        "group": "Speakers",
+        "advanced": false,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "to",
+          "is": "chat"
+        },
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs. Leave empty to remove the choice.",
+            "type": "string"
+          },
+          {
+            "key": "to",
+            "label": "Speaks in",
+            "type": "select",
+            "default": "chat",
+            "options": [
+              {
+                "value": "chat",
+                "label": "This chat"
+              },
+              {
+                "value": "default",
+                "label": "Chats without their own speaker"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "clip-import",
+        "label": "Add recording",
+        "description": "Give a speaker a WAV recording for one emotion.",
+        "group": "Recordings",
+        "advanced": false,
+        "optional": true,
+        "fields": [
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Show speakers lists the IDs.",
+            "type": "string",
+            "required": true
+          },
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "transcript",
+            "label": "What is said",
+            "description": "The exact words of the recording.",
+            "type": "string",
+            "multiline": true,
+            "required": true
+          },
+          {
+            "key": "path",
+            "label": "WAV file",
+            "description": "The full path of a file on this computer.",
+            "type": "string",
+            "fileExtensions": ["wav"],
+            "placeholder": "D:\\Recordings\\hello.wav",
+            "required": true
+          },
+          {
+            "key": "gainDb",
+            "label": "Loudness, dB",
+            "description": "From -12 to 12. Leave empty to keep the loudness of the recording.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "clip-purge",
+        "label": "Delete recording for good",
+        "description": "Remove a recording and its transcript. This cannot be undone.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "clip",
+            "label": "Recording ID",
+            "description": "The sha256 of the recording in Show speakers.",
+            "type": "string",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "emotion-resolve",
+        "label": "Check the recording for an emotion",
+        "description": "Show which recording would be used, without speaking.",
+        "group": "Recordings",
+        "advanced": true,
+        "optional": true,
+        "requiresChatOn": {
+          "key": "speaker",
+          "is": ""
+        },
+        "fields": [
+          {
+            "key": "emotion",
+            "label": "Emotion",
+            "type": "select",
+            "required": true,
+            "default": "neutral",
+            "options": [
+              {
+                "value": "neutral",
+                "label": "Neutral"
+              },
+              {
+                "value": "warm",
+                "label": "Warm"
+              },
+              {
+                "value": "excited",
+                "label": "Excited"
+              },
+              {
+                "value": "serious",
+                "label": "Serious"
+              },
+              {
+                "value": "sad",
+                "label": "Sad"
+              },
+              {
+                "value": "playful",
+                "label": "Playful"
+              }
+            ]
+          },
+          {
+            "key": "speaker",
+            "label": "Speaker ID",
+            "description": "Leave empty for the speaker of this chat.",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "id": "item-voice-detail",
+        "label": "Show voice for this item",
+        "group": "Speakers",
+        "advanced": true,
+        "optional": true,
+        "fields": [
+          {
+            "key": "itemId",
+            "label": "Item ID",
+            "type": "string"
+          },
+          {
+            "key": "itemName",
+            "label": "Item name",
+            "type": "string"
+          }
+        ]
+      }
+    ],
+    "sidebar.itemSection": [
+      {
+        "id": "item-voice",
+        "title": "Voice",
+        "detailCommand": "item-voice-detail",
+        "commands": [
+          "speaker-add",
+          "speaker-bind",
+          "clip-import",
+          "clip-purge",
+          "speaker-list"
+        ]
+      }
+    ]
+  },
+  "activation": ["chat.enabled", "command"]
+}

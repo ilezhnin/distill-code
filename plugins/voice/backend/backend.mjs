@@ -15,8 +15,12 @@
 // it: a built-in voice needs no more than the settings, and a cloned one the
 // recording for the emotion that the segment is annotated with. Without a
 // recording that may be used the segment is not spoken.
+//
+// The operator can listen to a recording of the library. It has a player of its
+// own beside the queue, and the two are never heard together: whatever speaks
+// or silences Voice ends it first.
 
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -50,6 +54,27 @@ const DICTATION = {
   writing: WRITING,
   idle: HIDDEN,
 };
+
+/** What `voice-status` says of a voice type that cannot speak now. */
+const NOT_SET_UP = { status: "muted", statusLabel: "Not set up" };
+const NEEDS_SPEAKER = { status: "warning", statusLabel: "Needs a speaker" };
+const CHECKING = { status: "info", statusLabel: "Checking" };
+const TROUBLES = {
+  runtime_missing: NOT_SET_UP,
+  model_missing: NOT_SET_UP,
+  no_speaker: NEEDS_SPEAKER,
+  "absent-neutral": NEEDS_SPEAKER,
+  "corrupt-neutral": NEEDS_SPEAKER,
+  loading: CHECKING,
+  verifying: CHECKING,
+};
+const UNAVAILABLE = { status: "error", statusLabel: "Unavailable" };
+
+/** A piece of a recording. The player answers once less than 0.5 s is left. */
+const PREVIEW_CHUNK_S = 0.25;
+/** A recording is never played for longer than it takes and this. */
+const PREVIEW_SLACK_MS = 2000;
+const PREVIEW_LIMIT_MS = 32_000;
 
 /** The host takes no longer text for a status. */
 const MAX_STATUS = 120;
@@ -348,6 +373,7 @@ export function runBackend({
 
   /** Ends everything that is or would be spoken. What begins later is heard. */
   function silenceAll(options) {
+    void stopPreview();
     for (const turn of active.turns.values()) {
       for (const { message } of turn.segments.values()) turn.silenced.add(message);
       turn.answer = null;
@@ -531,6 +557,7 @@ export function runBackend({
     check(typeof params.replay === "boolean", "replay must be true or false");
     const emotion = readEmotion(params);
     if (params.replay) return;
+    void stopPreview();
     const turn = turnOf(params);
     const { message } = params;
     const key = segmentKeyOf(params);
@@ -773,22 +800,30 @@ export function runBackend({
     fromLibrary(() => checkSpeakers(resolveClip, active.speakers));
   }
 
-  /** A line for each voice type: whether it could speak now, or why not. */
+  /**
+   * For each voice type whether it could speak now, or why not: as a list of
+   * states since host API 1.7, and as lines of text before.
+   */
   async function tellStatus(_params, signal) {
     const state = active;
     const { settings, baseDir } = state;
     const [{ fields }] = manifest.contributes["settings.schema"];
     const { options } = fields.find(({ key }) => key === "engine");
-    const lines = await Promise.all(options.map(async ({ value, label }) => {
+    const items = await Promise.all(options.map(async ({ value, label }) => {
       const asked = { ...settings, engine: value };
       const isUsed = value === settings.engine;
       if (active !== state || state.settings !== settings) throw changedVoice();
       const engine = isUsed ? state.engine : makeEngine(asked, baseDir, state.dataDir);
       const result = await stateOf(engine, asked, signal);
-      return [`${label}: ${result}`, ...(engine.summary ? [engine.summary] : [])];
+      return { label, ...result, ...(engine.summary && { meta: engine.summary }) };
     }));
     if (active !== state || state.settings !== settings) throw changedVoice();
-    return lines.flat();
+    if (servesApi(named.hostApi, 7)) return { kind: "status-list", items };
+    return items.flatMap(({ label, status, detail, meta }) => {
+      const said = status === "ready" ? ["Ready.", detail] : [detail];
+      const line = `${label}: ${said.filter(Boolean).join(" ")}`;
+      return meta ? [line, meta] : [line];
+    });
   }
 
   async function stateOf(engine, settings, signal) {
@@ -796,11 +831,12 @@ export function runBackend({
       checkVoice(engine, settings);
       // A command has 60 seconds. A short activation deadline would keep
       // restarting the full inventory on every request for status.
-      const details = await probe(engine, signal, true, 50_000);
-      return details ? `Ready. ${details}` : "Ready.";
+      const detail = await probe(engine, signal, true, 50_000);
+      return { status: "ready", statusLabel: "Ready", ...(detail && { detail }) };
     } catch (error) {
       if (!(error instanceof VoiceError)) throw error;
-      return withoutPath(error.message);
+      const trouble = TROUBLES[error.code] ?? UNAVAILABLE;
+      return { ...trouble, detail: withoutPath(error.message) };
     }
   }
 
@@ -825,6 +861,7 @@ export function runBackend({
 
   async function readMessage({ chat, message, generation }, signal) {
     const state = active;
+    void stopPreview();
     if (state.purging) throw changedVoice();
     // The operator is in this chat, so nothing is dictated in another one.
     state.dictation?.switchChat(chat);
@@ -962,7 +999,10 @@ export function runBackend({
     const state = active;
     const { engine, speakers } = state;
     let cleanup;
+    let silent;
     function onPurge() {
+      // Every engine lets a recording be listened to, also one that clones none.
+      silent = stopPreview();
       if (!engine.capabilities?.clones) return;
       if (state.purging || state.switching)
         throw new VoiceError("busy", "Wait until the voice change or recording removal finishes.");
@@ -982,6 +1022,7 @@ export function runBackend({
       failure = error;
       throw error;
     } finally {
+      await silent;
       if (cleanup) {
         const outcomes = await cleanup;
         state.purging = false;
@@ -995,6 +1036,159 @@ export function runBackend({
         }
       }
     }
+  }
+
+  // --- listening to a recording -----------------------------------------------
+
+  /**
+   * Ends the recording that is listened to, also one that is only starting.
+   * Resolves when its player is gone, and never rejects.
+   */
+  function stopPreview(state = active) {
+    const { preview } = state;
+    state.preview = null;
+    if (preview) {
+      clearTimeout(preview.timer);
+      const { sink } = preview;
+      const before = state.previewClosed;
+      if (sink) state.previewClosed = closePreview(sink).then(() => before);
+    }
+    return state.previewClosed;
+  }
+
+  const changedPreview = () => new VoiceError("cancelled", "Listening was stopped");
+  /** Whether it is still the one that is listened to. The number never repeats. */
+  const isListened = (state, { id }) => state.preview?.id === id;
+
+  async function closePreview(sink) {
+    for (const end of [() => sink.stop({ fade: true }), () => sink.close()]) {
+      try {
+        await end();
+      } catch (error) {
+        log(`preview ${error?.code ?? "failed"}`);
+      }
+    }
+  }
+
+  /** The engine in use, and then the others that may have a player to lend. */
+  function* lenders({ engine, settings, baseDir, dataDir }) {
+    yield () => engine;
+    const [{ fields }] = manifest.contributes["settings.schema"];
+    const { options } = fields.find(({ key }) => key === "engine");
+    for (const { value } of options) {
+      // Making an engine starts nothing, so one that only lends needs no close.
+      if (value !== settings.engine)
+        yield () => makeEngine({ ...settings, engine: value }, baseDir, dataDir);
+    }
+  }
+
+  /**
+   * Plays the first piece with the first runtime that is installed and whole.
+   * Another fault is one of the sound device, which all of them share.
+   */
+  async function openPreview(state, preview, chunk) {
+    for (const lender of lenders(state)) {
+      let sink;
+      try {
+        const { python, verify } = lender();
+        sink = createSink({ command: python, verify, rate: chunk.rate });
+        preview.sink = sink;
+        await sink.write(chunk);
+        return;
+      } catch (error) {
+        if (!isListened(state, preview)) throw changedPreview();
+        preview.sink = null;
+        if (sink) await closePreview(sink);
+        if (error?.code !== "runtime_damaged") throw error;
+      }
+      if (!isListened(state, preview)) throw changedPreview();
+    }
+    const text = "No voice is installed to play this with. Open Voice settings and set up a voice type.";
+    throw new VoiceError("runtime_missing", text);
+  }
+
+  /** The rest of a recording, while nothing else has taken its place. */
+  async function streamPreview(state, preview, chunks) {
+    const isCurrent = () => isListened(state, preview);
+    const { sink } = preview;
+    try {
+      for (const chunk of chunks) {
+        if (!isCurrent()) return;
+        await sink.write(chunk);
+      }
+      if (isCurrent()) await sink.drain();
+    } catch (error) {
+      // The end of its player is no news when it was told to stop.
+      if (isCurrent()) log(`preview ${error?.code ?? "failed"}`);
+    } finally {
+      if (isCurrent()) await stopPreview(state);
+    }
+  }
+
+  /** Lets the operator hear a recording of the library, or ends that. */
+  async function previewClip({ args = {} }, signal) {
+    check(isObject(args), "args must be an object");
+    const { action, clip, ...rest } = args;
+    check(Object.keys(rest).length === 0, "args hold an unknown name");
+    check(["play", "stop"].includes(action), "action must be play or stop");
+    check(
+      (action === "stop" && clip === undefined) ||
+        (typeof clip === "string" && /^[0-9a-f]{64}$/.test(clip)),
+      "clip must be the id of a recording",
+    );
+    const state = active;
+    if (action === "stop") {
+      await stopPreview();
+      return { playing: false };
+    }
+    if (state.purging || state.switching)
+      throw new VoiceError("busy", "Wait until the voice change or recording removal finishes.");
+    const { pcm, sampleRate: rate, durationMs } = readClip(state.speakers, clip);
+    const size = Math.floor(rate * PREVIEW_CHUNK_S) * 2;
+    const chunks = [];
+    for (let at = 0; at < pcm.length; at += size)
+      chunks.push({ pcm: pcm.subarray(at, at + size), rate });
+
+    // This ends the recording before this one, too.
+    const silent = silenceAll({ fade: true });
+    state.previewId += 1;
+    const preview = { id: state.previewId, sink: null, timer: undefined };
+    state.preview = preview;
+    const cancel = () => {
+      if (isListened(state, preview)) void stopPreview(state);
+    };
+    signal.addEventListener("abort", cancel);
+    try {
+      // A speech player that does not stop was ended, and the queue says so.
+      await Promise.allSettled([silent, state.previewClosed]);
+      if (!isListened(state, preview)) throw changedPreview();
+      await openPreview(state, preview, chunks.shift());
+      if (!isListened(state, preview)) throw changedPreview();
+    } catch (error) {
+      cancel();
+      refusePathless(error);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+    const limit = Math.min(durationMs + PREVIEW_SLACK_MS, PREVIEW_LIMIT_MS);
+    preview.timer = setTimeout(cancel, limit);
+    void streamPreview(state, preview, chunks);
+    return { playing: true, clip, durationMs };
+  }
+
+  /** The sound of a recording, which is found by its id and by nothing else. */
+  function readClip(speakers, id) {
+    return fromLibrary(() => {
+      const path = speakers.pathOf(id);
+      const clip = speakers.speakers
+        .flatMap(({ clips }) => clips)
+        .find(({ sha256 }) => sha256 === id);
+      if (!speakers.isIntact(clip)) {
+        const text = "This recording is damaged. Delete it and add it again.";
+        throw new VoiceError("recording_damaged", text);
+      }
+      return library.decodeWavForPreview(readFileSync(path), clip.gainDb);
+    });
   }
 
   /** A command is named after its contribution in plugin.json. */
@@ -1019,6 +1213,8 @@ export function runBackend({
       COMMANDS[name] = useLibrary;
     }
   }
+  const { command: offered = [] } = manifest.contributes;
+  if (offered.some(({ id }) => id === "clip-preview")) COMMANDS["clip-preview"] = previewClip;
 
   function invoke(params, signal) {
     if (!Object.hasOwn(COMMANDS, params.command)) {
@@ -1109,6 +1305,7 @@ export function runBackend({
   }
 
   function replacePlayback(state) {
+    const silent = stopPreview(state);
     const epoch = ++state.epoch;
     const previous = state.switching;
     if (!previous) {
@@ -1120,6 +1317,7 @@ export function runBackend({
       if (previous) await previous;
       else {
         if (state.cleanup) await state.cleanup;
+        await silent;
         await retire(state);
       }
       if (active !== state || epoch !== state.epoch) return;
@@ -1284,16 +1482,23 @@ export function runBackend({
       starting: new Set(),
       input: null,
       dictation: null,
+      /** The recording that is listened to, and the number of the last one. */
+      preview: null,
+      previewId: 0,
+      /** Resolves when the player of every one before is gone. */
+      previewClosed: Promise.resolve(),
     };
     state.setup = setup?.createSetup(manifest, cacheDir, data, async (selected, replaced) => {
       if (active !== state) throw changedVoice();
       const current = state.settings.engine === selected.engine;
       if (current && replaced) await replacePlayback(state);
       if (active !== state || state.switching) throw changedVoice();
-      // Only the active backend knows the speaker bindings and whether its
-      // loaded model already occupies the required graphics memory.
+      // Only the active backend knows whether its loaded model already occupies
+      // the required graphics memory. Whether a speaker can be used is not asked
+      // here: setup would call that an installation that is not available. The
+      // host asks `settings.check` before it saves, which says what is missing.
       const engine = current ? state.engine : makeEngine(selected, baseDir, data);
-      checkVoice(engine, selected);
+      engine.check(builtInVoice(selected));
       await engine.probe?.();
     });
     Object.assign(state, playback(read, state));
@@ -1319,6 +1524,7 @@ export function runBackend({
   async function release() {
     if (!active) return;
     const state = active;
+    const silent = stopPreview();
     state.dictation?.cancel();
     for (const reading of allReadings()) reading.ended = true;
     for (const turn of state.turns.values()) {
@@ -1326,7 +1532,7 @@ export function runBackend({
       turn.stopped = true;
     }
     active = null;
-    await Promise.all([state.setup?.close(), state.switching ?? retire(state), state.input?.close(), state.cleanup]);
+    await Promise.all([state.setup?.close(), state.switching ?? retire(state), state.input?.close(), state.cleanup, silent]);
   }
 
   function end() {
