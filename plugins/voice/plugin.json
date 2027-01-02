@@ -1,6 +1,6 @@
 {
   "id": "voice",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "name": "Voice",
   "description": "Reads replies aloud. Contains voice recordings under OpenRAIL: obtaining, installing or redistributing this package binds you to the use restrictions in Section 2 of its LICENSE.md.",
   "installTerms": {
@@ -82,8 +82,10 @@
           {
             "key": "qwenVoice",
             "setupCommand": "voice-setup",
+            "previewCommand": "clip-preview",
+            "previewArg": "qwenVoice",
             "label": "Voice",
-            "description": "Model under Apache-2.0, but part of its training texts has no stated licence: check before commercial use. Voices from Dialogs, OpenRAIL: using them binds you to Section 2 of LICENSE.md.",
+            "description": "Pick a built-in voice, or Speaker from library to use your own recordings.",
             "type": "select",
             "group": "Reading aloud",
             "visibleWhen": {
@@ -94,19 +96,23 @@
             "options": [
               {
                 "value": "masha-lively",
-                "label": "Masha, lively"
+                "label": "Masha, lively",
+                "playable": true
               },
               {
                 "value": "dima-warm",
-                "label": "Dima, warm"
+                "label": "Dima, warm",
+                "playable": true
               },
               {
                 "value": "sveta",
-                "label": "Sveta"
+                "label": "Sveta",
+                "playable": true
               },
               {
                 "value": "dima-low",
-                "label": "Dima, calm"
+                "label": "Dima, calm",
+                "playable": true
               },
               {
                 "value": "custom",
@@ -125,6 +131,8 @@
               "is": "custom"
             },
             "optionsCommand": "speaker-options",
+            "previewCommand": "clip-preview",
+            "previewArg": "speaker",
             "allowEmpty": true,
             "emptyLabel": "No default speaker",
             "emptyStateText": "No speakers created yet.",
@@ -138,6 +146,8 @@
           {
             "key": "sileroVoice",
             "setupCommand": "voice-setup",
+            "previewCommand": "clip-preview",
+            "previewArg": "sileroVoice",
             "label": "Voice",
             "type": "select",
             "group": "Reading aloud",
@@ -149,41 +159,51 @@
             "options": [
               {
                 "value": "ru_ekaterina",
-                "label": "Ekaterina"
+                "label": "Ekaterina",
+                "playable": true
               },
               {
                 "value": "ru_vika",
-                "label": "Vika"
+                "label": "Vika",
+                "playable": true
               },
               {
                 "value": "ru_dmitriy",
-                "label": "Dmitriy"
+                "label": "Dmitriy",
+                "playable": true
               },
               {
                 "value": "xenia",
-                "label": "Xenia (personal use only)"
+                "label": "Xenia (personal use only)",
+                "playable": true
               },
               {
                 "value": "kseniya",
-                "label": "Kseniya (personal use only)"
+                "label": "Kseniya (personal use only)",
+                "playable": true
               },
               {
                 "value": "baya",
-                "label": "Baya (personal use only)"
+                "label": "Baya (personal use only)",
+                "playable": true
               },
               {
                 "value": "aidar",
-                "label": "Aidar (personal use only)"
+                "label": "Aidar (personal use only)",
+                "playable": true
               },
               {
                 "value": "eugene",
-                "label": "Eugene (personal use only)"
+                "label": "Eugene (personal use only)",
+                "playable": true
               }
             ]
           },
           {
             "key": "voice",
             "setupCommand": "voice-setup",
+            "previewCommand": "clip-preview",
+            "previewArg": "voice",
             "label": "Voice",
             "type": "select",
             "group": "Reading aloud",
@@ -195,19 +215,23 @@
             "options": [
               {
                 "value": "olga",
-                "label": "Olga"
+                "label": "Olga",
+                "playable": true
               },
               {
                 "value": "tatiana",
-                "label": "Tatiana"
+                "label": "Tatiana",
+                "playable": true
               },
               {
                 "value": "sergei",
-                "label": "Sergei"
+                "label": "Sergei",
+                "playable": true
               },
               {
                 "value": "alexei",
-                "label": "Alexei"
+                "label": "Alexei",
+                "playable": true
               }
             ]
           },
@@ -576,7 +600,7 @@
       },
       {
         "id": "clip-preview",
-        "label": "Listen to recording",
+        "label": "Listen to a recording or a voice",
         "group": "Recordings",
         "optional": true,
         "fields": [
@@ -599,6 +623,26 @@
           {
             "key": "clip",
             "label": "Recording",
+            "type": "string"
+          },
+          {
+            "key": "speaker",
+            "label": "Speaker",
+            "type": "string"
+          },
+          {
+            "key": "qwenVoice",
+            "label": "Natural voice",
+            "type": "string"
+          },
+          {
+            "key": "sileroVoice",
+            "label": "Russian voice",
+            "type": "string"
+          },
+          {
+            "key": "voice",
+            "label": "Compact voice",
             "type": "string"
           }
         ]

@@ -7,8 +7,8 @@ voices (Silero) and Compact (KittenTTS), both on the processor.
 
 Before installing Voice, review the [OpenRAIL terms](backend/presets/LICENSE.md) and
 [redistribution notice](backend/presets/NOTICE.md) in the package confirmation.
-On Windows x64 with Flock 0.6.4 or later, choose the voice type in Voice settings. Review the
-download estimate, hardware and terms. Accept and prepare starts one background job. You can
+On Windows x64 with Flock 0.6.5 or later, choose the voice type in Voice settings. Flock shows the
+download estimate, hardware and terms in a dialog. Accept and prepare starts one background job. You can
 cancel and review again to retry. Personal Silero voices require separate consent for
 non-commercial use. Natural voices require acceptance of the bundled OpenRAIL terms.
 
@@ -51,10 +51,28 @@ setup removes abandoned staging pairs only when their owner has exited, both pen
 markers match the claim for this data root and no engine selects them. Unmarked directories
 are left alone. Direct downloads can resume twice within a run and still require the full pin.
 
+## Listening
+
+Play beside a voice in the settings, and at a speaker or a recording in the Speakers tab, lets you hear it. Each of
+them calls `clip-preview` with `{ action: "play" }` and one thing to hear, or with `{ action: "stop" }`:
+
+| Argument | What is heard |
+| --- | --- |
+| `clip` | This recording of the library, with its loudness. |
+| `speaker` | The Neutral recording of this speaker. |
+| `qwenVoice` | The recording in the package that this natural voice is cloned from. No model is loaded, and Natural voices need not be set up. |
+| `sileroVoice`, `voice` | One sentence that the engine says. The voice has to be of the voice type in use. |
+
+A recording also needs an installed voice type, because its player does. The package holds no Python, so
+`audio_sink_worker.py` runs with that of an installed runtime. It uses the interpreter, its standard library and the
+sound interface of Windows, and neither a model nor a graphics card. Voice takes the first of Compact, Russian voices
+and Natural voices that is installed and whole. Like every launch, this one waits until the runtime has been checked
+against its receipt. Where only Natural voices are installed, that reads 9 GB, so Play can take up to a minute.
+
 ## Developer commands
 
 ```text
-node build/pack.mjs OUT_DIR --version 0.6.2
+node build/pack.mjs OUT_DIR --version 0.7.1
 node build/install-nano-runtime.mjs CACHE_DIR DATA_DIR [--verify]
 node build/install-silero-runtime.mjs CACHE_DIR DATA_DIR [--personal] [--verify]
 node build/install-qwen-runtime.mjs CACHE_DIR DATA_DIR [--from MODELS_DIR] [--verify]
@@ -77,7 +95,7 @@ Silero uses torch 2.16.0 for CPU. Qwen uses torch 2.16.0 and torchaudio 2.11.1 f
 Natural voices need a compatible NVIDIA card and [CUDA 13 driver](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html).
 Install into a clean cache when switching from the CUDA 12.8 runtime.
 
-The packer defaults to 0.6.2. Use fresh output directories. Existing files are accepted only after
+The packer defaults to 0.7.1. Use fresh output directories. Existing files are accepted only after
 an identical readback. For rollback select the previously verified archive and its data generation.
 For large transcript lists, supply a speaker ID and continue with the previous page's `next` hash
 in `afterClip` while `more` is true.
@@ -163,7 +181,7 @@ The download page gets this text above the link, word for word, and `LICENSE.md`
 
 > By obtaining, installing, using or redistributing the Voice package (.flockplugin) or any recording in it, you agree to comply with the use restrictions in Section 2 of LICENSE.md.
 >
-> Voice 0.6.2 contains voice recordings under OpenRAIL. LICENSE.md and NOTICE.md are beside this file and inside it.
+> Voice 0.7.1 contains voice recordings under OpenRAIL. LICENSE.md and NOTICE.md are beside this file and inside it.
 >
 > The included Silero v5 CIS base model is distributed under MIT. See backend/setup/THIRD-PARTY.md.
 >

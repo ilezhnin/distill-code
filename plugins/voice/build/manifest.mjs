@@ -197,7 +197,9 @@ const NUMBER = {
   displayFormat: isOneOf("number", "percent", "multiplier", "signed"),
   unit: isLineOf(16),
 };
-const FIELD_MEMBERS = ["optionsCommand", ...[OPTIONS, SAVED, NUMBER].flatMap(Object.keys)];
+/** How the choice of a setting is listened to. */
+const PREVIEW = { previewCommand: isId, previewArg: isKey };
+const FIELD_MEMBERS = ["optionsCommand", ...[OPTIONS, SAVED, NUMBER, PREVIEW].flatMap(Object.keys)];
 
 function checkBackend({ kind, entry, ...rest }) {
   check(Object.keys(rest).length === 0, "backend has an unknown member");
@@ -287,14 +289,29 @@ function checkSettings({ id, fields = [] }) {
 function checkField(field, kind, hostApi) {
   const { key, type, options, setupCommand, optionsCommand } = field;
   const has = (member) => field[member] !== undefined;
+  const isPlayed = has("previewCommand") && has("previewArg");
+  check(
+    (options ?? []).every(({ playable }) => playable === undefined || (isPlayed && isFlag(playable))),
+    `playable of an option of ${key} is a flag next to a previewCommand`,
+  );
   const given = FIELD_MEMBERS.filter(has);
   if (given.length === 0) return;
   check(hostApi === WORKBENCH, `${given[0]} on ${key} needs API 1.7`);
-  for (const [member, fits] of Object.entries({ ...OPTIONS, ...SAVED, ...NUMBER }))
+  for (const [member, fits] of Object.entries({ ...OPTIONS, ...SAVED, ...NUMBER, ...PREVIEW }))
     check(!has(member) || fits(field[member]), `${member} of ${key} is not allowed`);
   check(
     type === "number" || !Object.keys(NUMBER).some(has),
     `${key} is no number and cannot be shown as one`,
+  );
+  // The host passes these on as they are, and Flock leaves out a button it
+  // cannot make out. Without this check nobody would be told.
+  check(
+    isPlayed || !Object.keys(PREVIEW).some(has),
+    `${key} needs a previewCommand with a previewArg`,
+  );
+  check(
+    !isPlayed || (kind === "settings.schema" && type === "select"),
+    `${key} is no select of the settings, which alone are listened to`,
   );
   if (field.control === "slider") {
     const { min, max, step } = field;
@@ -471,9 +488,13 @@ function checkTakes({ id, fields = [] }, arg) {
 
 /** The commands and lists that the fields of a form name. */
 function checkFieldReferences({ id, fields = [] }, local) {
-  for (const { key, optionsCommand, saveCommand, saveArgKey, manageCollectionId } of fields) {
+  for (const field of fields) {
+    const { key, optionsCommand, saveCommand, saveArgKey, manageCollectionId } = field;
+    const { previewCommand, previewArg } = field;
     const name = `field ${key} of ${id}`;
     if (optionsCommand !== undefined) local.command(optionsCommand, name);
+    if (previewCommand !== undefined)
+      for (const arg of ["action", previewArg]) checkTakes(local.command(previewCommand, name), arg);
     if (saveCommand !== undefined) checkTakes(local.command(saveCommand, name), saveArgKey);
     if (manageCollectionId !== undefined) local.collection(manageCollectionId, name);
   }

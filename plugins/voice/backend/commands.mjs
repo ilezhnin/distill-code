@@ -321,10 +321,20 @@ const READINESS = {
   },
 };
 
-/** Whether a speaker could be used, as its badge and what to do about it. */
+/**
+ * Whether a speaker could be used, as its badge and what to do about it, and
+ * the neutral recording of one that could.
+ */
 function readinessOf({ speakers, resolveClip }, speaker) {
-  const { error } = eligibleClip(resolveClip, speakers, speaker, NEUTRAL);
-  return { ready: !error, ...READINESS[error ?? "ready"] };
+  const { clip, error } = eligibleClip(resolveClip, speakers, speaker, NEUTRAL);
+  return { ready: !error, neutral: clip?.sha256, ...READINESS[error ?? "ready"] };
+}
+
+/** The recording a speaker is listened to by: the one that it cannot do without. */
+export function neutralOf(resolveClip, speakers, id) {
+  const { clip, error } = eligibleClip(resolveClip, speakers, findSpeaker(speakers, id), NEUTRAL);
+  if (error) throw new VoiceError(error, READINESS[error].advice);
+  return clip.sha256;
 }
 
 function rename({ speakers }, args) {
@@ -357,7 +367,7 @@ function options(context, args) {
   const answer = { options: [], selected };
   let bytes = Buffer.byteLength(JSON.stringify(answer));
   for (const speaker of shown) {
-    const { badge, advice } = readinessOf(context, speaker);
+    const { ready, badge, advice } = readinessOf(context, speaker);
     const count = counted(speaker.clips.length, "recording");
     const option = {
       value: speaker.id,
@@ -365,6 +375,7 @@ function options(context, args) {
       // Flock repeats it as the warning about a speaker that is not ready.
       description: advice ? `${count}. ${advice}` : count,
       badge,
+      ...(ready && { playable: true }),
     };
     bytes += Buffer.byteLength(JSON.stringify(option)) + 1;
     if (bytes > MAX_ANSWER_BYTES) break;
@@ -379,7 +390,7 @@ function collectSpeakers(context, args) {
   const { bindings } = speakers;
   const items = speakers.speakers.map((speaker) => {
     const { id, clips } = speaker;
-    const { ready, badge, advice } = readinessOf(context, speaker);
+    const { ready, neutral, badge, advice } = readinessOf(context, speaker);
     const isDefault = bindings[DEFAULT] === id;
     const isHere = chat !== undefined && bindings[`chat:${chat}`] === id;
     const emotions = [...new Set(clips.map(({ emotion }) => emotion))].sort(
@@ -404,6 +415,7 @@ function collectSpeakers(context, args) {
         ...(isHere ? [{ label: "This chat", tone: "info" }] : []),
       ],
       flags: { isDefault, ready },
+      ...(ready && { previewChild: neutral }),
     };
   });
   return { items };

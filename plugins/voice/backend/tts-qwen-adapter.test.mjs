@@ -19,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { LIBRARY_COMMANDS, resolveClip, resolveSpeech } from "./casting.mjs";
 import { SpeakerLibrary } from "./library.mjs";
@@ -38,6 +39,7 @@ import {
   pythonOf,
   QwenEngine,
   REQUIRED_FILES,
+  readPreset,
   receiptOf,
 } from "./tts-qwen-adapter.mjs";
 
@@ -153,6 +155,25 @@ describe("the natural voices", () => {
       assert.deepEqual([data.length, sha256(data)], [bytes, digest], file);
       assert.match(transcript, /[а-яё].*[.!?…]$/i);
       assert.ok(Math.abs(gainDb) <= 10, file);
+    }
+  });
+
+  it("can be listened to without a model, by those very recordings", (t) => {
+    const nothing = join(root, "nothing");
+    const { engine } = open(t, TALK, { baseDir: nothing });
+    for (const [name, { sha256: digest }] of Object.entries(PRESETS))
+      assert.equal(sha256(engine.recordingOf({ name })), digest, name);
+    // One that is not as it was packed is not played.
+    const folder = mkdtempSync(join(root, "presets-"));
+    const [name, { file }] = Object.entries(PRESETS)[0];
+    for (const change of [() => {}, () => writeFileSync(join(folder, file), wav(300))]) {
+      change();
+      assert.throws(() => readPreset(name, pathToFileURL(`${folder}/`)), (error) => {
+        assert.equal(error.code, "preset_damaged");
+        assert.ok(error.message.length <= 120);
+        assert.doesNotMatch(error.message, /[\\/]/);
+        return true;
+      });
     }
   });
 

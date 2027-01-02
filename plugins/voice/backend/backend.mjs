@@ -16,9 +16,9 @@
 // recording for the emotion that the segment is annotated with. Without a
 // recording that may be used the segment is not spoken.
 //
-// The operator can listen to a recording of the library. It has a player of its
-// own beside the queue, and the two are never heard together: whatever speaks
-// or silences Voice ends it first.
+// The operator can listen to a recording of the library and to a built-in voice.
+// That has a player of its own beside the queue, and the two are never heard
+// together: whatever speaks or silences Voice ends it first.
 
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -75,6 +75,15 @@ const PREVIEW_CHUNK_S = 0.25;
 /** A recording is never played for longer than it takes and this. */
 const PREVIEW_SLACK_MS = 2000;
 const PREVIEW_LIMIT_MS = 32_000;
+/** What a voice without a recording says to be heard. All of them are Russian. */
+const SAMPLE = "Привет! Так звучит этот голос, когда он читает ответы вслух.";
+/**
+ * Whose Python may play it, the smallest runtime first. The package has none of
+ * its own, and `audio_sink_worker.py` asks for no more than the interpreter and
+ * its standard library: no model and no graphics card. Every runtime is read
+ * whole before it is started, which for the natural voices is 9 GB.
+ */
+const LENDERS = ["nano", "silero", "qwen"];
 
 /** The host takes no longer text for a status. */
 const MAX_STATUS = 120;
@@ -1038,17 +1047,18 @@ export function runBackend({
     }
   }
 
-  // --- listening to a recording -----------------------------------------------
+  // --- listening to a recording or a voice ------------------------------------
 
   /**
-   * Ends the recording that is listened to, also one that is only starting.
-   * Resolves when its player is gone, and never rejects.
+   * Ends what is listened to, also when it is only starting. Resolves when its
+   * player is gone, and never rejects.
    */
   function stopPreview(state = active) {
     const { preview } = state;
     state.preview = null;
     if (preview) {
       clearTimeout(preview.timer);
+      preview.ended.abort();
       const { sink } = preview;
       const before = state.previewClosed;
       if (sink) state.previewClosed = closePreview(sink).then(() => before);
@@ -1070,27 +1080,20 @@ export function runBackend({
     }
   }
 
-  /** The engine in use, and then the others that may have a player to lend. */
-  function* lenders({ engine, settings, baseDir, dataDir }) {
-    yield () => engine;
-    const [{ fields }] = manifest.contributes["settings.schema"];
-    const { options } = fields.find(({ key }) => key === "engine");
-    for (const { value } of options) {
-      // Making an engine starts nothing, so one that only lends needs no close.
-      if (value !== settings.engine)
-        yield () => makeEngine({ ...settings, engine: value }, baseDir, dataDir);
-    }
-  }
+  /** The engine of a voice type. Making one starts nothing, so it needs no close. */
+  const engineOf = ({ engine, settings, baseDir, dataDir }, type) =>
+    type === settings.engine
+      ? engine : makeEngine({ ...settings, engine: type }, baseDir, dataDir);
 
   /**
    * Plays the first piece with the first runtime that is installed and whole.
    * Another fault is one of the sound device, which all of them share.
    */
   async function openPreview(state, preview, chunk) {
-    for (const lender of lenders(state)) {
+    for (const type of LENDERS) {
       let sink;
       try {
-        const { python, verify } = lender();
+        const { python, verify } = engineOf(state, type);
         sink = createSink({ command: python, verify, rate: chunk.rate });
         preview.sink = sink;
         await sink.write(chunk);
@@ -1103,11 +1106,11 @@ export function runBackend({
       }
       if (!isListened(state, preview)) throw changedPreview();
     }
-    const text = "No voice is installed to play this with. Open Voice settings and set up a voice type.";
+    const text = "No voice is installed to play this with. Set up a voice type in Voice settings first.";
     throw new VoiceError("runtime_missing", text);
   }
 
-  /** The rest of a recording, while nothing else has taken its place. */
+  /** The rest of it, while nothing else has taken its place. */
   async function streamPreview(state, preview, chunks) {
     const isCurrent = () => isListened(state, preview);
     const { sink } = preview;
@@ -1125,16 +1128,30 @@ export function runBackend({
     }
   }
 
-  /** Lets the operator hear a recording of the library, or ends that. */
-  async function previewClip({ args = {} }, signal) {
+  /**
+   * What can be listened to, by the argument that names it. A voice has that of
+   * its setting. Each of these throws before anything falls silent.
+   */
+  const SOUNDS = {
+    clip: ({ speakers }, id) => readClip(speakers, id),
+    speaker: ({ speakers }, id) =>
+      readClip(speakers, casting.neutralOf(casting.resolveClip, speakers, id)),
+    qwenVoice: readVoice("qwen"),
+    sileroVoice: readVoice("silero"),
+    voice: readVoice("nano"),
+  };
+
+  /** Lets the operator hear one of them, or ends that. */
+  async function listen({ args = {} }, signal) {
     check(isObject(args), "args must be an object");
-    const { action, clip, ...rest } = args;
-    check(Object.keys(rest).length === 0, "args hold an unknown name");
+    const { action, ...named } = args;
     check(["play", "stop"].includes(action), "action must be play or stop");
+    const [[what, id] = [], ...others] = Object.entries(named);
+    const isNamed =
+      others.length === 0 && Object.hasOwn(SOUNDS, what) && typeof id === "string";
     check(
-      (action === "stop" && clip === undefined) ||
-        (typeof clip === "string" && /^[0-9a-f]{64}$/.test(clip)),
-      "clip must be the id of a recording",
+      isNamed || (action === "stop" && what === undefined),
+      "args must name one thing to listen to",
     );
     const state = active;
     if (action === "stop") {
@@ -1143,16 +1160,18 @@ export function runBackend({
     }
     if (state.purging || state.switching)
       throw new VoiceError("busy", "Wait until the voice change or recording removal finishes.");
-    const { pcm, sampleRate: rate, durationMs } = readClip(state.speakers, clip);
-    const size = Math.floor(rate * PREVIEW_CHUNK_S) * 2;
-    const chunks = [];
-    for (let at = 0; at < pcm.length; at += size)
-      chunks.push({ pcm: pcm.subarray(at, at + size), rate });
+    let sound;
+    try {
+      sound = fromLibrary(() => SOUNDS[what](state, id, what));
+    } catch (error) {
+      refusePathless(error);
+    }
 
-    // This ends the recording before this one, too.
+    // This ends what was listened to before, too.
     const silent = silenceAll({ fade: true });
     state.previewId += 1;
-    const preview = { id: state.previewId, sink: null, timer: undefined };
+    const ended = new AbortController();
+    const preview = { id: state.previewId, sink: null, timer: undefined, ended };
     state.preview = preview;
     const cancel = () => {
       if (isListened(state, preview)) void stopPreview(state);
@@ -1162,33 +1181,72 @@ export function runBackend({
       // A speech player that does not stop was ended, and the queue says so.
       await Promise.allSettled([silent, state.previewClosed]);
       if (!isListened(state, preview)) throw changedPreview();
+      if (typeof sound === "function") sound = await sound(ended.signal);
+      if (!isListened(state, preview)) throw changedPreview();
+      const { pcm, sampleRate: rate, durationMs } = sound;
+      const size = Math.floor(rate * PREVIEW_CHUNK_S) * 2;
+      const chunks = [];
+      for (let at = 0; at < pcm.length; at += size)
+        chunks.push({ pcm: pcm.subarray(at, at + size), rate });
       await openPreview(state, preview, chunks.shift());
       if (!isListened(state, preview)) throw changedPreview();
+      const limit = Math.min(durationMs + PREVIEW_SLACK_MS, PREVIEW_LIMIT_MS);
+      preview.timer = setTimeout(cancel, limit);
+      void streamPreview(state, preview, chunks);
+      return { playing: true, [what]: id, durationMs };
     } catch (error) {
+      // An engine that is closed meanwhile says so in words of its own.
+      const isEnded = !isListened(state, preview);
       cancel();
-      refusePathless(error);
+      refusePathless(isEnded ? changedPreview() : error);
     } finally {
       signal.removeEventListener("abort", cancel);
     }
-    const limit = Math.min(durationMs + PREVIEW_SLACK_MS, PREVIEW_LIMIT_MS);
-    preview.timer = setTimeout(cancel, limit);
-    void streamPreview(state, preview, chunks);
-    return { playing: true, clip, durationMs };
   }
 
   /** The sound of a recording, which is found by its id and by nothing else. */
   function readClip(speakers, id) {
-    return fromLibrary(() => {
-      const path = speakers.pathOf(id);
-      const clip = speakers.speakers
-        .flatMap(({ clips }) => clips)
-        .find(({ sha256 }) => sha256 === id);
-      if (!speakers.isIntact(clip)) {
-        const text = "This recording is damaged. Delete it and add it again.";
-        throw new VoiceError("recording_damaged", text);
-      }
-      return library.decodeWavForPreview(readFileSync(path), clip.gainDb);
-    });
+    check(/^[0-9a-f]{64}$/.test(id), "clip must be the id of a recording");
+    const path = speakers.pathOf(id);
+    const clip = speakers.speakers
+      .flatMap(({ clips }) => clips)
+      .find(({ sha256 }) => sha256 === id);
+    if (!speakers.isIntact(clip)) {
+      const text = "This recording is damaged. Delete it and add it again.";
+      throw new VoiceError("recording_damaged", text);
+    }
+    return library.decodeWavForPreview(readFileSync(path), clip.gainDb);
+  }
+
+  /**
+   * The sound of a voice of this type: the recording it is cloned from, which is
+   * there before the type is set up, or else what has its engine say a sentence.
+   */
+  function readVoice(type) {
+    return (state, name, key) => {
+      const voice = builtInVoice(
+        readSettings(manifest, { ...state.settings, engine: type, [key]: name }),
+      );
+      const engine = engineOf(state, type);
+      check(!engine.usesSpeaker?.(voice), `${key} must be a built-in voice`);
+      const recording = engine.recordingOf?.(voice);
+      if (recording) return library.decodeWavForPreview(recording);
+      engine.check(voice);
+      if (engine !== state.engine)
+        throw new VoiceError("not_in_use", "Switch to this voice type to hear its voices.");
+      return (signal) => saySample(engine, voice, signal);
+    };
+  }
+
+  async function saySample(engine, voice, signal) {
+    const pieces = [];
+    let sampleRate;
+    for await (const { pcm, rate } of engine.synthesize({ text: SAMPLE, voice }, { signal })) {
+      pieces.push(pcm);
+      sampleRate = rate;
+    }
+    const pcm = Buffer.concat(pieces);
+    return { pcm, sampleRate, durationMs: Math.round((pcm.length / 2 / sampleRate) * 1000) };
   }
 
   /** A command is named after its contribution in plugin.json. */
@@ -1214,7 +1272,7 @@ export function runBackend({
     }
   }
   const { command: offered = [] } = manifest.contributes;
-  if (offered.some(({ id }) => id === "clip-preview")) COMMANDS["clip-preview"] = previewClip;
+  if (offered.some(({ id }) => id === "clip-preview")) COMMANDS["clip-preview"] = listen;
 
   function invoke(params, signal) {
     if (!Object.hasOwn(COMMANDS, params.command)) {
@@ -1482,7 +1540,7 @@ export function runBackend({
       starting: new Set(),
       input: null,
       dictation: null,
-      /** The recording that is listened to, and the number of the last one. */
+      /** What is listened to, and the number of the last one. */
       preview: null,
       previewId: 0,
       /** Resolves when the player of every one before is gone. */

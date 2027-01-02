@@ -1,6 +1,6 @@
 // Builds voice-<version>.flockplugin.
 //
-//   node build/pack.mjs OUT_DIR [--version 0.7.0]
+//   node build/pack.mjs OUT_DIR [--version 0.7.1]
 //
 // A package holds plugin.json, backend/ and SHA256SUMS over both. RELEASES
 // names everything that goes into each version: a new file is packed only when
@@ -201,14 +201,14 @@ export const RELEASES = {
   "0.6.2": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
   // The speakers and their recordings are managed in lists of host API 1.7. The
   // data and the settings are those of 0.5.0, so 0.6.2 can take them back.
-  "0.7.0": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
+  "0.7.1": { dataSchema: 5, files: [...WITH_CASTING, ...SETUP] },
 };
-const LAST = "0.7.0";
+const LAST = "0.7.1";
 /** Those whose plugin.json is kept beside this file. */
 const KEPT = ["0.3.0", "0.3.1", "0.4.0", "0.5.0", "0.6.2"];
 const WITH_EXPRESSIVE = "0.3.0";
 /** Those that prepare the voices themselves and bring the free Russian model. */
-const WITH_SETUP = ["0.6.2", "0.7.0"];
+const WITH_SETUP = ["0.6.2", "0.7.1"];
 /** The blocks of backend/commands.mjs a release is too old for. */
 const NEWER_COMMANDS = {
   "0.2.0": ["1.5", "1.7"],

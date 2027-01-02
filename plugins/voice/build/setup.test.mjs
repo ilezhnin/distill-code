@@ -353,6 +353,19 @@ it("binds consent to the activation, exact choice and terms without automatic in
   assert.deepEqual(readdirSync(dataDir), []);
 });
 
+it("puts everything that binds before the operator when the natural voices are set up", (t) => {
+  // The settings repeat none of it beside the picker, so nothing may be missing here.
+  const { cacheDir, dataDir } = fixture(t);
+  const setup = createSetup(manifest, cacheDir, dataDir, assert.fail);
+  for (const [key, value] of [["engine", "qwen"], ["qwenVoice", "sveta"]]) {
+    const { terms } = setup.invoke({ op: "review", key, value }, { ...selected, engine: "qwen" });
+    for (const name of ["LICENSE.md", "NOTICE.md"])
+      assert.ok(terms.includes(readFileSync(new URL("../backend/presets/" + name, import.meta.url), "utf8")), name);
+    assert.match(terms, /published under Apache-2\.0\./);
+    assert.match(terms, /training texts comes from a collection without a stated licence, and asks to check this before commercial use\./);
+  }
+});
+
 it("reports an interrupted installation on restart and lets the operator review it", (t) => {
   const { cacheDir, dataDir } = fixture(t);
   const marker = join(dataDir, "silero-preparing");

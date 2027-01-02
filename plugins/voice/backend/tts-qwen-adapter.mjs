@@ -245,6 +245,21 @@ export const PRESETS = JSON.parse(
 /** The voice that has no recording here: it is the speaker from the library. */
 export const CUSTOM_VOICE = "custom";
 
+/** The WAV file of a voice of the package, if it still is the one of presets.json. */
+export function readPreset(name, folder = new URL("./presets/", import.meta.url)) {
+  const { file, sha256 } = PRESETS[name];
+  let bytes;
+  try {
+    bytes = readFileSync(new URL(file, folder));
+  } catch {
+    throw refusal("preset_damaged");
+  }
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    throw refusal("preset_damaged");
+  }
+  return bytes;
+}
+
 const RATE = 24_000;
 /** 10 ms, for a sentence that has no letter the model is given. */
 const SILENCE = Buffer.alloc((RATE / 100) * 2);
@@ -276,6 +291,8 @@ const WORDS = {
     "The recording of the speaker was changed. Add it again, or choose another voice.",
   transcript_missing:
     "Natural voices need the exact text of the recording. Add the recording again with it.",
+  preset_damaged:
+    "A recording in the Voice package is missing or changed. Install Voice again.",
   invalid_gain:
     `The loudness of the recording is not a number from ${GAIN_DB.min} to ${GAIN_DB.max} dB. Add the recording again.`,
 };
@@ -508,6 +525,11 @@ export class QwenEngine {
   /** Whether this voice is the speaker of a chat, and no recording of ours. */
   usesSpeaker({ name }) {
     return name === CUSTOM_VOICE;
+  }
+
+  /** How a voice of the package sounds: the recording that it is cloned from. */
+  recordingOf({ name }) {
+    return readPreset(name);
   }
 
   /** Whether a sentence can be spoken without loading the model first. */

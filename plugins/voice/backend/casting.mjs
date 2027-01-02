@@ -8,5 +8,6 @@ export { resolveClip } from "../src/emotion/emotion.mjs";
 export {
   checkSpeakers,
   LIBRARY_COMMANDS,
+  neutralOf,
   resolveSpeech,
 } from "./commands.mjs";
