@@ -42,7 +42,11 @@ Keep `status` and `review` read-only. Return one of the following states.
 * `installed` supplies an offer token, `terms`, `requirements` and
   `downloadBytes` (estimated bytes without cached files). These terms govern
   the optional setup. Only an explicit `start` with the matching offer token
-  may start work. Bind it to the activation, choice and terms.
+  may start work. Bind it to the activation, choice and terms. Settings tell
+  in one line that the choice needs setup, with its size. `requirements` and
+  `terms` appear only in a dialog, which a new choice or the button in that
+  line opens. Opening Settings never does. The button asks for a fresh
+  `review`, so an offer token may expire.
 * `preparing` supplies a run token for polling and cancellation. Use
   `stage` values `downloading`, `verifying`, `installing`, `checking` or
   `cancelling`. For downloads, distinguish `downloadKind` values `runtime`
@@ -58,3 +62,29 @@ Keep `status` and `review` read-only. Return one of the following states.
   optionally include `downloadKind`. Omit process output and error text.
   Older replies without a stage keep the last stage seen in that run.
   A retry requests a new review.
+
+## Listening to a choice or an entry
+
+A plugin can let the operator hear what a setting or an entry stands for.
+Flock draws Play and Stop, and the plugin makes the sound. Two places offer it:
+
+* A `settings.schema` select names a `previewCommand` and its `previewArg`.
+  Give `playable: true` to each fixed option that can be heard, or to each
+  one that the `optionsCommand` answers.
+* The `children` of a collection name the same pair, and their `listCommand`
+  marks each entry that can be heard as `playable`. An item of the collection
+  may name one of its entries in `previewChild`. Flock then also plays that
+  entry from the item itself, without unfolding the entries.
+
+The members of a select and `previewChild` are optional additions to host API
+1.7. Earlier 1.7 hosts ignore them and show no button, and list a command that
+nothing else uses among the actions of the plugin. Mark such a command
+`hidden`.
+
+Flock calls the command with `action: "play"` and the option's value or the
+entry's id in `previewArg`. Answer `{ "playing": true, "durationMs": 1500 }`
+as soon as the sound begins, within 60 seconds. Stop is offered from the press
+until `durationMs` is over, for 32 seconds at most. `action: "stop"` names no
+entry. It ends whatever plays or is still starting, and is answered once that
+is silent. Flock also sends it when the button goes away. A new `play` takes
+the place of the one before. A refusal is shown below the choice or the item.

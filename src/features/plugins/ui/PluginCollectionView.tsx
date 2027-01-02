@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -9,14 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronRight,
-  MoreHorizontal,
-  Play,
-  Plus,
-  Square,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
@@ -31,16 +23,15 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { SearchBar } from "@/shared/ui/SearchBar";
 import { Spinner } from "@/shared/ui/spinner";
-import {
-  invokePluginAction,
-  type PluginCollectionActionDescriptor,
-  type PluginCollectionChild,
-  type PluginCollectionChildrenDescriptor,
-  type PluginCollectionDescriptor,
-  type PluginCollectionItem,
-  type PluginCommandDescriptor,
-  type PluginInfo,
-  type PluginSettingValue,
+import type {
+  PluginCollectionActionDescriptor,
+  PluginCollectionChild,
+  PluginCollectionChildrenDescriptor,
+  PluginCollectionDescriptor,
+  PluginCollectionItem,
+  PluginCommandDescriptor,
+  PluginInfo,
+  PluginSettingValue,
 } from "../api/plugins";
 import type { FormValues } from "../lib/commandForm";
 import {
@@ -60,16 +51,20 @@ import {
 import { PluginOffNotice, useOpenChat } from "./PluginActionsTab";
 import { PluginCommandDialog, type OpenChat } from "./PluginCommandDialog";
 import { PluginBadge } from "./PluginCommandResult";
+import {
+  PluginPreviewButton,
+  PluginPreviewNotice,
+  previewSourceOf,
+  usePluginPreview,
+  type PluginPreview,
+  type PreviewOf,
+} from "./PluginPreview";
 import { readPluginCommand, usePluginRead } from "./usePluginOptions";
 
 /** More items than this get a search field. */
 const MANY_ITEMS = 8;
 /** Buttons with words on one row. The rest waits in its menu. */
 const MAX_INLINE_ACTIONS = 2;
-/** A preview's button is given back this long after the sound should end. */
-const PREVIEW_SLACK_MS = 250;
-/** No preview is shown as playing for longer, whatever its length is said to be. */
-const PREVIEW_LIMIT_MS = 32_250;
 
 type Args = Record<string, PluginSettingValue>;
 
@@ -145,149 +140,6 @@ function useRows() {
   return { register, focus };
 }
 
-interface PreviewRun {
-  itemId: string;
-  childId: string;
-  activationId: string | undefined;
-  sessionId: string;
-  timerId: ReturnType<typeof setTimeout> | null;
-}
-
-interface PreviewState {
-  itemId: string;
-  childId: string;
-  phase: "starting" | "playing" | "failed";
-  message?: string;
-}
-
-/**
- * The one preview that may play in a collection. Starting another stops the
- * first, and leaving the page or a new activation stops it as well, even
- * while it is only starting.
- */
-function usePreview(
-  plugin: PluginInfo,
-  descriptor: PluginCollectionChildrenDescriptor | undefined,
-  sessionId: string,
-) {
-  const { t } = useTranslation("plugins");
-  const [state, setState] = useState<PreviewState | null>(null);
-  const live = useRef<PreviewRun | null>(null);
-  const { id: pluginId, activationId, version } = plugin;
-  const actionId = descriptor?.previewCommand;
-  const previewArg = descriptor?.previewArg;
-
-  /** Takes the running preview off, so that its late answer finds no one. */
-  const release = useCallback(() => {
-    const run = live.current;
-    if (run?.timerId) clearTimeout(run.timerId);
-    live.current = null;
-    return run;
-  }, []);
-  const send = useCallback(
-    async (run: PreviewRun, args: Args) =>
-      actionId === undefined
-        ? undefined
-        : invokePluginAction({
-            pluginId,
-            actionId,
-            sessionId: run.sessionId,
-            args,
-          }),
-    [pluginId, actionId],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another activation ends what the last one plays
-  useEffect(
-    () => () => {
-      const run = release();
-      setState(null);
-      // There is no one left to tell of a failure.
-      if (run) void send(run, { action: "stop" }).catch(() => undefined);
-    },
-    [activationId, version, release, send],
-  );
-
-  const stop = async () => {
-    const run = release();
-    if (!run) return;
-    setState(null);
-    try {
-      await send(run, { action: "stop" });
-    } catch (error) {
-      if (live.current) return;
-      const { itemId, childId } = run;
-      setState({
-        itemId,
-        childId,
-        phase: "failed",
-        message: pluginErrorText(error) ?? t("collection.previewFailed"),
-      });
-    }
-  };
-
-  const play = async (itemId: string, childId: string) => {
-    if (!previewArg) return;
-    const before = release();
-    const run: PreviewRun = {
-      itemId,
-      childId,
-      activationId,
-      sessionId,
-      timerId: null,
-    };
-    live.current = run;
-    setState({ itemId, childId, phase: "starting" });
-    // A stop names no entry, so it must be over before the next one starts.
-    // A failed one is no reason to wait: a start replaces what plays.
-    if (before) await send(before, { action: "stop" }).catch(() => undefined);
-    if (live.current !== run) return;
-    try {
-      const answer = await send(run, { [previewArg]: childId, action: "play" });
-      if (live.current !== run) return;
-      const { playing, durationMs } = (answer ?? {}) as Record<string, unknown>;
-      if (playing !== true) throw new Error(t("collection.previewFailed"));
-      const length =
-        typeof durationMs === "number" && durationMs >= 0
-          ? durationMs + PREVIEW_SLACK_MS
-          : PREVIEW_LIMIT_MS;
-      run.timerId = setTimeout(
-        () => {
-          if (live.current !== run) return;
-          release();
-          setState(null);
-        },
-        Math.min(length, PREVIEW_LIMIT_MS),
-      );
-      setState({ itemId, childId, phase: "playing" });
-    } catch (error) {
-      if (live.current !== run) return;
-      release();
-      setState({
-        itemId,
-        childId,
-        phase: "failed",
-        message: pluginErrorText(error) ?? t("collection.previewFailed"),
-      });
-    }
-  };
-
-  const stopIn = async (itemId: string, childId?: string) => {
-    const run = live.current;
-    if (run?.itemId !== itemId) return;
-    if (childId === undefined || run.childId === childId) await stop();
-  };
-  const latest = useRef(stopIn);
-  latest.current = stopIn;
-  const stopInside = useCallback(
-    (itemId: string, childId?: string) => latest.current(itemId, childId),
-    [],
-  );
-  return { state, play, stop, stopIn: stopInside };
-}
-
-type Preview = ReturnType<typeof usePreview>;
-
 /** Text on two lines at most, with a way to read the rest in place. */
 function ClampedText({ text }: { text: string }) {
   const { t } = useTranslation("plugins");
@@ -335,25 +187,18 @@ function ChildRow({
   child,
   name,
   preview,
-  phase,
-  failure,
   busy,
-  onPlay,
   onDelete,
 }: {
   rowRef: (row: HTMLElement | null) => void;
   child: PluginCollectionChild;
   /** What it is called in the names of its buttons. */
   name: string;
-  preview: boolean;
-  phase: PreviewState["phase"] | null;
-  failure: string | undefined;
+  preview: PreviewOf | null;
   busy: boolean;
-  onPlay: () => void;
   onDelete?: (from: HTMLElement) => void;
 }) {
   const { t } = useTranslation("plugins");
-  const playing = phase === "playing";
   return (
     <li
       ref={rowRef}
@@ -375,25 +220,7 @@ function ChildRow({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {preview ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-xs"
-              aria-pressed={playing}
-              aria-label={
-                playing
-                  ? t("collection.previewStop")
-                  : t("collection.previewPlay", { label: name })
-              }
-              feedbackState={phase === "starting" ? "loading" : "idle"}
-              loadingVisual="spinner"
-              loadingLabel={t("collection.previewStarting")}
-              onClick={onPlay}
-            >
-              {playing ? <Square /> : <Play />}
-            </Button>
-          ) : null}
+          {preview ? <PluginPreviewButton {...preview} size="icon-xs" /> : null}
           {onDelete ? (
             <Button
               type="button"
@@ -410,11 +237,7 @@ function ChildRow({
           ) : null}
         </div>
       </div>
-      {phase === "failed" ? (
-        <p role="alert" className="mt-1 text-xs text-destructive">
-          {failure}
-        </p>
-      ) : null}
+      {preview ? <PluginPreviewNotice {...preview} className="mt-1" /> : null}
     </li>
   );
 }
@@ -444,7 +267,7 @@ function CollectionChildren({
   descriptor: PluginCollectionChildrenDescriptor;
   item: PluginCollectionItem;
   sessionId: string;
-  preview: Preview;
+  preview: PluginPreview;
   busy: boolean;
   onAdd: ((from: HTMLElement) => void) | undefined;
   onAsk: (question: Question, from: HTMLElement) => void;
@@ -499,8 +322,7 @@ function CollectionChildren({
   const { shown, drop } = useWithout(read.data?.items);
   const addButton = useRef<HTMLButtonElement>(null);
   const rows = useRows();
-  const { stopIn } = preview;
-  useEffect(() => () => void stopIn(item.id), [stopIn, item.id]);
+  const source = previewSourceOf(descriptor);
 
   const loadMore = async () => {
     setMore("loading");
@@ -564,7 +386,9 @@ function CollectionChildren({
         }),
         destructive: true,
         proceed: async () => {
-          await stopIn(item.id, child.id);
+          await preview.stopIf(
+            ({ group, entry }) => group === item.id && entry === child.id,
+          );
           const gone = await onDelete(
             { [deleteArg]: child.id },
             t("collection.deleted", { title: name }),
@@ -635,11 +459,6 @@ function CollectionChildren({
         >
           {shown.map((child, index) => {
             const name = nameOf(child, index);
-            const { state } = preview;
-            const mine =
-              state?.itemId === item.id && state.childId === child.id
-                ? state
-                : null;
             return (
               <ChildRow
                 key={child.id}
@@ -647,17 +466,16 @@ function CollectionChildren({
                 child={child}
                 name={name}
                 preview={
-                  child.playable === true &&
-                  Boolean(descriptor.previewCommand && descriptor.previewArg)
+                  child.playable && source
+                    ? {
+                        preview,
+                        source,
+                        place: { group: item.id, entry: child.id },
+                        label: name,
+                      }
+                    : null
                 }
-                phase={mine?.phase ?? null}
-                failure={mine?.message}
                 busy={busy}
-                onPlay={() =>
-                  void (mine?.phase === "playing"
-                    ? preview.stop()
-                    : preview.play(item.id, child.id))
-                }
                 onDelete={
                   deleteCommand && deleteArg
                     ? (from) => askDelete(child, name, from)
@@ -705,6 +523,7 @@ function ItemRow({
   inline,
   menu,
   childCount,
+  preview,
   busy,
   runningKey,
   notice,
@@ -719,6 +538,7 @@ function ItemRow({
   inline: RowAction[];
   menu: RowAction[];
   childCount: string | null;
+  preview: PreviewOf | null;
   busy: boolean;
   runningKey: string | null;
   notice: Notice | undefined;
@@ -818,6 +638,7 @@ function ItemRow({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {preview ? <PluginPreviewButton {...preview} size="xs" /> : null}
           {inline.map((action) => (
             <Button
               key={action.key}
@@ -862,6 +683,9 @@ function ItemRow({
           ) : null}
         </div>
       </div>
+      {preview ? (
+        <PluginPreviewNotice {...preview} className="px-3 pb-3" />
+      ) : null}
       {notice ? (
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
           <p role="alert" className="text-xs text-destructive">
@@ -976,7 +800,8 @@ export function PluginCollectionView({
         failed,
       ),
   });
-  const preview = usePreview(plugin, childrenOf, place);
+  const preview = usePluginPreview(plugin, place);
+  const source = childrenOf ? previewSourceOf(childrenOf) : null;
 
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -1128,6 +953,10 @@ export function PluginCollectionView({
     });
   };
 
+  /** A preview reads what a change may take away, so it is ended first. */
+  const stopPreviewOf = (item: PluginCollectionItem) =>
+    preview.stopIf(({ group }) => group === item.id);
+
   const around = (item: PluginCollectionItem) => [
     item.id,
     neighborOf(found, item.id),
@@ -1226,7 +1055,7 @@ export function PluginCollectionView({
           destructive: action.destructive === true,
           proceed: async () => {
             if (fillIn) return showForm;
-            if (action.destructive) await preview.stopIn(item.id);
+            if (action.destructive) await stopPreviewOf(item);
             await runNow();
             return () => focusList(around(item));
           },
@@ -1275,7 +1104,7 @@ export function PluginCollectionView({
         fallbackLabel: t("collection.delete", { label: singularLabel }),
         destructive: true,
         proceed: async () => {
-          await preview.stopIn(item.id);
+          await stopPreviewOf(item);
           const outcome = await change(deleteCommand, { [itemArg]: item.id });
           if (!outcome.ok) {
             say(item.id, { text: reasonOf(outcome) });
@@ -1467,6 +1296,20 @@ export function PluginCollectionView({
                         label: childrenOf.label,
                         total: item.count,
                       })
+                    : null
+                }
+                preview={
+                  source && item.previewChild !== undefined
+                    ? {
+                        preview,
+                        source,
+                        place: {
+                          group: item.id,
+                          entry: item.previewChild,
+                          onItem: true,
+                        },
+                        label: item.title,
+                      }
                     : null
                 }
                 busy={busy}

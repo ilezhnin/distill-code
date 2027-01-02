@@ -201,7 +201,9 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="min-w-0">
+      {/* The basis is what the text takes before it wraps. Without one a long
+          description would ask for a full row and push the actions off it. */}
+      <div className={cn("min-w-0", !actionsBelow && "flex-1 basis-64")}>
         {eyebrow ? (
           <div className={cn("mb-3", eyebrowClassName)}>{eyebrow}</div>
         ) : null}

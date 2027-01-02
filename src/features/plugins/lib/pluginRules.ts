@@ -30,6 +30,7 @@ export function visibleStandaloneCommands(
       claim(field.setupCommand);
       claim(field.optionsCommand);
       claim(field.saveCommand);
+      claim(field.previewCommand);
     }
   }
 

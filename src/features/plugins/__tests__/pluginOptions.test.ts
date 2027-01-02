@@ -11,6 +11,7 @@ describe("parsePluginOptions", () => {
           description: "3\u0007 entries",
           badge: { label: "Ready\u0000", tone: "success" },
           disabled: false,
+          playable: true,
           group: "CutGroupShouldBeDropped",
         },
         {
@@ -18,6 +19,7 @@ describe("parsePluginOptions", () => {
           label: "Draft Beta",
           badge: { label: "Pending", tone: "invalid-tone" },
           disabled: true,
+          playable: "yes",
         },
       ],
       selected: "opaque-id-1",
@@ -30,6 +32,7 @@ describe("parsePluginOptions", () => {
           label: "Studio Alpha",
           description: "3 entries",
           badge: { label: "Ready", tone: "success" },
+          playable: true,
         },
         {
           value: "opaque-id-2",

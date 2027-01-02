@@ -28,6 +28,7 @@ describe("parseCollectionItems", () => {
           ],
           flags: { isDefault: true, ready: false, "bad key": true, num: 1 },
           warning: "Check\u0000 settings",
+          previewChild: "child-1",
         },
       ],
     });
@@ -46,6 +47,7 @@ describe("parseCollectionItems", () => {
         ],
         flags: { isDefault: true, ready: false },
         warning: "Check settings",
+        previewChild: "child-1",
       },
     ]);
     expect(items[0].badges).toHaveLength(MAX_ITEM_BADGES);
@@ -57,7 +59,7 @@ describe("parseCollectionItems", () => {
       { id: "bad\nid", title: "Control char id" },
       { id: "dup", title: "First" },
       { id: "dup", title: "Second" },
-      { id: "neg", title: "Negative", count: -2 },
+      { id: "neg", title: "Negative", count: -2, previewChild: "bad\nid" },
       { id: "float", title: "Float", count: 1.5 },
       ...Array.from({ length: 550 }, (_, index) => ({
         id: `row-${index}`,

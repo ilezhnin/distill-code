@@ -722,6 +722,7 @@ describe("PluginCollectionView", () => {
       draw();
       await openShelf("Alpha");
       expect(button("Play One")).toHaveClass("h-7", "w-7");
+      expect(button("Play One")).toHaveAttribute("title", "Play One");
       expect(screen.queryByRole("button", { name: "Play Three" })).toBeNull();
     });
 
@@ -746,6 +747,117 @@ describe("PluginCollectionView", () => {
       await act(async () => fireEvent.click(button("Stop preview")));
       expect(previews()).toHaveLength(4);
       expect(button("Play Two")).toBeInTheDocument();
+    });
+
+    it("can be stopped while it is only starting", async () => {
+      const start = pending();
+      answers["note-preview"] = ({ action }) =>
+        action === "play" ? start.promise : { playing: false };
+      draw();
+      await openShelf("Alpha");
+      await play("One");
+      await act(async () => fireEvent.click(button("Stop preview")));
+      expect(previews()).toEqual([
+        { note: ID("One"), action: "play" },
+        { action: "stop" },
+      ]);
+      await act(async () => start.finish({ playing: true, durationMs: 1000 }));
+      expect(button("Play One")).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Stop preview" })).toBeNull();
+    });
+
+    it("tells of a start that takes long, with its limit", async () => {
+      answers["note-preview"] = () => new Promise(() => undefined);
+      draw();
+      await openShelf("Alpha");
+      vi.useFakeTimers();
+      await play("One");
+      expect(within(noteOf("One")).queryByRole("status")).toBeNull();
+      act(() => void vi.advanceTimersByTime(300));
+      expect(within(noteOf("One")).getByRole("status")).toHaveTextContent(
+        "Starting the preview. This can take up to a minute.",
+      );
+    });
+
+    it("waits for a stop that is on its way before it plays again", async () => {
+      draw();
+      await openShelf("Alpha");
+      await play("One");
+      const stopping = pending();
+      answers["note-preview"] = ({ action }) =>
+        action === "stop" ? stopping.promise : { playing: true };
+      await act(async () => fireEvent.click(button("Stop preview")));
+      await play("Two");
+      expect(previews()).toHaveLength(2);
+      await act(async () => stopping.finish({ playing: false }));
+      expect(previews()[2]).toEqual({ note: ID("Two"), action: "play" });
+    });
+
+    describe("of an item", () => {
+      beforeEach(() => {
+        items = [
+          shelf("Alpha", { count: 2, previewChild: ID("One") }),
+          shelf("Beta", { count: 0 }),
+        ];
+      });
+
+      it("plays the entry it names without opening the item", async () => {
+        draw();
+        const lead = await screen.findByRole("button", { name: "Play Alpha" });
+        expect(lead).toHaveTextContent("Play");
+        expect(rowOf("Alpha")).toContainElement(lead);
+        expect(screen.queryByRole("button", { name: "Play Beta" })).toBeNull();
+        await play("Alpha");
+        expect(previews()).toEqual([{ note: ID("One"), action: "play" }]);
+        expect(calls("notes")).toHaveLength(0);
+        // Opening and folding the item leaves the button, and so the sound.
+        await openShelf("Alpha");
+        expect(button("Play One")).toBeInTheDocument();
+        fireEvent.click(button("Alpha: Notes"));
+        expect(previews()).toHaveLength(1);
+        await act(async () => fireEvent.click(button("Stop preview")));
+        expect(previews().at(-1)).toEqual({ action: "stop" });
+        expect(button("Play Alpha")).toBeEnabled();
+      });
+
+      it("says under the item why it does not play", async () => {
+        answers["note-preview"] = () => Promise.reject("The device is busy");
+        draw();
+        await screen.findByText("Alpha");
+        await play("Alpha");
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("The device is busy");
+        expect(rowOf("Alpha")).toContainElement(alert);
+        // The entry inside has a button of its own, which did not fail.
+        await openShelf("Alpha");
+        expect(screen.getAllByRole("alert")).toEqual([alert]);
+      });
+
+      it("stops before the entry it plays is deleted", async () => {
+        draw();
+        await screen.findByText("Alpha");
+        await play("Alpha");
+        await openShelf("Alpha");
+        answers["note-delete"] = () => {
+          expect(previews().at(-1)).toEqual({ action: "stop" });
+          notes = notes.slice(1);
+        };
+        fireEvent.click(button("Delete One"));
+        await confirm("Delete note");
+        await waitFor(() => expect(calls("note-delete")).toHaveLength(1));
+        expect(previews()).toHaveLength(2);
+      });
+
+      it("is not offered by a list that can play nothing", async () => {
+        draw({
+          shown: {
+            ...collection,
+            children: { ...children, previewCommand: undefined },
+          },
+        });
+        await screen.findByText("Alpha");
+        expect(screen.queryByRole("button", { name: "Play Alpha" })).toBeNull();
+      });
     });
 
     it("does not wait for the form lock", async () => {

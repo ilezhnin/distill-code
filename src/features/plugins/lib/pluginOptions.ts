@@ -92,6 +92,7 @@ export function parsePluginOptions(result: unknown): PluginOptionsPayload {
     const badge = parseBadge(raw.badge);
     if (badge) option.badge = badge;
     if (raw.disabled === true) option.disabled = true;
+    if (raw.playable === true) option.playable = true;
     options.push(option);
   }
 

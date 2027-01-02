@@ -94,41 +94,53 @@ interface PluginSettingFieldBase {
   visibleWhen?: PluginRule;
 }
 
+/**
+ * A local command that plays what is `playable`, and the argument that names
+ * it. It is called with `{ [previewArg]: id, action: "play" }` and with
+ * `{ action: "stop" }`.
+ */
+export interface PluginPreviewDescriptor {
+  previewCommand?: string;
+  previewArg?: string;
+}
+
 /** A select field whose choices are fixed in the manifest. */
-export type PluginStaticSelectField = PluginSettingFieldBase & {
-  type: "select";
-  default?: string;
-  /** A chat-independent command for preparing the selected option. */
-  setupCommand?: string;
-  options: { value: string; label: string }[];
-  optionsCommand?: never;
-  allowEmpty?: never;
-  emptyLabel?: never;
-  emptyStateText?: never;
-  saveCommand?: never;
-  saveArgKey?: never;
-  saveFixedArgs?: never;
-  manageCollectionId?: never;
-};
+export type PluginStaticSelectField = PluginSettingFieldBase &
+  PluginPreviewDescriptor & {
+    type: "select";
+    default?: string;
+    /** A chat-independent command for preparing the selected option. */
+    setupCommand?: string;
+    options: { value: string; label: string; playable?: boolean }[];
+    optionsCommand?: never;
+    allowEmpty?: never;
+    emptyLabel?: never;
+    emptyStateText?: never;
+    saveCommand?: never;
+    saveArgKey?: never;
+    saveFixedArgs?: never;
+    manageCollectionId?: never;
+  };
 
 /** A select field whose choices are loaded from a local plugin command. */
-export type PluginDynamicSelectField = PluginSettingFieldBase & {
-  type: "select";
-  default?: string;
-  /** Local command returning `{ options, selected? }`. */
-  optionsCommand: string;
-  options?: never;
-  setupCommand?: never;
-  allowEmpty?: boolean;
-  emptyLabel?: string;
-  emptyStateText?: string;
-  /** Local command that persists the choice outside `flock-settings.json`. */
-  saveCommand?: string;
-  saveArgKey?: string;
-  saveFixedArgs?: Record<string, PluginSettingValue>;
-  /** Local collection ID opened by an inline manage link. */
-  manageCollectionId?: string;
-};
+export type PluginDynamicSelectField = PluginSettingFieldBase &
+  PluginPreviewDescriptor & {
+    type: "select";
+    default?: string;
+    /** Local command returning `{ options, selected? }`. */
+    optionsCommand: string;
+    options?: never;
+    setupCommand?: never;
+    allowEmpty?: boolean;
+    emptyLabel?: string;
+    emptyStateText?: string;
+    /** Local command that persists the choice outside `flock-settings.json`. */
+    saveCommand?: string;
+    saveArgKey?: string;
+    saveFixedArgs?: Record<string, PluginSettingValue>;
+    /** Local collection ID opened by an inline manage link. */
+    manageCollectionId?: string;
+  };
 
 /** One field of a plugin's settings form, as its manifest describes it. */
 export type PluginSettingField =
@@ -211,7 +223,8 @@ export interface PluginCollectionActionDescriptor {
 }
 
 /** Nested child items displayed when a collection row is expanded. */
-export interface PluginCollectionChildrenDescriptor {
+export interface PluginCollectionChildrenDescriptor
+  extends PluginPreviewDescriptor {
   label: string;
   singularLabel: string;
   emptyText?: string;
@@ -223,8 +236,6 @@ export interface PluginCollectionChildrenDescriptor {
   deleteCommand?: string;
   deleteArg?: string;
   deleteConfirm?: PluginConfirmDescriptor;
-  previewCommand?: string;
-  previewArg?: string;
 }
 
 /** A plugin-neutral browsable resource collection declared by a plugin. */
@@ -253,6 +264,7 @@ export interface PluginDynamicOption {
   description?: string;
   badge?: { label: string; tone?: PluginBadgeTone };
   disabled?: boolean;
+  playable?: boolean;
 }
 
 /** Parsed runtime payload returned by an `optionsCommand`. */
@@ -271,6 +283,8 @@ export interface PluginCollectionItem {
   badges?: { label: string; tone?: PluginBadgeTone }[];
   flags?: Record<string, boolean>;
   warning?: string;
+  /** The child that is played for the item as a whole. */
+  previewChild?: string;
 }
 
 /** One nested child item returned at runtime by `children.listCommand`. */

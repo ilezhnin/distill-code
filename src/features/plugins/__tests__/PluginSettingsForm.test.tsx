@@ -730,6 +730,28 @@ describe("plugin settings controls", () => {
       ).toBeInTheDocument();
     });
 
+    it("leaves a choice without a kept one when its setup is given up", async () => {
+      vi.mocked(plugins.invokePluginAction).mockResolvedValue({
+        state: "installed",
+        token: "offer",
+        terms: "For personal use only",
+        requirements: "4 GB RAM",
+        downloadBytes: 1_250_000_000,
+      });
+      drawForm([{ ...style, default: undefined }], { contributions });
+      expect(plugins.invokePluginAction).not.toHaveBeenCalled();
+      await pick("Style", "Your own");
+      const dialog = await screen.findByRole("dialog", {
+        name: "Set up Your own",
+      });
+      expect(dialog).toHaveTextContent("About 1.25 GB.");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(picker("Style")).not.toHaveTextContent("Your own");
+      expect(screen.queryByRole("button", { name: "Set up…" })).toBeNull();
+      expect(sent("prepare")).toHaveLength(1);
+    });
+
     it("omits the entries of a list that came without them", () => {
       const { options: _dropped, ...bare } = style;
       drawForm([
@@ -739,6 +761,180 @@ describe("plugin settings controls", () => {
         } as unknown as plugins.PluginSettingField,
       ]);
       expect(picker("Style")).toBeInTheDocument();
+    });
+  });
+
+  describe("a choice that can be tried out", () => {
+    const shade: plugins.PluginSettingField = {
+      key: "shade",
+      type: "select",
+      label: "Shade",
+      default: "light",
+      previewCommand: "try",
+      previewArg: "shade",
+      options: [
+        { value: "light", label: "Light", playable: true },
+        { value: "dark", label: "Dark", playable: true },
+        { value: "own", label: "Your own" },
+      ],
+    };
+    const part: plugins.PluginSettingField = {
+      key: "part",
+      type: "select",
+      label: "Main part",
+      optionsCommand: "parts",
+      previewCommand: "try",
+      previewArg: "part",
+    };
+    const contributions: Partial<plugins.PluginContributions> = {
+      commands: [
+        { id: "parts", label: "Parts" },
+        { id: "try", label: "Try" },
+      ],
+    };
+    let answer: (args: Record<string, unknown>) => unknown;
+    const tries = () =>
+      vi
+        .mocked(plugins.invokePluginAction)
+        .mock.calls.filter(([request]) => request.actionId === "try")
+        .map(([request]) => request.args);
+    const button = (name: string) => screen.getByRole("button", { name });
+    const press = async (name: string) =>
+      act(async () => fireEvent.click(button(name)));
+    const pick = async (name: string, option: string) => {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("combobox", { name }));
+      await user.click(await screen.findByRole("option", { name: option }));
+    };
+    const rowOf = (name: string) =>
+      screen
+        .getByRole("combobox", { name })
+        .closest<HTMLElement>("[data-slot=settings-row]") ?? document.body;
+
+    beforeEach(() => {
+      answer = ({ action }) => ({
+        playing: action === "play",
+        durationMs: 1000,
+      });
+      vi.spyOn(plugins, "invokePluginAction").mockImplementation(
+        async ({ actionId, args }) =>
+          actionId === "parts"
+            ? {
+                options: [
+                  { value: "p-1", label: "First part", playable: true },
+                  { value: "p-2", label: "Second part" },
+                ],
+              }
+            : answer(args ?? {}),
+      );
+    });
+
+    it("plays what its picker shows, and stops it", async () => {
+      drawForm([shade], { contributions });
+      expect(rowOf("Shade")).toContainElement(button("Play Light"));
+      expect(button("Play Light")).toHaveTextContent("Play");
+      await press("Play Light");
+      expect(plugins.invokePluginAction).toHaveBeenCalledExactlyOnceWith({
+        pluginId: "sample-plugin",
+        actionId: "try",
+        sessionId: "",
+        args: { shade: "light", action: "play" },
+      });
+      expect(button("Stop preview")).toHaveTextContent("Stop");
+      await press("Stop preview");
+      expect(tries().at(-1)).toEqual({ action: "stop" });
+      expect(button("Play Light")).toBeEnabled();
+    });
+
+    it("is offered only for a choice that says it can be played", async () => {
+      host(() => null);
+      // A field that names no argument could not say what to play.
+      const half = {
+        ...shade,
+        key: "old",
+        label: "Old",
+        previewArg: undefined,
+      };
+      drawForm([shade, half], {
+        contributions,
+        settingsValues: { shade: "own" },
+      });
+      expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
+      await pick("Shade", "Dark");
+      expect(
+        await screen.findByRole("button", { name: "Play Dark" }),
+      ).toBeEnabled();
+    });
+
+    it("plays a choice that the plugin lists", async () => {
+      drawForm([part], { contributions, settingsValues: { part: "p-1" } });
+      expect(
+        await screen.findByRole("button", { name: "Play First part" }),
+      ).toBeEnabled();
+      await press("Play First part");
+      expect(tries()).toEqual([{ part: "p-1", action: "play" }]);
+    });
+
+    it("has no button for a listed choice that cannot be played", async () => {
+      drawForm([part], { contributions, settingsValues: { part: "p-2" } });
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Main part" }),
+        ).toHaveTextContent("Second part"),
+      );
+      expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
+    });
+
+    it("ends with the choice it was for", async () => {
+      host(() => null);
+      drawForm([shade], { contributions });
+      await press("Play Light");
+      await pick("Shade", "Dark");
+      await waitFor(() => expect(button("Play Dark")).toBeEnabled());
+      expect(tries()).toEqual([
+        { shade: "light", action: "play" },
+        { action: "stop" },
+      ]);
+      await press("Play Dark");
+      await pick("Shade", "Your own");
+      await waitFor(() => expect(tries()).toHaveLength(4));
+      expect(tries().at(-1)).toEqual({ action: "stop" });
+      expect(screen.queryByRole("button", { name: /^(Play|Stop)/ })).toBeNull();
+    });
+
+    it("plays one at a time on the whole page", async () => {
+      drawForm([shade, part], {
+        contributions,
+        settingsValues: { part: "p-1" },
+      });
+      await screen.findByRole("button", { name: "Play First part" });
+      await press("Play Light");
+      await press("Play First part");
+      expect(tries()).toEqual([
+        { shade: "light", action: "play" },
+        { action: "stop" },
+        { part: "p-1", action: "play" },
+      ]);
+      expect(rowOf("Main part")).toContainElement(button("Stop preview"));
+    });
+
+    it("says in its row why it does not play", async () => {
+      answer = () => Promise.reject("Set something up first.");
+      host(() => null);
+      drawForm([shade], { contributions });
+      await press("Play Light");
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Set something up first.");
+      expect(rowOf("Shade")).toContainElement(alert);
+      expect(button("Play Light")).toBeEnabled();
+      // The next choice has not failed.
+      await pick("Shade", "Dark");
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    });
+
+    it("is not offered while the plugin is off", () => {
+      drawForm([shade], { contributions, status: "disabled" });
+      expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
     });
   });
 });

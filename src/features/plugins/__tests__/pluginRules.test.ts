@@ -161,7 +161,9 @@ describe("visibleStandaloneCommands", () => {
           label: "Mode",
           type: "select" as const,
           setupCommand: "set-setup",
-          options: [{ value: "a", label: "A" }],
+          previewCommand: "set-preview",
+          previewArg: "mode",
+          options: [{ value: "a", label: "A", playable: true }],
         },
         {
           key: "preset",
@@ -170,6 +172,8 @@ describe("visibleStandaloneCommands", () => {
           optionsCommand: "set-opts",
           saveCommand: "set-save",
           saveArgKey: "id",
+          previewCommand: "set-listed-preview",
+          previewArg: "id",
         },
       ],
       collections: [
@@ -229,6 +233,8 @@ describe("visibleStandaloneCommands", () => {
         cmd("set-setup"),
         cmd("set-opts"),
         cmd("set-save"),
+        cmd("set-preview"),
+        cmd("set-listed-preview"),
         cmd("cmd-field-opts"),
         cmd("col-list"),
         cmd("col-create"),

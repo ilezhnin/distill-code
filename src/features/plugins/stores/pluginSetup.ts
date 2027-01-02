@@ -69,7 +69,7 @@ type Failure = Extract<z.infer<typeof reply>, { state: "failed" }>;
 type Result =
   | z.infer<typeof reply>
   | (Omit<Failure, "reason"> & { reason: "transport" | "invalidReply" })
-  | { state: "checking" | "starting" | "cancelling" | "saving" | "deferred" }
+  | { state: "checking" | "starting" | "cancelling" | "saving" }
   | { state: "refused"; message: string | null };
 
 export interface Setup {
@@ -96,7 +96,18 @@ export function setupKey(plugin: PluginInfo, field: SetupField) {
   return JSON.stringify([plugin.id, setupOwner(plugin, field).key]);
 }
 
-type Request = "status" | "review" | "start" | "cancel" | "defer";
+/**
+ * Gives up what was chosen but not kept. The picker of the kept choice then
+ * checks that one again.
+ */
+export function dropSetup(plugin: PluginInfo, field: SetupField) {
+  const slot = setupKey(plugin, field);
+  usePluginStore.setState(({ setups: { [slot]: _dropped, ...setups } }) => ({
+    setups,
+  }));
+}
+
+type Request = "status" | "review" | "start" | "cancel";
 
 /**
  * Only status and review are automatic, read-only checks. The backend must
@@ -154,10 +165,6 @@ export function requestSetup(
       setups: { ...state.setups, [slot]: entry },
     }));
   }
-  if (op === "defer") {
-    show({ state: "deferred" });
-    return;
-  }
   const command = plugin.contributions.commands.find(
     (item) => item.id === actionId,
   );
@@ -174,7 +181,7 @@ export function requestSetup(
     return;
   }
 
-  const send = async (operation: Exclude<Request, "defer">, token?: string) => {
+  const send = async (operation: Request, token?: string) => {
     if (!latest()) return;
     try {
       const parsed = reply.safeParse(

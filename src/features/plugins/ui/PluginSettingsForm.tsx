@@ -31,6 +31,7 @@ import type {
   PluginSettingField,
   PluginSettingsGroupOptions,
   PluginSettingValue,
+  PluginStaticSelectField,
 } from "../api/plugins";
 import {
   grouped,
@@ -49,6 +50,14 @@ import {
   PluginDynamicSelect,
   PluginDynamicSelectNotice,
 } from "./PluginDynamicSelect";
+import {
+  PluginPreviewButton,
+  PluginPreviewNotice,
+  previewSourceOf,
+  usePluginPreview,
+  type PluginPreview,
+  type PreviewOf,
+} from "./PluginPreview";
 import { PluginSetup, usePluginSetup } from "./PluginSetup";
 import {
   useLasting,
@@ -247,16 +256,31 @@ function recheckRefusedSetups(pluginId: string, activationId?: string) {
   }
 }
 
+/** What can be played beside a picker: the choice it shows, if any. */
+function previewOfChoice(
+  plugin: PluginInfo,
+  field: PluginStaticSelectField | PluginDynamicSelectField,
+  choice: { value: string; label: string; playable?: boolean } | undefined,
+  preview: PluginPreview,
+): PreviewOf | null {
+  const source = previewSourceOf(field);
+  if (!source || !choice?.playable || plugin.status !== "enabled") return null;
+  const { value: entry, label } = choice;
+  return { preview, source, place: { group: field.key, entry }, label };
+}
+
 /** A setting whose choices the plugin lists, and may also keep itself. */
 function DynamicSettingField({
   plugin,
   field,
   value,
+  preview,
   onOpenTab,
 }: {
   plugin: PluginInfo;
   field: PluginDynamicSelectField;
   value: PluginSettingValue | undefined;
+  preview: PluginPreview;
   onOpenTab?: OpenTab;
 }) {
   const { t } = useTranslation("plugins");
@@ -317,6 +341,12 @@ function DynamicSettingField({
     allowEmpty,
     emptyStateText: field.emptyStateText,
   };
+  const played = previewOfChoice(
+    plugin,
+    field,
+    choices.data?.options.find((option) => option.value === picker.value),
+    preview,
+  );
   const noticeId = `${id}-notice`;
   return (
     <SettingsRow
@@ -324,17 +354,22 @@ function DynamicSettingField({
       label={field.label}
       description={field.description}
       action={({ labelId, descriptionId }) => (
-        <PluginDynamicSelect
-          {...picker}
-          emptyLabel={field.emptyLabel}
-          size="sm"
-          className="max-w-72"
-          disabled={busy}
-          invalid={refusal !== null}
-          labelId={labelId}
-          describedBy={[descriptionId, noticeId, id].filter(Boolean).join(" ")}
-          onChange={(next) => void commit(next)}
-        />
+        <div className="flex items-center gap-2">
+          {played ? <PluginPreviewButton {...played} size="sm" /> : null}
+          <PluginDynamicSelect
+            {...picker}
+            emptyLabel={field.emptyLabel}
+            size="sm"
+            className="max-w-72"
+            disabled={busy}
+            invalid={refusal !== null}
+            labelId={labelId}
+            describedBy={[descriptionId, noticeId, id]
+              .filter(Boolean)
+              .join(" ")}
+            onChange={(next) => void commit(next)}
+          />
+        </div>
       )}
       detailsClassName="has-[>:empty]:hidden"
       details={
@@ -350,6 +385,7 @@ function DynamicSettingField({
               })}
             </p>
           ) : null}
+          {played ? <PluginPreviewNotice {...played} /> : null}
           <PluginDynamicSelectNotice
             {...picker}
             id={noticeId}
@@ -377,12 +413,14 @@ function SettingField({
   plugin,
   field,
   value,
+  preview,
   blocked = false,
   className,
 }: {
   plugin: PluginInfo;
   field: PluginSettingField;
   value: PluginSettingValue | undefined;
+  preview: PluginPreview;
   /** Something is changing the whole group it stands in. */
   blocked?: boolean;
   className?: string;
@@ -403,6 +441,16 @@ function SettingField({
   const id = useId();
   const noticeId = refusal || checking ? id : undefined;
   const setup = usePluginSetup(plugin, field, value);
+  const chosen = setup?.target ?? (typeof value === "string" ? value : "");
+  const played =
+    field.type === "select"
+      ? previewOfChoice(
+          plugin,
+          field,
+          field.options?.find((option) => option.value === chosen),
+          preview,
+        )
+      : null;
 
   /** Whether the host kept it. */
   const commit = async (next: PluginSettingValue): Promise<boolean> => {
@@ -446,18 +494,22 @@ function SettingField({
       className={className}
       label={consent ? t("decoration.sound") : field.label}
       description={consent ? t("decoration.purpose") : field.description}
+      detailsClassName="has-[>:empty]:hidden"
       details={
-        setup ? (
-          <PluginSetup {...setup} />
-        ) : refusal ? (
-          <p id={id} role="alert" className="text-xs text-destructive">
-            {refusal}
-          </p>
-        ) : checking ? (
-          <p id={id} role="status" className="text-xs text-muted-foreground">
-            {t("settingsForm.checking", { name })}
-          </p>
-        ) : null
+        <div className="space-y-2">
+          {setup ? (
+            <PluginSetup {...setup} />
+          ) : refusal ? (
+            <p id={id} role="alert" className="text-xs text-destructive">
+              {refusal}
+            </p>
+          ) : checking ? (
+            <p id={id} role="status" className="text-xs text-muted-foreground">
+              {t("settingsForm.checking", { name })}
+            </p>
+          ) : null}
+          {played ? <PluginPreviewNotice {...played} /> : null}
+        </div>
       }
       action={({ labelId, descriptionId }) => {
         if (field.type === "boolean") {
@@ -477,28 +529,32 @@ function SettingField({
         }
         if (field.type === "select") {
           return (
-            <Select
-              value={
-                setup?.target ?? (typeof value === "string" ? value : undefined)
-              }
-              disabled={busy || setup?.busy}
-              onValueChange={setup ? setup.choose : (next) => void commit(next)}
-            >
-              <SelectTrigger
-                size="sm"
-                aria-labelledby={labelId}
-                aria-describedby={noticeId}
+            <div className="flex items-center gap-2">
+              {played ? <PluginPreviewButton {...played} size="sm" /> : null}
+              <Select
+                value={chosen}
+                disabled={busy || setup?.busy}
+                onValueChange={
+                  setup ? setup.choose : (next) => void commit(next)
+                }
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(field.options ?? []).map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  ref={setup?.picker}
+                  size="sm"
+                  aria-labelledby={labelId}
+                  aria-describedby={noticeId}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(field.options ?? []).map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           );
         }
         const bounds = field.type === "number" ? sliderBounds(field) : null;
@@ -622,6 +678,7 @@ function FoldedGroup({
   entries,
   values,
   options,
+  preview,
   onOpenTab,
 }: {
   plugin: PluginInfo;
@@ -629,6 +686,7 @@ function FoldedGroup({
   entries: readonly PluginSettingField[];
   values: ReturnType<typeof settingValues>;
   options?: PluginSettingsGroupOptions;
+  preview: PluginPreview;
   onOpenTab?: OpenTab;
 }) {
   const { t } = useTranslation("plugins");
@@ -783,6 +841,7 @@ function FoldedGroup({
                 plugin={plugin}
                 field={field}
                 value={values[field.key]}
+                preview={preview}
                 blocked={clearing}
                 className={onlySwitches ? "border-b border-border" : undefined}
                 onOpenTab={onOpenTab}
@@ -805,6 +864,7 @@ function AnySettingField({
       plugin={props.plugin}
       field={field}
       value={props.value}
+      preview={props.preview}
       onOpenTab={onOpenTab}
     />
   ) : (
@@ -843,6 +903,7 @@ export function PluginSettingsForm({
   onOpenTab?: OpenTab;
 }) {
   const setups = usePluginStore((state) => state.setups);
+  const preview = usePluginPreview(plugin, "");
   const values = settingValues(plugin);
   const shown = visibleSettings(
     plugin.contributions.settings,
@@ -869,6 +930,7 @@ export function PluginSettingsForm({
               entries={entries}
               values={values}
               options={options}
+              preview={preview}
               onOpenTab={onOpenTab}
             />
           );
@@ -881,6 +943,7 @@ export function PluginSettingsForm({
                 plugin={plugin}
                 field={field}
                 value={values[field.key]}
+                preview={preview}
                 onOpenTab={onOpenTab}
               />
             ))}

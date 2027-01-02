@@ -130,6 +130,7 @@ export function parseCollectionItems(result: unknown): PluginCollectionItem[] {
     if (flags) item.flags = flags;
     const warning = sanitizeLine(raw.warning, MAX_WARNING_CHARS);
     if (warning) item.warning = warning;
+    if (isOpaqueId(raw.previewChild)) item.previewChild = raw.previewChild;
 
     items.push(item);
   }

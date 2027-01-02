@@ -761,6 +761,112 @@ describe("PluginsSettingsSection", () => {
     });
     const click = async (name: string) =>
       fireEvent.click(await screen.findByRole("button", { name }));
+    const needed = (name = "Nano") =>
+      screen.findByText(
+        `Setup needed before using ${name} (~250 MB download).`,
+      );
+    const setupDialog = (name = "Nano") =>
+      screen.findByRole("dialog", { name: `Set up ${name}` });
+    const closed = () =>
+      waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    it("keeps the terms off the page, and shows them only in the setup dialog", async () => {
+      invoke
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce({ ...offer, token: "offer-2" });
+      renderWith([fixture()]);
+      await openDetail();
+      // A kept choice opens nothing by itself: one line and one button.
+      expect(await needed()).toBeVisible();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.body).not.toHaveTextContent(offer.terms);
+      expect(document.body).not.toHaveTextContent(offer.requirements);
+      expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Accept and prepare" }),
+      ).toBeNull();
+
+      await click("Set up…");
+      const dialog = await setupDialog();
+      // The offer is asked for anew: one from before may have run out.
+      expect(invoke.mock.lastCall?.[0].args).toEqual({
+        op: "review",
+        key: "engine",
+        value: "nano",
+      });
+      expect(within(dialog).getByText(offer.terms)).toBeVisible();
+      expect(dialog).toHaveTextContent(/250 MB/);
+      expect(dialog).toHaveTextContent(offer.requirements);
+      const page = document.querySelector("[data-slot=plugin-settings-form]");
+      expect(page).not.toBeNull();
+      expect(page).not.toHaveTextContent(offer.terms);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+      await closed();
+      expect(document.body).not.toHaveTextContent(offer.terms);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Set up…" })).toHaveFocus(),
+      );
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+    });
+
+    it("opens the dialog for a newly picked option, and closing it keeps the old one", async () => {
+      const user = userEvent.setup();
+      invoke
+        .mockResolvedValueOnce({ state: "ready" })
+        .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce({ state: "ready" });
+      renderWith([fixture()]);
+      await openDetail();
+      await screen.findByText(/Ready to use Nano/);
+      const picker = screen.getByRole("combobox", { name: "Engine" });
+      await user.click(picker);
+      await user.click(await screen.findByRole("option", { name: "Large" }));
+      const dialog = await setupDialog("Large");
+      expect(within(dialog).getByText(offer.terms)).toBeVisible();
+      await user.keyboard("{Escape}");
+      await closed();
+      expect(picker).toHaveTextContent("Nano");
+      await waitFor(() => expect(picker).toHaveFocus());
+      expect(await screen.findByText(/Ready to use Nano/)).toBeVisible();
+      expect(invoke.mock.calls.map(([{ args }]) => args)).toEqual([
+        { op: "status", key: "engine", value: "nano" },
+        { op: "status", key: "engine", value: "large" },
+        { op: "status", key: "engine", value: "nano" },
+      ]);
+      expect(api.setPluginSetting).not.toHaveBeenCalled();
+    });
+
+    it("does not open by itself for a choice left unfinished", async () => {
+      const user = userEvent.setup();
+      let answer!: (result: unknown) => void;
+      invoke
+        .mockResolvedValueOnce({ state: "ready" })
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        )
+        .mockResolvedValueOnce({ state: "ready" });
+      renderWith([fixture()]);
+      await openDetail();
+      await screen.findByText(/Ready to use Nano/);
+      await user.click(screen.getByRole("combobox", { name: "Engine" }));
+      await user.click(await screen.findByRole("option", { name: "Large" }));
+      await click("Back to plugins");
+      await act(async () => answer(offer));
+      await openDetail();
+      expect(await needed("Large")).toBeVisible();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.body).not.toHaveTextContent(offer.terms);
+      // It can be finished, or given up in place.
+      expect(screen.getByRole("button", { name: "Set up…" })).toBeEnabled();
+      await click("Not now");
+      expect(
+        screen.getByRole("combobox", { name: "Engine" }),
+      ).toHaveTextContent("Nano");
+    });
 
     it("shows the failed check and safe guidance before a new review", async () => {
       invoke
@@ -830,7 +936,7 @@ describe("PluginsSettingsSection", () => {
       );
       expect(runDoctorFix).not.toHaveBeenCalled();
       await click("Download Node.js and start");
-      expect(await screen.findByText(/For personal use only/)).toBeVisible();
+      expect(await needed()).toBeVisible();
       expect(runDoctorFix).toHaveBeenCalledExactlyOnceWith(
         "node-runtime",
         "command",
@@ -857,7 +963,7 @@ describe("PluginsSettingsSection", () => {
       invoke.mockResolvedValue(offer);
       renderWith([plugin]);
       await openDetail();
-      await screen.findByText(/For personal use only/);
+      await needed();
       expect(invoke).toHaveBeenCalledTimes(1);
       const user = userEvent.setup();
       await user.click(screen.getByRole("combobox", { name: "Profile" }));
@@ -867,6 +973,7 @@ describe("PluginsSettingsSection", () => {
         key: "profile",
         value: "extra",
       });
+      await setupDialog("Extra");
       await click("Not now");
       expect(invoke.mock.calls[2][0].args).toEqual({
         op: "status",
@@ -879,25 +986,30 @@ describe("PluginsSettingsSection", () => {
       renderWith([]);
       await screen.findByText("No plugins yet");
       vi.mocked(api.installPluginPackage).mockResolvedValueOnce(fixture());
-      invoke.mockResolvedValueOnce(offer);
+      invoke.mockResolvedValue(offer);
       await act(async () =>
         drop.options?.onDropPaths(["C:/sample.flockplugin"]),
       );
-      expect(await screen.findByText(/For personal use only/)).toBeVisible();
-      expect(
-        screen.getByText(/Estimated download.*250 MB.*cache/i),
-      ).toBeVisible();
-      expect(screen.getByText(/4 GB RAM/)).toBeVisible();
-      expect(screen.queryByRole("tab", { name: "Tools" })).toBeNull();
-      await click("Not now");
+      await needed();
       expect(invoke).toHaveBeenCalledExactlyOnceWith({
         pluginId: "sample-plugin",
         sessionId: "",
         actionId: "prepare",
         args: { op: "status", key: "engine", value: "nano" },
       });
+      expect(screen.queryByRole("tab", { name: "Tools" })).toBeNull();
+      await click("Set up…");
+      await setupDialog();
+      expect(screen.getByText(/250 MB.*cache/i)).toBeVisible();
+      expect(screen.getByText(/4 GB RAM/)).toBeVisible();
+      await click("Not now");
+      await closed();
+      expect(invoke.mock.calls.map(([{ args }]) => args?.op)).toEqual([
+        "status",
+        "review",
+      ]);
       expect(api.setPluginSetting).not.toHaveBeenCalled();
-      expect(screen.getByText(/Installed/)).toBeVisible();
+      expect(await needed()).toBeVisible();
     });
 
     it.each([
@@ -948,6 +1060,7 @@ describe("PluginsSettingsSection", () => {
 
     it("cancels the displayed run, reviews an interrupted download and retries with fresh consent", async () => {
       invoke
+        .mockResolvedValueOnce({ ...offer, token: "offer-0" })
         .mockResolvedValueOnce(offer)
         .mockResolvedValueOnce(progress)
         .mockResolvedValueOnce({ state: "failed", reason: "interrupted" })
@@ -956,10 +1069,24 @@ describe("PluginsSettingsSection", () => {
         .mockResolvedValueOnce({ state: "ready" });
       renderWith([fixture()]);
       await openDetail();
+      await click("Set up…");
       await click("Accept and prepare");
-      expect(await screen.findByText(/Downloading.*31%/)).toBeVisible();
-      await click("Cancel");
       expect(invoke.mock.calls[2][0].args).toEqual({
+        op: "start",
+        key: "engine",
+        value: "nano",
+        token: "offer-1",
+      });
+      const progressLine = await screen.findByText(/Downloading.*31%/);
+      expect(progressLine).toBeVisible();
+      // The dialog is gone, and the keyboard goes on where the progress is.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toContainElement(progressLine),
+      );
+      expect(document.activeElement).not.toBe(document.body);
+      await click("Cancel");
+      expect(invoke.mock.calls[3][0].args).toEqual({
         op: "cancel",
         key: "engine",
         value: "nano",
@@ -968,7 +1095,7 @@ describe("PluginsSettingsSection", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(/interrupted/);
       await click("Try again");
       await click("Accept and prepare");
-      expect(invoke.mock.calls[4][0].args).toEqual({
+      expect(invoke.mock.calls[5][0].args).toEqual({
         op: "start",
         key: "engine",
         value: "nano",
@@ -1108,19 +1235,25 @@ describe("PluginsSettingsSection", () => {
       });
       invoke
         .mockResolvedValueOnce(offer)
+        .mockResolvedValueOnce(offer)
         .mockReturnValueOnce(pending)
-        .mockResolvedValueOnce({ ...offer, terms: "Updated terms" });
+        .mockResolvedValue({ ...offer, terms: "Updated terms" });
       renderWith([fixture()]);
       await openDetail();
+      await click("Set up…");
       await click("Accept and prepare");
       vi.mocked(api.installPluginPackage).mockResolvedValueOnce(fixture("2"));
       await act(async () =>
         drop.options?.onDropPaths(["C:/upgrade.flockplugin"]),
       );
-      await screen.findByText(/Updated terms/);
+      await needed();
       await act(async () => finish({ state: "ready" }));
-      expect(screen.getByText(/Updated terms/)).toBeVisible();
+      expect(await needed()).toBeVisible();
       expect(screen.queryByText(/Ready to use Nano/)).toBeNull();
+      // The terms of the new version are read when they are asked for.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await click("Set up…");
+      expect(await screen.findByText(/Updated terms/)).toBeVisible();
     });
   });
 
