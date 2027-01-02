@@ -719,6 +719,7 @@ pub fn run() {
             commands::system::path_exists,
             commands::system::processes_alive,
             commands::system::allow_asset_directories,
+            commands::system::allow_asset_file,
             commands::system::ensure_directory,
             commands::system::list_directory_entries,
             commands::system::inspect_attachment_paths,

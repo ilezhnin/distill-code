@@ -570,27 +570,99 @@ pub async fn processes_alive(probes: Vec<ProcessProbe>) -> Result<Vec<bool>, Str
 /// working folder and attached folders); anything that is not an existing,
 /// absolute, local directory is ignored. A UNC path would make the asset
 /// request reach out to another machine, so none is accepted.
+///
+/// Returns the subset of requested paths that existed as local directories and
+/// were added to the scope, so the renderer does not cache a missing folder
+/// that may be created later in the run.
 #[tauri::command]
-pub async fn allow_asset_directories(app: tauri::AppHandle, paths: Vec<String>) {
+pub async fn allow_asset_directories(app: tauri::AppHandle, paths: Vec<String>) -> Vec<String> {
     let directories = tokio::task::spawn_blocking(move || {
         paths
             .into_iter()
-            .map(PathBuf::from)
-            .filter(|path| is_local_absolute_directory(path))
+            .filter_map(|raw| {
+                let path = PathBuf::from(&raw);
+                is_local_absolute_directory(&path).then_some((raw, path))
+            })
             .collect::<Vec<_>>()
     })
     .await
     .unwrap_or_default();
     use tauri::Manager;
     let scope = app.asset_protocol_scope();
-    for directory in directories {
-        if let Err(error) = scope.allow_directory(&directory, true) {
-            log::warn!(
-                "[asset] cannot allow {} for the asset scheme: {error}",
-                directory.display()
-            );
+    let mut allowed = Vec::with_capacity(directories.len());
+    for (raw, directory) in directories {
+        match scope.allow_directory(&directory, true) {
+            Ok(()) => allowed.push(raw),
+            Err(error) => {
+                log::warn!(
+                    "[asset] cannot allow {} for the asset scheme: {error}",
+                    directory.display()
+                );
+            }
         }
     }
+    allowed
+}
+
+/// Image extensions the in-app artifact viewer renders through `asset:`.
+/// Kept in lockstep with `IMAGE_EXTENSIONS` in `artifactViewerTypes.ts`.
+const VIEWABLE_ASSET_IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg"];
+
+fn is_viewable_asset_image_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    if name.contains(':') {
+        return false;
+    }
+    let Some((stem, extension)) = name.split_once('.') else {
+        return false;
+    };
+    !stem.trim().is_empty()
+        && VIEWABLE_ASSET_IMAGE_EXTENSIONS
+            .iter()
+            .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+}
+
+/// Validates a single local image file before adding it to Tauri's `asset:`
+/// protocol scope. Runs lexical type checks and `local_open_target` before
+/// touching `flock_root::reject_plugin_storage` so a UNC or symlinked path
+/// never causes filesystem canonicalization to leave the local machine.
+fn validated_asset_image_path(path: &Path, flock_root: Option<&Path>) -> Result<PathBuf, String> {
+    if !is_viewable_asset_image_name(path) {
+        return Err("This file cannot be previewed as an image".into());
+    }
+    let info = local_open_target(path)?;
+    if !info.is_file() {
+        return Err("Asset target must be a file".into());
+    }
+    let canonical = dunce::canonicalize(path).map_err(|error| error.to_string())?;
+    crate::services::flock_root::reject_plugin_storage(flock_root, &canonical)?;
+    Ok(canonical)
+}
+
+/// Lets the `asset:` scheme serve one user-confirmed image file outside the
+/// chat's trusted folders. Grants only the single verified file (never its
+/// parent directory), re-checks local path safety after confirmation, and
+/// refuses plugin host storage and non-image file types.
+#[tauri::command]
+pub async fn allow_asset_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let canonical = tokio::task::spawn_blocking(move || {
+        validated_asset_image_path(Path::new(&path), crate::services::flock_root::current())
+    })
+    .await
+    .map_err(|_| "Asset file check did not finish".to_string())??;
+
+    use tauri::Manager;
+    app.asset_protocol_scope()
+        .allow_file(&canonical)
+        .map_err(|error| {
+            log::warn!(
+                "[asset] cannot allow {} for the asset scheme: {error}",
+                canonical.display()
+            );
+            format!("Cannot allow image preview: {error}")
+        })
 }
 
 fn is_local_absolute_directory(path: &Path) -> bool {
@@ -2295,6 +2367,85 @@ mod tests {
         assert!(!is_local_absolute_directory(Path::new(
             r"\\?\UNC\server\share\project"
         )));
+    }
+
+    #[test]
+    fn allow_asset_file_accepts_only_verified_local_images_outside_plugin_storage() {
+        let dir = tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+
+        for name in [
+            "shot.png",
+            "frame.JPG",
+            "banner.jpeg",
+            "anim.gif",
+            "tile.webp",
+            "icon.svg",
+        ] {
+            let file = root.join(name);
+            fs::write(&file, b"image-bytes").unwrap();
+            assert_eq!(
+                super::validated_asset_image_path(&file, Some(&root)).unwrap(),
+                file
+            );
+            let slash_form = file.to_string_lossy().replace('\\', "/");
+            assert_eq!(
+                super::validated_asset_image_path(Path::new(&slash_form), Some(&root)).unwrap(),
+                file
+            );
+        }
+
+        // Reject non-image types, double extensions, empty stems, and directories.
+        for name in [
+            "notes.txt",
+            "secret.json",
+            "report.pdf",
+            "run.exe.png",
+            "shot.png.exe",
+            ".png",
+            "noext",
+        ] {
+            let file = root.join(name);
+            fs::write(&file, b"data").unwrap();
+            assert!(
+                super::validated_asset_image_path(&file, Some(&root)).is_err(),
+                "{name} must not be allowed as an asset image"
+            );
+        }
+        let dir_named_png = root.join("folder.png");
+        fs::create_dir(&dir_named_png).unwrap();
+        assert!(super::validated_asset_image_path(&dir_named_png, Some(&root)).is_err());
+
+        // Reject missing, relative, UNC, verbatim, and ADS paths.
+        for rejected in [
+            root.join("missing.png").to_string_lossy().into_owned(),
+            "relative.png".into(),
+            r"\\server\share\shot.png".into(),
+            r"\\?\C:\shot.png".into(),
+            format!("{}\\shot.png::$DATA", root.display()),
+        ] {
+            assert!(
+                super::validated_asset_image_path(Path::new(&rejected), Some(&root)).is_err(),
+                "{rejected} must be rejected"
+            );
+        }
+
+        // Reject images inside plugin host storage even when the file exists.
+        let plugin_icon = root.join("plugins").join("echo").join("icon.png");
+        let plugin_cache_icon = root
+            .join("cache")
+            .join("plugins")
+            .join("echo")
+            .join("thumb.png");
+        fs::create_dir_all(plugin_icon.parent().unwrap()).unwrap();
+        fs::create_dir_all(plugin_cache_icon.parent().unwrap()).unwrap();
+        fs::write(&plugin_icon, b"png").unwrap();
+        fs::write(&plugin_cache_icon, b"png").unwrap();
+        for forbidden in [&plugin_icon, &plugin_cache_icon] {
+            let error = super::validated_asset_image_path(forbidden, Some(&root))
+                .expect_err("plugin storage image must be refused");
+            assert!(error.contains("plugin host"), "unexpected error: {error}");
+        }
     }
 
     /// Create a temp dir with `git init` so the ignore crate picks up `.gitignore`.

@@ -68,6 +68,11 @@ interface TextState {
   truncated: boolean;
 }
 
+interface ImageState {
+  status: "loading" | "loaded" | "error";
+  src: string | null;
+}
+
 interface FileFingerprint {
   byteSize: string;
   modifiedAtNs: string;
@@ -143,11 +148,18 @@ export function ArtifactViewer({
   showClose = true,
 }: ArtifactViewerProps) {
   const { t } = useTranslation(["chat", "common"]);
-  const { openResolvedPath } = useArtifactActionsContext();
+  const { openResolvedPath, isPathWithinTrustedRoots, ensureAssetAccess } =
+    useArtifactActionsContext();
+  const isPathWithinTrustedRootsRef = useRef(isPathWithinTrustedRoots);
+  isPathWithinTrustedRootsRef.current = isPathWithinTrustedRoots;
+  const ensureAssetAccessRef = useRef(ensureAssetAccess);
+  ensureAssetAccessRef.current = ensureAssetAccess;
   const viewMode = useMemo(
     () => classifyArtifactView(artifact.resolvedPath) ?? "code",
     [artifact.resolvedPath],
   );
+  const isTrustedImage =
+    viewMode === "image" && isPathWithinTrustedRoots(artifact.resolvedPath);
   const codeLanguage = useMemo(
     () => codeLanguageForPath(artifact.resolvedPath),
     [artifact.resolvedPath],
@@ -159,17 +171,21 @@ export function ArtifactViewer({
     truncated: false,
   });
   const textStateRef = useRef(textState);
+  const [imageState, setImageState] = useState<ImageState>({
+    status: "loading",
+    src: null,
+  });
+  const imageStateRef = useRef(imageState);
   const displayedPathRef = useRef(artifact.resolvedPath);
   const fingerprintRef = useRef<FileFingerprint | null>(null);
   const [diskStatus, setDiskStatus] = useState<DiskStatus>("checking");
   const diskStatusRef = useRef<DiskStatus>(diskStatus);
   const [divergedKind, setDivergedKind] = useState<FileStatErrorKind>("other");
   // Known-gone from disk (initial load or polling verdict). Gates every
-  // affordance that targets the file itself: the error body's "Open in
-  // editor" and both OS hand-offs in the ⋯ menu.
+  // affordance that targets the file itself: the error body's reload and both
+  // OS hand-offs in the ⋯ menu.
   const fileIsMissing = diskStatus === "diverged" && divergedKind === "missing";
   const divergenceStrikesRef = useRef(0);
-  const [imageDiskRevision, setImageDiskRevision] = useState(0);
   const imageDiskRevisionRef = useRef(0);
   const [retryRevision, setRetryRevision] = useState(0);
   const consumedRetryRevisionRef = useRef(0);
@@ -177,34 +193,36 @@ export function ArtifactViewer({
     displayedPathRef.current === artifact.resolvedPath
       ? textState
       : { status: "loading", contents: "", truncated: false };
+  const renderedImageState: ImageState =
+    displayedPathRef.current === artifact.resolvedPath
+      ? imageState
+      : { status: "loading", src: null };
+  const hasRenderedContent =
+    viewMode === "image"
+      ? renderedImageState.status === "loaded"
+      : renderedTextState.status === "loaded";
   const contentReadRevision = artifact.revision;
   const forcedRefreshGenerationRef = useRef(0);
   const forcedRefreshInFlightRef = useRef(false);
   const pollGenerationRef = useRef(0);
-  const loadedImageSrcRef = useRef<string | null>(null);
-  const pendingImageRef = useRef<{
-    src: string;
-    fingerprint: FileFingerprint;
-  } | null>(null);
-  const imageSrc = useMemo(
-    () =>
-      artifactImageSrc(
-        artifact.resolvedPath,
-        artifact.revision + imageDiskRevision,
-      ),
-    [artifact.resolvedPath, artifact.revision, imageDiskRevision],
-  );
 
   const updateTextState = useCallback((next: TextState) => {
     textStateRef.current = next;
     setTextState(next);
   }, []);
+  const updateImageState = useCallback((next: ImageState) => {
+    imageStateRef.current = next;
+    setImageState(next);
+  }, []);
+  const triggerReload = useCallback(() => {
+    setRetryRevision((revision) => revision + 1);
+  }, []);
   const updateDiskStatus = useCallback((next: DiskStatus) => {
     diskStatusRef.current = next;
     setDiskStatus(next);
-    // Any non-diverged outcome ends the current failure streak, so recovery
-    // both clears the warning and re-arms the full grace period.
-    if (next !== "diverged") divergenceStrikesRef.current = 0;
+    // Only a settled "current" read ends a failure streak and re-arms the full
+    // grace period; entering "checking" is not a recovery.
+    if (next === "current") divergenceStrikesRef.current = 0;
   }, []);
   const flagDiverged = useCallback(
     (kind: FileStatErrorKind) => {
@@ -259,12 +277,16 @@ export function ArtifactViewer({
     if (pathChanged) {
       displayedPathRef.current = artifact.resolvedPath;
       fingerprintRef.current = null;
-      pendingImageRef.current = null;
-      loadedImageSrcRef.current = null;
+      divergenceStrikesRef.current = 0;
       consumedRetryRevisionRef.current = retryRevision;
       updateTextState({ status: "loading", contents: "", truncated: false });
+      updateImageState({ status: "loading", src: null });
       imageDiskRevisionRef.current = 0;
-      setImageDiskRevision(0);
+    } else if (
+      viewMode === "image" &&
+      imageStateRef.current.status !== "loaded"
+    ) {
+      updateImageState({ status: "loading", src: null });
     } else if (
       viewMode !== "image" &&
       textStateRef.current.status !== "loaded"
@@ -285,13 +307,21 @@ export function ArtifactViewer({
     void contentReadRevision;
     void (async () => {
       try {
+        if (
+          viewMode === "image" &&
+          isPathWithinTrustedRootsRef.current(artifact.resolvedPath)
+        ) {
+          await withPresentationTimeout(ensureAssetAccessRef.current());
+          if (!isCurrentRefresh()) return;
+        }
         const before = await withPresentationTimeout(
           statFile(artifact.resolvedPath),
         );
         if (!isCurrentRefresh()) return;
 
         if (viewMode === "image") {
-          const shouldBustImageCache = userReloadRequested;
+          const shouldBustImageCache =
+            userReloadRequested || imageStateRef.current.src !== null;
           const candidateDiskRevision = shouldBustImageCache
             ? imageDiskRevisionRef.current + 1
             : imageDiskRevisionRef.current;
@@ -299,33 +329,23 @@ export function ArtifactViewer({
             artifact.resolvedPath,
             artifact.revision + candidateDiskRevision,
           );
-          let confirmedFingerprint = before;
-          if (shouldBustImageCache) {
-            await withPresentationTimeout(preloadArtifactImage(candidateSrc));
-            if (!isCurrentRefresh()) return;
-            confirmedFingerprint = await withPresentationTimeout(
-              statFile(artifact.resolvedPath),
-            );
-            if (!isCurrentRefresh()) return;
-            if (!sameFingerprint(before, confirmedFingerprint)) {
-              // Torn write: the file changed while the image was decoding.
-              // Leave the current state alone and let the next cycle retry
-              // against the settled file.
-              return;
-            }
-            imageDiskRevisionRef.current = candidateDiskRevision;
-            consumedRetryRevisionRef.current = retryRevision;
-            setImageDiskRevision(candidateDiskRevision);
+          await withPresentationTimeout(preloadArtifactImage(candidateSrc));
+          if (!isCurrentRefresh()) return;
+          const after = await withPresentationTimeout(
+            statFile(artifact.resolvedPath),
+          );
+          if (!isCurrentRefresh()) return;
+          if (!sameFingerprint(before, after)) {
+            // Torn write: the file changed while the image was decoding.
+            // Leave the current state alone and let the next cycle retry
+            // against the settled file.
+            return;
           }
-          pendingImageRef.current = {
-            src: candidateSrc,
-            fingerprint: confirmedFingerprint,
-          };
-          if (loadedImageSrcRef.current === candidateSrc) {
-            fingerprintRef.current = before;
-            pendingImageRef.current = null;
-            updateDiskStatus("current");
-          }
+          fingerprintRef.current = after;
+          imageDiskRevisionRef.current = candidateDiskRevision;
+          updateImageState({ status: "loaded", src: candidateSrc });
+          consumedRetryRevisionRef.current = retryRevision;
+          updateDiskStatus("current");
           return;
         }
 
@@ -359,9 +379,20 @@ export function ArtifactViewer({
       } catch (error) {
         if (!isCurrentRefresh()) return;
         const kind = fileStatErrorKind(error);
-        const hasLastGoodView = textStateRef.current.status === "loaded";
+        const hasLastGoodView =
+          viewMode === "image"
+            ? imageStateRef.current.status === "loaded"
+            : textStateRef.current.status === "loaded";
         if (!hasLastGoodView) {
-          updateTextState({ status: "error", contents: "", truncated: false });
+          if (viewMode === "image") {
+            updateImageState({ status: "error", src: null });
+          } else {
+            updateTextState({
+              status: "error",
+              contents: "",
+              truncated: false,
+            });
+          }
         }
         if (userReloadRequested) {
           // The user explicitly asked whether the file is back, so answer
@@ -399,9 +430,19 @@ export function ArtifactViewer({
     recordDivergenceStrike,
     retryRevision,
     updateDiskStatus,
+    updateImageState,
     updateTextState,
     viewMode,
   ]);
+
+  // If a trusted root (worktree or custom artifact folder) resolves after an
+  // image initially failed to load, retry immediately instead of waiting for
+  // the next poll tick.
+  useEffect(() => {
+    if (isTrustedImage && imageStateRef.current.status === "error") {
+      triggerReload();
+    }
+  }, [isTrustedImage, triggerReload]);
 
   // Tool events cannot account for shell writes, delegated subagents, or
   // external editors. Poll the one open file while this document is visible,
@@ -444,6 +485,10 @@ export function ArtifactViewer({
         // returned to the last fingerprint, so transient failures self-heal.
 
         if (viewMode === "image") {
+          if (isPathWithinTrustedRootsRef.current(artifact.resolvedPath)) {
+            await withPresentationTimeout(ensureAssetAccessRef.current());
+            if (!isCurrentPoll()) return;
+          }
           const candidateDiskRevision = imageDiskRevisionRef.current + 1;
           const candidateSrc = artifactImageSrc(
             artifact.resolvedPath,
@@ -461,12 +506,10 @@ export function ArtifactViewer({
             // the next cycle retries against the settled file.
             return;
           }
-          pendingImageRef.current = {
-            src: candidateSrc,
-            fingerprint: confirmedFingerprint,
-          };
+          fingerprintRef.current = confirmedFingerprint;
           imageDiskRevisionRef.current = candidateDiskRevision;
-          setImageDiskRevision(candidateDiskRevision);
+          updateImageState({ status: "loaded", src: candidateSrc });
+          updateDiskStatus("current");
           return;
         }
 
@@ -553,6 +596,7 @@ export function ArtifactViewer({
     artifact.revision,
     recordDivergenceStrike,
     updateDiskStatus,
+    updateImageState,
     updateTextState,
     viewMode,
   ]);
@@ -650,7 +694,7 @@ export function ArtifactViewer({
         </ArtifactActions>
       </ArtifactHeader>
 
-      {diskStatus === "diverged" ? (
+      {diskStatus === "diverged" && hasRenderedContent ? (
         <div
           role="status"
           className="flex items-center justify-between gap-3 border-b border-border bg-muted/60 px-4 py-2 text-xs text-muted-foreground"
@@ -665,10 +709,11 @@ export function ArtifactViewer({
               view heals without user action. */}
           {divergedKind !== "missing" ? (
             <Button
+              type="button"
               variant="outline"
               size="sm"
               className="h-7 shrink-0"
-              onClick={() => setRetryRevision((revision) => revision + 1)}
+              onClick={triggerReload}
             >
               {t("artifactViewer.reload")}
             </Button>
@@ -682,29 +727,19 @@ export function ArtifactViewer({
       <div
         className={cn(
           "flex-1 overflow-auto",
-          diskStatus === "diverged" && "opacity-60",
+          diskStatus === "diverged" && hasRenderedContent && "opacity-60",
         )}
       >
         {viewMode === "image" ? (
           <ImageBody
             artifact={artifact}
-            src={imageSrc}
-            onLoad={(loadedSrc) => {
-              if (loadedSrc !== imageSrc) return;
-              loadedImageSrcRef.current = loadedSrc;
-              const pending = pendingImageRef.current;
-              if (pending?.src !== loadedSrc) return;
-              fingerprintRef.current = pending.fingerprint;
-              pendingImageRef.current = null;
-              updateDiskStatus("current");
-            }}
-            onLoadError={(failedSrc) => {
-              if (failedSrc !== imageSrc) return;
-              loadedImageSrcRef.current = null;
-              pendingImageRef.current = null;
-              // The rendered image failed to decode, so the view is already
-              // visibly broken — no grace period applies. The file may still
-              // exist (truncated, corrupt), so this is "other", not "missing".
+            imageState={renderedImageState}
+            fileIsMissing={fileIsMissing}
+            onReload={triggerReload}
+            onRenderError={(failedSrc) => {
+              if (failedSrc !== imageStateRef.current.src) return;
+              // The rendered image failed to paint after preload; mark the
+              // view diverged so the user can reload and polling retries.
               flagDiverged("other");
             }}
           />
@@ -713,18 +748,14 @@ export function ArtifactViewer({
             markdownView={markdownView}
             textState={renderedTextState}
             fileIsMissing={fileIsMissing}
-            onOpenExternally={() => {
-              void openResolvedPath(artifact.resolvedPath).catch(() => {});
-            }}
+            onReload={triggerReload}
           />
         ) : (
           <CodeBody
             language={codeLanguage}
-            textState={textState}
+            textState={renderedTextState}
             fileIsMissing={fileIsMissing}
-            onOpenExternally={() => {
-              void openResolvedPath(artifact.resolvedPath).catch(() => {});
-            }}
+            onReload={triggerReload}
           />
         )}
       </div>
@@ -748,56 +779,74 @@ function preloadArtifactImage(src: string): Promise<void> {
 
 function ImageBody({
   artifact,
-  src,
-  onLoad,
-  onLoadError,
+  imageState,
+  fileIsMissing,
+  onReload,
+  onRenderError,
 }: {
   artifact: OpenArtifact;
-  src: string;
-  onLoad: (src: string) => void;
-  onLoadError: (src: string) => void;
+  imageState: ImageState;
+  fileIsMissing: boolean;
+  onReload: () => void;
+  onRenderError: (src: string) => void;
 }) {
   const { t } = useTranslation("chat");
+
+  if (imageState.status !== "loaded" || !imageState.src) {
+    return (
+      <ArtifactLoadState
+        status={imageState.status}
+        fileIsMissing={fileIsMissing}
+        onReload={onReload}
+      />
+    );
+  }
+
+  const src = imageState.src;
   return (
     <div className="flex items-center justify-center p-4">
       <img
         src={src}
         alt={t("artifactViewer.imageAlt", { filename: artifact.filename })}
         className="h-auto max-w-full rounded-md"
-        onLoad={() => onLoad(src)}
-        onError={() => onLoadError(src)}
+        onError={() => onRenderError(src)}
       />
     </div>
   );
 }
 
-function TextLoadState({
-  textState,
+function ArtifactLoadState({
+  status,
   fileIsMissing,
-  onOpenExternally,
+  onReload,
 }: {
-  textState: TextState;
+  status: "loading" | "loaded" | "error";
   fileIsMissing: boolean;
-  onOpenExternally: () => void;
+  onReload: () => void;
 }) {
   const { t } = useTranslation("chat");
 
-  if (textState.status === "loading") {
+  if (status === "loading") {
     return (
       <div className="flex h-32 items-center justify-center">
         <Spinner aria-label={t("artifactViewer.loading")} />
       </div>
     );
   }
-  if (textState.status === "error") {
+  if (status === "error") {
     return (
-      <div className="flex h-32 flex-col items-center justify-center gap-3 px-4">
+      <div
+        role="status"
+        className="flex h-32 flex-col items-center justify-center gap-3 px-4"
+      >
         <p className="text-center text-sm text-muted-foreground">
-          {t("artifactViewer.loadError")}
+          {fileIsMissing
+            ? t("artifactViewer.fileDeleted")
+            : t("artifactViewer.loadError")}
         </p>
         {!fileIsMissing ? (
-          <Button variant="outline" size="sm" onClick={onOpenExternally}>
-            {t("artifactViewer.openExternally")}
+          <Button type="button" variant="outline" size="sm" onClick={onReload}>
+            {t("artifactViewer.reload")}
           </Button>
         ) : null}
       </div>
@@ -810,20 +859,20 @@ function CodeBody({
   language,
   textState,
   fileIsMissing,
-  onOpenExternally,
+  onReload,
 }: {
   language: ArtifactViewerLanguage;
   textState: TextState;
   fileIsMissing: boolean;
-  onOpenExternally: () => void;
+  onReload: () => void;
 }) {
   const { t } = useTranslation("chat");
   if (textState.status !== "loaded") {
     return (
-      <TextLoadState
-        textState={textState}
+      <ArtifactLoadState
+        status={textState.status}
         fileIsMissing={fileIsMissing}
-        onOpenExternally={onOpenExternally}
+        onReload={onReload}
       />
     );
   }
@@ -850,19 +899,19 @@ function MarkdownBody({
   markdownView,
   textState,
   fileIsMissing,
-  onOpenExternally,
+  onReload,
 }: {
   markdownView: MarkdownView;
   textState: TextState;
   fileIsMissing: boolean;
-  onOpenExternally: () => void;
+  onReload: () => void;
 }) {
   if (textState.status !== "loaded") {
     return (
-      <TextLoadState
-        textState={textState}
+      <ArtifactLoadState
+        status={textState.status}
         fileIsMissing={fileIsMissing}
-        onOpenExternally={onOpenExternally}
+        onReload={onReload}
       />
     );
   }

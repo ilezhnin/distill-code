@@ -14,6 +14,9 @@ const mockPathExists = vi.fn<(path: string) => Promise<boolean>>();
 const mockAllowAssetDirectories = vi.fn<
   (paths: readonly string[]) => Promise<void>
 >(async () => {});
+const mockAllowAssetFile = vi.fn<(path: string) => Promise<void>>(
+  async () => {},
+);
 
 const inspect = vi.fn<(path: string) => Promise<"file" | "directory">>();
 const mockCheckedOpen = vi.fn<(path: string) => Promise<void>>();
@@ -35,6 +38,7 @@ vi.mock("@/shared/api/system", () => ({
   localArtifactExists: (path: string) => mockPathExists(path),
   allowAssetDirectories: (paths: readonly string[]) =>
     mockAllowAssetDirectories(paths),
+  allowAssetFile: (path: string) => mockAllowAssetFile(path),
   inspectLocalTarget: (path: string) => inspect(path),
   openLocalFileChecked: (path: string) => mockCheckedOpen(path),
 }));
@@ -238,8 +242,17 @@ describe("ArtifactPolicyContext open gate", () => {
     mockArtifactRoot = null;
     mockPathExists.mockReset();
     mockPathExists.mockResolvedValue(true);
+    mockAllowAssetDirectories.mockReset();
+    mockAllowAssetDirectories.mockResolvedValue(undefined);
+    mockAllowAssetFile.mockReset();
+    mockAllowAssetFile.mockResolvedValue(undefined);
     inspect.mockReset().mockResolvedValue("file");
-    useArtifactViewerStore.setState({ openBySession: {} });
+    useArtifactViewerStore.setState({
+      tabsBySession: {},
+      activePathBySession: {},
+      openBySession: {},
+      lastClosedPathBySession: {},
+    });
     mockRevealInFileManager.mockReset();
     mockRevealInFileManager.mockResolvedValue(undefined);
     mockToastMessage.mockReset();
@@ -467,6 +480,127 @@ describe("ArtifactPolicyContext open gate", () => {
       expect(screen.getByTestId("open-settled")).toHaveTextContent("true"),
     );
     expect(screen.getByTestId("open-error")).toHaveTextContent("");
+  });
+
+  it("grants single-file asset access after confirming an image outside trusted roots", async () => {
+    let resolveAllow!: () => void;
+    mockAllowAssetFile.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveAllow = resolve;
+        }),
+    );
+
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="E:/Projects/game"
+      >
+        <OpenProbe path="D:/Artifacts/game/shot.png" mode="markdown" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("D:/Artifacts/game/shot.png");
+    expect(mockAllowAssetFile).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    await waitFor(() =>
+      expect(mockAllowAssetFile).toHaveBeenCalledWith(
+        "D:/Artifacts/game/shot.png",
+      ),
+    );
+    // Viewer waits for the asset scope grant before opening so <img> never races a 403.
+    expect(
+      useArtifactViewerStore.getState().openBySession.viewer,
+    ).toBeUndefined();
+
+    resolveAllow();
+    await waitFor(() =>
+      expect(
+        useArtifactViewerStore.getState().openBySession.viewer?.resolvedPath,
+      ).toBe("D:/Artifacts/game/shot.png"),
+    );
+    expect(mockAllowAssetDirectories).not.toHaveBeenCalledWith(
+      expect.arrayContaining(["D:/Artifacts/game"]),
+    );
+  });
+
+  it("does not open the viewer when single-file asset access is refused", async () => {
+    mockAllowAssetFile.mockRejectedValueOnce(
+      new Error("This folder belongs to the plugin host"),
+    );
+
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="E:/Projects/game"
+      >
+        <OpenProbe path="D:/Artifacts/game/shot.png" mode="app" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("open-error")).toHaveTextContent(
+        "This folder belongs to the plugin host",
+      ),
+    );
+    expect(
+      useArtifactViewerStore.getState().openBySession.viewer,
+    ).toBeUndefined();
+  });
+
+  it("does not request single-file asset access for trusted images or non-image files", async () => {
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="E:/Projects/game"
+      >
+        <OpenProbe path="E:/Projects/game/shot.png" mode="app" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    await waitFor(() =>
+      expect(
+        useArtifactViewerStore.getState().openBySession.viewer?.resolvedPath,
+      ).toBe("E:/Projects/game/shot.png"),
+    );
+    expect(mockAllowAssetFile).not.toHaveBeenCalled();
+    expect(mockAllowAssetDirectories).toHaveBeenCalledWith(
+      expect.arrayContaining(["E:/Projects/game"]),
+    );
+  });
+
+  it("opens a confirmed text file outside trusted roots without requesting asset file access", async () => {
+    render(
+      <ArtifactPolicyProvider
+        sessionId="viewer"
+        messages={[]}
+        sessionCwd="E:/Projects/game"
+      >
+        <OpenProbe path="D:/Artifacts/game/report.xml" mode="app" />
+      </ArtifactPolicyProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+
+    await waitFor(() =>
+      expect(
+        useArtifactViewerStore.getState().openBySession.viewer?.resolvedPath,
+      ).toBe("D:/Artifacts/game/report.xml"),
+    );
+    expect(mockAllowAssetFile).not.toHaveBeenCalled();
   });
 
   it("does not open a document outside every known root when the user cancels", async () => {

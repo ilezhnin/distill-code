@@ -141,24 +141,49 @@ const assetDirectoryRequests = new Map<string, Promise<void>>();
 
 /**
  * Lets the `asset:` scheme serve files under these folders (see the command's
- * doc). Each folder is asked for once per run; the promise settles when the
- * host has widened the scope, so an image request can wait for it.
+ * doc). Each existing folder is asked for once per run; the promise settles
+ * when the host has widened the scope, so an image request can wait for it.
+ * Folders that do not exist yet are omitted from the host's response and
+ * evicted from the cache so a later call can allow them once created.
  */
 export function allowAssetDirectories(paths: readonly string[]): Promise<void> {
   const fresh = [...new Set(paths)].filter(
     (path) => path.length > 0 && !assetDirectoryRequests.has(path),
   );
   if (fresh.length > 0) {
-    const request = invoke<void>("allow_asset_directories", {
+    const request = invoke<string[] | undefined>("allow_asset_directories", {
       paths: fresh,
-    }).catch(() => {
-      for (const path of fresh) assetDirectoryRequests.delete(path);
-    });
+    })
+      .then((allowed) => {
+        if (Array.isArray(allowed)) {
+          const allowedSet = new Set(allowed);
+          for (const path of fresh) {
+            if (!allowedSet.has(path)) {
+              assetDirectoryRequests.delete(path);
+            }
+          }
+        }
+      })
+      .catch(() => {
+        for (const path of fresh) assetDirectoryRequests.delete(path);
+      });
     for (const path of fresh) assetDirectoryRequests.set(path, request);
   }
   return Promise.all(
     paths.map((path) => assetDirectoryRequests.get(path)),
   ).then(() => undefined);
+}
+
+/**
+ * Lets the `asset:` scheme serve one user-confirmed image file outside the
+ * chat's trusted folders. Never cached so each confirmed open re-runs the
+ * host's local-target check against the current filesystem.
+ */
+export function allowAssetFile(path: string): Promise<void> {
+  if (!path) {
+    return Promise.reject(new Error("Asset path cannot be empty"));
+  }
+  return invoke<void>("allow_asset_file", { path });
 }
 
 export async function ensureDirectory(path: string): Promise<void> {

@@ -17,6 +17,7 @@ import type {
 } from "@/shared/types/messages";
 import {
   allowAssetDirectories,
+  allowAssetFile,
   inspectLocalTarget,
   localArtifactExists,
   openLocalFileChecked,
@@ -31,6 +32,7 @@ import { useArtifactViewerStore } from "@/features/chat/stores/artifactViewerSto
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import {
   artifactBasename,
+  classifyArtifactView,
   fileExtension,
 } from "@/features/chat/lib/artifactViewerTypes";
 import {
@@ -588,15 +590,21 @@ export function ArtifactPolicyProvider({
           toast.message(t("openPath.revealed", { name: filename }));
           return;
         }
-        if (
-          !isWithinWorkRoots(trustedOpenRoots, target) &&
-          !(await confirmOpenOutsideRoots(target))
-        ) {
+        const isTrusted = isWithinWorkRoots(trustedOpenRoots, target);
+        if (!isTrusted && !(await confirmOpenOutsideRoots(target))) {
           lastOpenAtByPathRef.current.delete(key);
           return;
         }
         if (providerSessionRef.current !== sessionId) return;
         if (preview && sessionId) {
+          if (classifyArtifactView(target) === "image") {
+            if (isTrusted) {
+              await ensureAssetAccess();
+            } else {
+              await allowAssetFile(target);
+            }
+          }
+          if (providerSessionRef.current !== sessionId) return;
           openInViewer(sessionId, { resolvedPath: target, filename });
         } else {
           await openLocalFileChecked(target);
@@ -610,6 +618,7 @@ export function ArtifactPolicyProvider({
       normalizedSessionCwd,
       sessionId,
       trustedOpenRoots,
+      ensureAssetAccess,
       confirmOpenOutsideRoots,
       openInViewer,
       t,
