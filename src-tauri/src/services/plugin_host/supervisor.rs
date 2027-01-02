@@ -305,6 +305,7 @@ pub struct Stopped {
     /// It answered `deactivate` and left by itself in time.
     pub clean: bool,
     /// The calls it never answered, and what to tell whoever made them.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub unanswered: Vec<(u64, Refusal)>,
 }
 
@@ -520,6 +521,7 @@ impl Running {
     }
 
     /// Asks the backend whether it still answers.
+    #[cfg(test)]
     pub async fn ping(&mut self, authority: &Authority, limit: Duration) -> Result<(), Failure> {
         self.request(authority, "ping", Map::new(), limit)
             .await
@@ -530,6 +532,7 @@ impl Running {
     /// waited for here. Waits up to `wait` when nothing is at hand. The owner
     /// carries a call out and writes the line of [`Broker::finish`] with
     /// [`Running::send`]. `Failure::Exited` says the process is gone.
+    #[cfg(test)]
     pub async fn events(
         &mut self,
         authority: &Authority,
@@ -544,6 +547,7 @@ impl Running {
         Ok(self.events.drain(..).collect())
     }
 
+    #[cfg(test)]
     pub fn broker(&mut self) -> &mut Broker {
         &mut self.broker
     }

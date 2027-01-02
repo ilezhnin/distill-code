@@ -12,19 +12,6 @@ type Values = Readonly<Record<string, PluginSettingValue | undefined>>;
 /** Minimum number of visible boolean-only settings in a group to auto-collapse. */
 export const AUTO_COLLAPSE_BOOLEAN_GROUP_MIN = 8;
 
-/** Setup commands take only host-supplied arguments, never a free-form submission. */
-export function pluginActions({
-  settings,
-  commands,
-}: PluginInfo["contributions"]) {
-  const internal = new Set(
-    settings.map((field) =>
-      field.type === "select" ? field.setupCommand : undefined,
-    ),
-  );
-  return commands.filter((command) => !internal.has(command.id));
-}
-
 /**
  * Standalone commands shown in the Tools tab. Hides `hidden: true` commands
  * and every command owned by settings, command dynamic selects, collections,

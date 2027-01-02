@@ -12,7 +12,5 @@ const workingIndicatorAnimationPreference = createBooleanLocalStoragePreference(
   },
 );
 
-export const setWorkingIndicatorAnimationEnabled =
-  workingIndicatorAnimationPreference.set;
 export const useWorkingIndicatorAnimationPreference =
   workingIndicatorAnimationPreference.useValue;

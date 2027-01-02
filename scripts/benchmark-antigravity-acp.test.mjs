@@ -25,8 +25,8 @@ function fixture({
   const prompts = [];
   child.stdin.on("data", (b) => prompts.push(JSON.parse(b)));
   const send = (id, method, params) =>
-    input.write(JSON.stringify({ id, method, params }) + "\n");
-  const emit = (event) => child.stdout.write(JSON.stringify(event) + "\n");
+    input.write(`${JSON.stringify({ id, method, params })}\n`);
+  const emit = (event) => child.stdout.write(`${JSON.stringify(event)}\n`);
   serve({
     argv,
     input,

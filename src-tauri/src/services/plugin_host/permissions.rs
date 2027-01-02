@@ -234,6 +234,7 @@ impl Admission {
 pub struct Authority {
     plugin: PluginId,
     api: ApiVersion,
+    #[cfg(test)]
     declared: BTreeSet<Permission>,
     granted: BTreeSet<Permission>,
     /// Changes whenever what was admitted before must stop counting.
@@ -265,6 +266,7 @@ impl Authority {
         Self {
             plugin: manifest.id.clone(),
             api: manifest.api,
+            #[cfg(test)]
             declared: manifest.permissions.clone(),
             granted: &manifest.permissions & approved,
             epoch: Arc::new(unique()),
@@ -317,6 +319,7 @@ impl Authority {
 
     /// Replaces the approved permissions. The process has to be started again
     /// to get them, because a running one is never downgraded in place.
+    #[cfg(test)]
     pub fn approve(&mut self, approved: &BTreeSet<Permission>) {
         self.granted = &self.declared & approved;
         self.retire();

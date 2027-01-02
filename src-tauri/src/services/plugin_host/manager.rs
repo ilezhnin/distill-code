@@ -2026,6 +2026,7 @@ impl PluginManager {
     /// Runs what the plugin added under the id `action`, in the chat the
     /// operator used it in: a message action, the plugin's switch or one of
     /// its commands.
+    #[cfg(test)]
     pub async fn invoke_action(
         &self,
         id: &str,
@@ -2038,8 +2039,8 @@ impl PluginManager {
             .map(|_| ())
     }
 
-    /// [`PluginManager::invoke_action`] with the `args` of a command, and
-    /// with the backend's answer.
+    /// Runs a plugin's message action, toolbar switch, or command with optional
+    /// `args` and returns the backend's answer.
     ///
     /// A message action names its message. The click is the consent: the
     /// action runs on that message also in a chat the plugin is not on for,

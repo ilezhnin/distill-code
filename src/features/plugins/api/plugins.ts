@@ -11,15 +11,6 @@ export type PluginStatus =
   | "incompatible"
   | "migration-failed";
 
-export const PLUGIN_STATUSES: readonly PluginStatus[] = [
-  "enabled",
-  "disabled",
-  "crashed",
-  "tampered",
-  "incompatible",
-  "migration-failed",
-];
-
 /** Icons a contribution may name. Anything else falls back to the default. */
 export type PluginContributionIcon =
   | "audio"

@@ -107,6 +107,7 @@ pub enum Event {
     /// that can be told from the others: whatever else a backend prints is not
     /// answered, or two sides could go on refusing each other forever.
     Refused {
+        #[cfg_attr(not(test), allow(dead_code))]
         refusal: Refusal,
         reply: Option<String>,
     },

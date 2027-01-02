@@ -96,6 +96,7 @@ fn io_error(what: &str, error: impl fmt::Display) -> RegistryError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     App,
+    #[cfg_attr(not(test), allow(dead_code))]
     Broker,
 }
 
